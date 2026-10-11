@@ -1,0 +1,874 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Drawing;
+using System.Globalization;
+using System.IO;
+using System.Text;
+
+namespace MacroTouch
+{
+    // A deliberately dry navigator. It knows only a detached configuration and
+    // local library data: no player, input, capture, clock or rehearsal marks.
+    internal enum FlowPreviewStage { Macro, Waiting, Trigger, Action, Destination, Stopped, Unavailable }
+
+    internal sealed class FlowPreviewChoice
+    {
+        public readonly string Id, Name, Detail, Unavailable;
+        public readonly bool Global;
+        public bool Enabled { get { return Unavailable.Length == 0; } }
+        internal FlowPreviewChoice(Reaction r, string name, string detail, string unavailable)
+        { Id = r.Id; Name = name; Detail = detail; Unavailable = unavailable ?? ""; Global = r.Everywhere; }
+        public override string ToString() { return Name; }
+    }
+
+    internal sealed class FlowPreviewMacro
+    {
+        public readonly string Name, File, Detail, Unavailable;
+        public readonly ReadOnlyCollection<string> Steps;
+        // 3.5.15: one letter a step for the Prévia's ticks (c a click, k a key,
+        // d a drag), each step in two words ("Clique", "Tecla D"), the counts,
+        // and about how long the steps take (their own times and waits).
+        public readonly string Kinds;
+        public readonly ReadOnlyCollection<string> Short;
+        public readonly int ClickCount, KeyCount, ApproxMs;
+        internal FlowPreviewMacro(string file, Macro macro, string unavailable)
+        {
+            File = file ?? "";
+            Name = macro != null && !string.IsNullOrEmpty(macro.Name) ? macro.Name : Path.GetFileNameWithoutExtension(File);
+            Unavailable = unavailable ?? "";
+            var lines = new List<string>();
+            var kinds = new StringBuilder();
+            var shorts = new List<string>();
+            int clicks = 0, keys = 0;
+            double ms = 0;
+            if (macro != null && macro.Steps != null)
+                for (int i = 0; i < macro.Steps.Count; i++)
+                {
+                    var s = macro.Steps[i];
+                    if (s == null) continue;
+                    string key = string.IsNullOrEmpty(s.KeyName) ? "VK " + s.KeyVk : s.KeyName;
+                    if (s.IsKey) { keys++; kinds.Append('k'); shorts.Add((s.KindValue == StepKind.Down ? "Segura " : s.KindValue == StepKind.Up ? "Solta " : "Tecla ") + key); }
+                    else
+                    {
+                        clicks++;
+                        kinds.Append(s.KindValue == StepKind.Swipe ? 'd' : 'c');
+                        shorts.Add((s.KindValue == StepKind.Swipe ? "Arrasta" : s.KindValue == StepKind.Hold ? "Segura clique" : "Clique") + (s.IsRight ? " direito" : ""));
+                    }
+                    ms += Math.Max(0, s.DurationMs) + Math.Max(0, s.DelayAfterMs);
+                    string action;
+                    if (s.IsKey)
+                        action = (s.KindValue == StepKind.Down ? "Segura " : s.KindValue == StepKind.Up ? "Solta " : "Tecla ") +
+                                 (string.IsNullOrEmpty(s.KeyName) ? "VK " + s.KeyVk : s.KeyName);
+                    else
+                        action = (s.KindValue == StepKind.Swipe ? "Arrasta" : s.KindValue == StepKind.Hold ? "Segura clique" : "Clique") +
+                                 (s.IsRight ? " direito" : " esquerdo") + " em (" + s.X + ", " + s.Y + ")";
+                    if (s.KindValue == StepKind.Swipe) action += " até (" + s.X2 + ", " + s.Y2 + ")";
+                    if (s.DurationMs > 0) action += " · " + FlowPreviewSession.WaitText(s.DurationMs);
+                    if (s.HasFind) action += " · procura a imagem deste passo";
+                    if (s.DelayAfterMs > 0) action += " · espera " + FlowPreviewSession.WaitText(s.DelayAfterMs);
+                    lines.Add((i + 1) + ". " + action);
+                }
+            Steps = lines.AsReadOnly();
+            Kinds = kinds.ToString();
+            Short = shorts.AsReadOnly();
+            ClickCount = clicks; KeyCount = keys;
+            ApproxMs = macro == null || macro.Speed <= 0 ? (int)ms : (int)(ms / macro.Speed);
+            Detail = macro == null ? "Macro não disponível nesta cópia." :
+                     FlowPreviewSession.Count(lines.Count, "passo", "passos") + " · " + (macro.Target == "desktop" ? "Tela do PC" : "Emulador") +
+                     " · velocidade " + macro.Speed.ToString("0.##", CultureInfo.GetCultureInfo("pt-BR")) + "×";
+        }
+
+        // "12 passos · 12 cliques · ~5 s".
+        public string SummaryText
+        {
+            get
+            {
+                var parts = new List<string> { FlowPreviewSession.Count(Steps.Count, "passo", "passos") };
+                if (ClickCount > 0) parts.Add(FlowPreviewSession.Count(ClickCount, "clique", "cliques"));
+                if (KeyCount > 0) parts.Add(FlowPreviewSession.Count(KeyCount, "tecla", "teclas"));
+                if (Steps.Count > 0) parts.Add(ApproxMs < 1000 ? "menos de 1 s" : "~" + Math.Round(ApproxMs / 1000.0) + " s");
+                return string.Join(" · ", parts.ToArray());
+            }
+        }
+    }
+
+    // 3.5.15: a box of the way explored (the Prévia's trail), and the
+    // reaction that led to it ("" for the first).
+    internal sealed class FlowPreviewStop
+    {
+        public readonly string NodeId, Name, Via;
+        internal FlowPreviewStop(string node, string name, string via) { NodeId = node ?? ""; Name = name ?? ""; Via = via ?? ""; }
+    }
+
+    // 3.5.15: what comes after a reaction, as the Prévia's Depois says it:
+    // "go" (to a box: its name, how it runs, its wait), "stay" or "stop".
+    internal sealed class FlowPreviewAfter
+    {
+        public string Kind = "stay", Title = "", Detail = "", Mode = "", Wait = "", NodeId = "";
+        public bool Once, Watch;
+    }
+
+    // A navigation address, never a reference to a live flow or editor draft.
+    internal sealed class FlowPreviewBookmark
+    {
+        internal readonly string NodeId, ReactionId;
+        internal readonly ReadOnlyCollection<string> Ancestors;
+        internal readonly bool Arrival, Completed;
+        internal readonly int Recoveries;
+        internal FlowPreviewBookmark(string node, string reaction, List<string> ancestors, bool arrival, bool completed, int recoveries)
+        {
+            NodeId = node ?? ""; ReactionId = reaction ?? "";
+            Ancestors = new List<string>(ancestors).AsReadOnly();
+            Arrival = arrival; Completed = completed; Recoveries = recoveries;
+        }
+    }
+
+    internal sealed class FlowPreviewSession
+    {
+        internal const int HistoryLimit = 64;
+        private readonly Flow _flow;
+        private readonly Dictionary<string, FlowPreviewMacro> _macros = new Dictionary<string, FlowPreviewMacro>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, bool> _pictures = new Dictionary<string, bool>();
+        private readonly List<State> _history = new List<State>();
+        private State _state;
+        private readonly State _initial;
+        private sealed class State
+        {
+            internal string Node = "", Reaction = "", Notice = "", BlockedEntry = "", BlockedReason = "";
+            // 3.5.15 (D2): the arrival wait, apart: the Prévia says it once (its badge).
+            internal string ArrivalNote = "";
+            internal FlowPreviewStage Stage;
+            internal bool Completed, Recovery, Arrival;
+            internal int Recoveries;
+            internal State Copy() { return (State)MemberwiseClone(); }
+        }
+
+        internal FlowPreviewSession(Flow original, Func<string, Macro> resolveMacro)
+        {
+            string problem = null;
+            try
+            {
+                if (original == null) problem = "Nenhum fluxo selecionado.";
+                else
+                {
+                    // Clone sanitizes only the copy. Do not serialize through
+                    // ToJson(), which is a persistence boundary, not a snapshot.
+                    _flow = original.Clone();
+                    problem = _flow.Damage();
+                    if (problem == null)
+                        foreach (var file in _flow.MacroNames())
+                        {
+                            Macro m = null;
+                            try { if (resolveMacro != null) m = resolveMacro(file); } catch { }
+                            string missing = m == null ? "Macro ausente ou ilegível: " + file :
+                                             m.IsAutoClick ? "Autoclique não é um macro de passos do fluxo." :
+                                             m.Steps == null || m.Steps.Count == 0 ? "O macro não tem passos." : "";
+                            // Capture immutable text, not the resolver's object.
+                            _macros[file] = new FlowPreviewMacro(file, m, missing);
+                        }
+                }
+            }
+            catch { problem = "A configuração do fluxo não pôde ser lida para a prévia."; }
+            _state = new State();
+            if (problem != null) { _state.Stage = FlowPreviewStage.Unavailable; _state.Notice = problem; }
+            else Enter(_state, "", false);
+            _initial = _state.Copy();
+        }
+
+        internal static Macro ResolveLocalMacro(string file)
+        {
+            if (Flow.CleanFileName(file) != file || string.IsNullOrEmpty(file)) return null;
+            string path;
+            if (!MacroLibrary.TryNormalizeLibraryPath(Path.Combine(MacroLibrary.Dir, file), out path) || !File.Exists(path)) return null;
+            try { return Macro.Load(path); } catch { return null; }
+        }
+
+        internal string Name { get { return _flow == null ? "Fluxo" : _flow.Name; } }
+        internal string RunLimitText { get { return _flow != null && _flow.LoopMode == "time" ? "Limite da rodada: " + _flow.MaxMinutes + " min (não cronometra aqui)." : "Rodada até parar; nenhum tempo real é contado aqui."; } }
+        internal FlowPreviewStage Stage { get { return _state.Stage; } }
+        internal string NodeId { get { return _state.Node; } }
+        internal string ReactionId { get { return _state.Reaction; } }
+        internal bool CanPrevious { get { return _history.Count > 0; } }
+        internal int HistoryCount { get { return _history.Count; } }
+        internal bool CanNext { get { return Stage != FlowPreviewStage.Waiting && Stage != FlowPreviewStage.Stopped && Stage != FlowPreviewStage.Unavailable; } }
+        internal bool CanCycle { get { return Stage == FlowPreviewStage.Waiting && !IsWatch && !Once && !Recovery; } }
+        internal bool Recovery { get { return _state.Recovery; } }
+        private FlowNode Node { get { return _flow == null ? null : _flow.FindNode(_state.Node); } }
+        private bool IsWatch { get { var n = Node; return n != null && n.IsWatch; } }
+        private bool Once { get { var n = Node; return n == null ? _flow != null && _flow.MainOnce : n.Once; } }
+        private string MacroFile { get { var n = Node; return n == null ? _flow == null ? "" : _flow.Main : n.Macro; } }
+        private Reaction CurrentReaction { get { return _flow == null ? null : _flow.FindReaction(_state.Reaction); } }
+        internal string ContextName { get { return NodeName(_state.Node); } }
+        private string NodeName(string id)
+        {
+            if (_flow == null) return "Fluxo";
+            var n = _flow.FindNode(id);
+            if (n != null && n.IsWatch) return "Espera a próxima reação";
+            var m = MacroOf(n == null ? _flow.Main : n.Macro);
+            return m == null || m.Name.Length == 0 ? "Macro a escolher" : m.Name;
+        }
+        internal FlowPreviewMacro DisplayMacro
+        {
+            get
+            {
+                var r = CurrentReaction;
+                if (Stage == FlowPreviewStage.Action && r != null && r.Act == "macro") return MacroOf(r.Macro);
+                return Stage == FlowPreviewStage.Macro ? MacroOf(MacroFile) : null;
+            }
+        }
+        private FlowPreviewMacro MacroOf(string file) { FlowPreviewMacro m; return _macros.TryGetValue(file ?? "", out m) ? m : null; }
+        internal string Title
+        {
+            get
+            {
+                var r = CurrentReaction;
+                switch (Stage)
+                {
+                    case FlowPreviewStage.Macro: return "Macro · " + ContextName;
+                    case FlowPreviewStage.Waiting: return "O que aparece agora?";
+                    case FlowPreviewStage.Trigger: return "Se aparecer · " + ReactionName(r);
+                    case FlowPreviewStage.Action: return "Ação · " + ReactionName(r);
+                    case FlowPreviewStage.Destination: return "Depois da reação";
+                    case FlowPreviewStage.Stopped: return "Fim deste caminho";
+                    default: return "Prévia indisponível neste ponto";
+                }
+            }
+        }
+        private string ReactionName(Reaction r) { return r == null || _flow == null ? "Reação" : _flow.DisplayNameOf(r); }
+        internal string Detail
+        {
+            get
+            {
+                var r = CurrentReaction;
+                if (Stage == FlowPreviewStage.Unavailable || Stage == FlowPreviewStage.Stopped) return _state.Notice;
+                if (Stage == FlowPreviewStage.Macro)
+                    return (_state.ArrivalNote.Length > 0 ? _state.ArrivalNote + "\r\n" : "") + (_state.Notice.Length > 0 ? _state.Notice + "\r\n" : "") +
+                           (Once ? "Roda uma vez; depois aguarda as reações." : "Repete até uma reação mudar o caminho.") +
+                           "\r\nOs passos abaixo são a configuração, não uma cena reconstruída do jogo.";
+                if (Stage == FlowPreviewStage.Waiting)
+                    return (IsWatch ? "Nenhum macro roda nesta caixa." : Once && _state.Completed ? "O macro terminou sua execução única." : "O macro continua repetindo enquanto observa.") +
+                           "\r\nEscolha uma ocorrência isolada para explorar. Imagens simultâneas e tempos reais não são simulados." +
+                           (Recovery ? "\r\nNa recuperação, as reações do fluxo todo ficam suspensas." : "");
+                if (r == null) return "Reação não disponível.";
+                if (Stage == FlowPreviewStage.Trigger)
+                    return (r.StallAfterMinutes > 0 ? "Cenário: " + (r.StallAfterMinutes == 1 ? "passou 1 minuto ativo" : "passaram " + r.StallAfterMinutes + " minutos ativos") + " sem progresso e a imagem ensinada apareceu." : "Cenário: uma das imagens ensinadas apareceu nesta caixa.") +
+                           "\r\nBusca " + (r.Where == "all" ? "na tela toda" : "perto da posição ensinada") + " · mínimo " + r.MinScore + "%" +
+                           "\r\nIsto não é uma detecção nem uma aprovação de segurança.";
+                if (Stage == FlowPreviewStage.Action)
+                {
+                    var sb = new StringBuilder();
+                    if (r.ActDelayMs > 0) sb.Append("Antes da ação: espera ").Append(WaitText(r.ActDelayMs)).Append(" (abreviada aqui).\r\n");
+                    if (r.Act == "none") sb.Append("Não envia clique nem tecla; apenas segue o destino configurado.");
+                    else if (r.Act == "macro") sb.Append("Executa uma vez o macro de resposta, temporariamente. Isso não muda sozinho o macro atual.\r\n").Append(MacroOf(r.Macro).Detail);
+                    else
+                    {
+                        sb.Append("Executaria ").Append(Count(r.Clicks.Count, "clique", "cliques")).Append(" na referência ").Append(r.ClickRefW).Append('×').Append(r.ClickRefH).Append(":");
+                        for (int i = 0; i < r.Clicks.Count; i++)
+                            sb.Append("\r\n").Append(i + 1).Append(". (").Append(r.Clicks[i].X).Append(", ").Append(r.Clicks[i].Y).Append(") · espera ")
+                              .Append(WaitText(r.Clicks[i].DelayAfterMs > 0 ? r.Clicks[i].DelayAfterMs : 500));
+                        sb.Append("\r\nPontos fora deste recorte não são desenhados sobre a imagem.");
+                    }
+                    return sb.ToString();
+                }
+                return DestinationText(r);
+            }
+        }
+        private string DestinationText(Reaction r)
+        {
+            if (r.Then == "stop") return "Para o fluxo após a ação. Nenhum próximo macro será executado.";
+            if (r.Then == "restart") return "Recomeça “" + ContextName + "” do primeiro passo — não volta automaticamente ao Início.";
+            if (r.Then == "switch") return "Passa para “" + NodeName(r.Next.Id) + "”.";
+            if (r.Then == "back") return "Volta para “" + NodeName(r.BackTo) + "” e começa essa caixa do primeiro passo.";
+            if (IsWatch) return "Permanece nesta espera, observando as próximas reações. Nenhum macro será executado.";
+            if (Once && _state.Completed) return "Permanece em “" + ContextName + "”, observando as reações. O macro já terminou sua execução única e não será repetido.";
+            return "Continua “" + ContextName + "” de onde foi interrompido. Não volta ao Início.";
+        }
+        internal string ScopeText { get { var r = CurrentReaction; return r == null ? "" : r.Everywhere ? "Reação do fluxo todo" : "Reação desta caixa"; } }
+        internal static string WaitText(int ms) { return (ms / 1000.0).ToString("0.###", CultureInfo.GetCultureInfo("pt-BR")) + " s"; }
+
+        internal ReadOnlyCollection<FlowPreviewChoice> Choices
+        {
+            get { return ChoicesAt(Stage == FlowPreviewStage.Waiting); }
+        }
+        private ReadOnlyCollection<FlowPreviewChoice> ChoicesAt(bool show)
+        {
+                var rows = new List<FlowPreviewChoice>();
+                if (_flow == null || !show) return rows.AsReadOnly();
+                var n = Node;
+                var skips = n == null ? _flow.MainSkipGlobals : n.SkipGlobals;
+                if (!Recovery)
+                    foreach (var r in _flow.Reactions)
+                        if (r.Everywhere && !Flow.InBranchOf(r, _state.Node) && (skips == null || !skips.Contains(r.Id))) AddChoice(rows, r);
+                var local = n == null ? _flow.Reactions : n.Reactions;
+                foreach (var r in local) if (!r.Everywhere) AddChoice(rows, r);
+                return rows.AsReadOnly();
+        }
+        private void AddChoice(List<FlowPreviewChoice> rows, Reaction r)
+        {
+            if (r.Off || r.StallAfterMinutes == -1) return;
+            string why = !r.IsReady ? "Faltam imagem ou ação configuradas; a execução não observa esta reação." : "";
+            if (why.Length == 0 && !HasReadableImage(r)) why = "Nenhuma imagem pôde ser lida.";
+            if (why.Length == 0 && r.Act == "macro")
+            {
+                var m = MacroOf(r.Macro);
+                if (m == null || m.Unavailable.Length > 0) why = m == null ? "Macro de resposta ausente." : m.Unavailable;
+            }
+            if (why.Length == 0 && r.StallAfterMinutes > 0) why = RecoveryConfigurationProblem(r);
+            if (why.Length == 0 && r.StallAfterMinutes > 0 && _state.Recoveries >= _flow.MaxRecoveries)
+                why = "O cenário já atingiu o limite de recuperações desta rodada.";
+            string detail = r.Everywhere ? "Fluxo todo · olhada antes das da caixa" : "Desta caixa";
+            if (r.StallAfterMinutes > 0) detail += " · sem progresso por " + r.StallAfterMinutes + " min";
+            rows.Add(new FlowPreviewChoice(r, ReactionName(r), detail, why));
+        }
+        private static string RecoveryConfigurationProblem(Reaction trigger)
+        {
+            if (trigger.ActDelayMs != 0) return "A execução recusa espera antes de iniciar a recuperação.";
+            bool returns = false;
+            var pending = new Stack<FlowNode>(); pending.Push(trigger.Next);
+            while (pending.Count > 0)
+            {
+                var node = pending.Pop();
+                if (node == null || !node.IsWatch || node.Reactions == null || node.Reactions.Count == 0)
+                    return "A recuperação precisa de caixas de espera com reações visuais ensinadas.";
+                foreach (var r in node.Reactions)
+                {
+                    if (r.Off) continue;
+                    if (!r.IsReady || r.StallAfterMinutes != 0 || r.Everywhere || r.Where == "all" || r.Act == "macro" ||
+                        r.ActDelayMs != 0 || r.Then == "restart" || (r.Act == "clicks" && (r.Clicks.Count != 1 || r.Images.Count != 1)))
+                        return "A execução recusa este ramo: recuperação só observa ou usa um clique ensinado por tela, sem macros nem recomeço cego.";
+                    if (r.Then == "back")
+                    {
+                        if (r.Act != "none" || !string.IsNullOrEmpty(r.BackTo))
+                            return "O retorno da recuperação deve reconhecer o principal sem clicar.";
+                        returns = true;
+                    }
+                    if (r.Then == "switch") pending.Push(r.Next);
+                }
+            }
+            return returns ? "" : "A recuperação precisa reconhecer o retorno ao principal.";
+        }
+        private bool HasReadableImage(Reaction r)
+        {
+            bool readable;
+            if (_pictures.TryGetValue(r.Id, out readable)) return readable;
+            readable = false;
+            for (int i = 0; i < r.Images.Count; i++)
+                using (var picture = LoadImage(r, i)) if (picture != null) { readable = true; break; }
+            _pictures[r.Id] = readable;
+            return readable;
+        }
+        private static Bitmap LoadImage(Reaction r, int index)
+        {
+            if (r == null || r.Images == null || index < 0 || index >= r.Images.Count) return null;
+            var im = r.Images[index];
+            var pixels = im == null ? null : Pixels.FromPngBase64(im.Png, ImageFind.MaxSide);
+            return pixels == null || pixels.Width != im.W || pixels.Height != im.H ? null : pixels.ToBitmap();
+        }
+        internal int ImageCount { get { var r = CurrentReaction; return r == null || r.Images == null ? 0 : r.Images.Count; } }
+        internal Bitmap LoadCurrentImage(int index) { return LoadImage(CurrentReaction, index); }
+        internal ReadOnlyCollection<Point> ClickPointsOnCrop(int index)
+        {
+            var points = new List<Point>();
+            var r = CurrentReaction;
+            if (Stage != FlowPreviewStage.Action || r == null || r.Act != "clicks" || index < 0 || index >= r.Images.Count) return points.AsReadOnly();
+            var im = r.Images[index];
+            if (r.ClickRefW != im.RefW || r.ClickRefH != im.RefH) return points.AsReadOnly();
+            foreach (var c in r.Clicks)
+                if (c.X >= im.X && c.Y >= im.Y && c.X < im.X + im.W && c.Y < im.Y + im.H)
+                    points.Add(new Point(c.X - im.X, c.Y - im.Y));
+            return points.AsReadOnly();
+        }
+
+        internal bool Choose(string reactionId)
+        {
+            if (Stage != FlowPreviewStage.Waiting) return false;
+            FlowPreviewChoice chosen = null;
+            foreach (var c in Choices) if (c.Id == reactionId && c.Enabled) chosen = c;
+            if (chosen == null) return false;
+            var next = _state.Copy(); next.Reaction = reactionId; next.Stage = FlowPreviewStage.Trigger;
+            Push(next); return true;
+        }
+        internal bool Next()
+        {
+            if (!CanNext) return false;
+            var next = _state.Copy();
+            if (Stage == FlowPreviewStage.Macro) { next.Completed = true; next.Stage = FlowPreviewStage.Waiting; }
+            else if (Stage == FlowPreviewStage.Trigger) next.Stage = FlowPreviewStage.Action;
+            else if (Stage == FlowPreviewStage.Action) next.Stage = FlowPreviewStage.Destination;
+            else if (Stage == FlowPreviewStage.Destination)
+            {
+                var r = CurrentReaction;
+                if (r.Then == "stop") { next.Stage = FlowPreviewStage.Stopped; next.Notice = "A reação “" + ReactionName(r) + "” está configurada para parar o fluxo."; }
+                else if (r.Then == "switch")
+                {
+                    if (r.StallAfterMinutes > 0) { next.Recovery = true; next.Recoveries++; }
+                    Enter(next, r.Next.Id, true);
+                }
+                else if (r.Then == "restart") Enter(next, _state.Node, true);
+                else if (r.Then == "back") { next.Recovery = false; Enter(next, r.BackTo ?? "", true); }
+                else { next.Stage = FlowPreviewStage.Waiting; next.Reaction = ""; next.Notice = ""; }
+            }
+            Push(next); return true;
+        }
+        private void Enter(State state, string id, bool arrival)
+        {
+            state.Node = id ?? ""; state.Reaction = ""; state.Completed = false; state.Arrival = arrival;
+            state.BlockedEntry = state.BlockedReason = ""; state.ArrivalNote = "";
+            var n = _flow.FindNode(state.Node);
+            if (n != null && n.IsWatch) { state.Stage = FlowPreviewStage.Waiting; state.Notice = ""; return; }
+            var m = MacroOf(n == null ? _flow.Main : n.Macro);
+            if (m == null || m.Unavailable.Length > 0)
+            { state.Stage = FlowPreviewStage.Unavailable; state.Notice = m == null ? "Escolha um macro para esta caixa." : m.Unavailable; return; }
+            state.Stage = FlowPreviewStage.Macro;
+            int wait = n == null ? _flow.MainArriveMs : n.ArriveMs;
+            state.Notice = "";
+            state.ArrivalNote = arrival && wait > 0 ? "Espera ao chegar: " + WaitText(wait) + " (abreviada na prévia)." : "";
+        }
+        internal bool Previous()
+        {
+            if (_history.Count == 0) return false;
+            _state = _history[_history.Count - 1]; _history.RemoveAt(_history.Count - 1); return true;
+        }
+        internal void Restart() { _state = _initial.Copy(); _history.Clear(); }
+        internal bool AnotherCycle()
+        {
+            if (!CanCycle) return false;
+            var next = _state.Copy(); Enter(next, _state.Node, false); Push(next); return true;
+        }
+        private void Push(State next)
+        {
+            _history.Add(_state);
+            if (_history.Count > HistoryLimit) _history.RemoveAt(0);
+            _state = next;
+        }
+
+        // 3.5.13: one decision per context. Selection is not a simulated
+        // detection and does not complete a macro or consume navigation history.
+        // The legacy staged API above remains available to its model tests.
+        internal ReadOnlyCollection<FlowPreviewChoice> GuidedChoices
+        {
+            get
+            {
+                var choices = ChoicesAt(Stage != FlowPreviewStage.Unavailable && Stage != FlowPreviewStage.Stopped);
+                if (_flow == null || _state.BlockedEntry.Length == 0 || Stage == FlowPreviewStage.Unavailable || Stage == FlowPreviewStage.Stopped) return choices;
+                foreach (var choice in choices) if (choice.Id == _state.BlockedEntry) return choices;
+                // Normally an Off reaction is hidden. A return from editing
+                // exposes the blocked entrance once, disabled but selectable,
+                // so the person can understand and edit that exact entrance.
+                var blocked = _flow.FindReaction(_state.BlockedEntry);
+                if (blocked == null) return choices;
+                var rows = new List<FlowPreviewChoice>(choices);
+                rows.Add(new FlowPreviewChoice(blocked, ReactionName(blocked), "Entrada indisponível", _state.BlockedReason));
+                return rows.AsReadOnly();
+            }
+        }
+        private FlowPreviewChoice GuidedSelectedChoice
+        {
+            get { foreach (var c in GuidedChoices) if (c.Id == ReactionId) return c; return null; }
+        }
+        internal bool GuidedChoose(string reactionId)
+        {
+            foreach (var c in GuidedChoices)
+                if (c.Id == reactionId) { _state = _state.Copy(); _state.Reaction = reactionId; return true; }
+            return false;
+        }
+        internal bool GuidedCanAdvance { get { var c = GuidedSelectedChoice; return c != null && c.Enabled; } }
+        internal string GuidedUnavailable
+        {
+            get
+            {
+                if (Stage == FlowPreviewStage.Unavailable) return _state.Notice;
+                var c = GuidedSelectedChoice; return c == null ? "" : c.Unavailable;
+            }
+        }
+        internal string GuidedNotice { get { return _state.Notice; } }
+        internal string GuidedArrivalText
+        {
+            get
+            {
+                if (_flow == null || IsWatch || Stage == FlowPreviewStage.Stopped || Stage == FlowPreviewStage.Unavailable) return "";
+                var n = Node; int wait = n == null ? _flow.MainArriveMs : n.ArriveMs;
+                if (wait <= 0) return "";
+                return _state.Arrival ? "Ao chegar: espera " + WaitText(wait) + " antes do primeiro passo." :
+                    n == null ? "Ao voltar por reação: " + WaitText(wait) + ". Não espera ao iniciar o fluxo nem entre ciclos." :
+                    "Ao entrar ou recomeçar por reação: " + WaitText(wait) + ". Não espera entre ciclos.";
+            }
+        }
+        internal FlowPreviewMacro GuidedMacro { get { return IsWatch || Stage == FlowPreviewStage.Stopped || _flow == null ? null : MacroOf(MacroFile); } }
+        internal FlowPreviewMacro GuidedResponseMacro
+        { get { var r = CurrentReaction; return r != null && r.Act == "macro" ? MacroOf(r.Macro) : null; } }
+        internal string GuidedNowText
+        {
+            get
+            {
+                if (Stage == FlowPreviewStage.Unavailable || Stage == FlowPreviewStage.Stopped) return _state.Notice;
+                string text = IsWatch ? "Espera as reações desta caixa, sem rodar macro." :
+                    Once ? (_state.Completed ? "Terminou sua execução única e continua aguardando as reações." :
+                        "Executa uma vez e observa as reações; ao terminar, continua aguardando.") :
+                        "Repete o macro enquanto olha as reações. Uma delas pode tirar o fluxo desta caixa.";
+                if (Recovery) text += "\r\nRecuperação em andamento neste cenário; reações do fluxo todo ficam suspensas.";
+                return text;
+            }
+        }
+        internal string GuidedTriggerText
+        {
+            get
+            {
+                var r = CurrentReaction; if (r == null) return "Selecione uma reação para explorar esse caminho.";
+                string text = r.StallAfterMinutes > 0 ?
+                    "Após " + Count(r.StallAfterMinutes, "minuto ativo", "minutos ativos") + " sem progresso, reconhece " + (r.Images.Count == 1 ? "a imagem ensinada" : "uma das imagens ensinadas") + " para iniciar a recuperação." :
+                    (r.Images.Count == 1 ? "Reconhece a imagem ensinada para “" : "Reconhece uma das " + r.Images.Count + " imagens ensinadas para “") + ReactionName(r) + "”.";
+                text += "\r\nBusca " + (r.Where == "all" ? "na tela toda" : "perto da posição ensinada") + " · mínimo " + r.MinScore + "%.";
+                if (r.StallAfterMinutes > 0)
+                    text += "\r\nRecuperação: até " + r.RecoveryMaxMinutes + " min; limite de " + _flow.MaxRecoveries + " por rodada. O retorno precisa reconhecer o principal.";
+                return text;
+            }
+        }
+        internal string GuidedActionText
+        {
+            get
+            {
+                var r = CurrentReaction; if (r == null) return "";
+                var sb = new StringBuilder();
+                if (r.ActDelayMs > 0) sb.Append("Espera ").Append(WaitText(r.ActDelayMs)).Append(" antes da ação.\r\n");
+                if (r.Act == "none") sb.Append("Não envia clique nem tecla. Apenas segue o destino configurado.");
+                else if (r.Act == "macro")
+                {
+                    var m = MacroOf(r.Macro);
+                    sb.Append("Executa uma vez “").Append(m == null ? Path.GetFileNameWithoutExtension(r.Macro) : m.Name)
+                      .Append("” como resposta. Isso não troca a caixa em que o fluxo está.");
+                    if (m == null || m.Unavailable.Length > 0) sb.Append("\r\n").Append(m == null ? "Macro de resposta ausente." : m.Unavailable);
+                }
+                else
+                {
+                    sb.Append(Count(r.Clicks.Count, "clique", "cliques")).Append(" na referência ").Append(r.ClickRefW).Append('×').Append(r.ClickRefH).Append(":");
+                    for (int i = 0; i < r.Clicks.Count; i++)
+                        sb.Append("\r\n").Append(i + 1).Append(". (").Append(r.Clicks[i].X).Append(", ").Append(r.Clicks[i].Y).Append(") · espera ")
+                          .Append(WaitText(r.Clicks[i].DelayAfterMs > 0 ? r.Clicks[i].DelayAfterMs : 500));
+                    sb.Append("\r\nSomente pontos dentro deste recorte e da mesma referência aparecem na imagem.");
+                }
+                return sb.ToString();
+            }
+        }
+        internal string GuidedDestinationText
+        {
+            get
+            {
+                var r = CurrentReaction; if (r == null) return "";
+                if (r.Then == "continue" && Once && !_state.Completed)
+                    return "Retoma “" + ContextName + "” de onde foi interrompido. Se a execução única já terminou, continua aguardando. Não reinicia o macro.";
+                string text = DestinationText(r);
+                if (r.Then == "switch" || r.Then == "back" || r.Then == "restart")
+                {
+                    string id = r.Then == "switch" ? r.Next.Id : r.Then == "back" ? r.BackTo : NodeId;
+                    var n = _flow.FindNode(id); int wait = n == null ? _flow.MainArriveMs : n.ArriveMs;
+                    if ((n == null || !n.IsWatch) && wait > 0) text += " Espera " + WaitText(wait) + " ao chegar, antes do primeiro passo.";
+                }
+                return text;
+            }
+        }
+        internal string GuidedRulesText
+        {
+            get
+            {
+                return "Esta prévia lê a configuração; não captura a tela, não detecta imagens e não envia comandos. " +
+                    "A escolha representa uma possibilidade, não comprova que a reação esteja liberada no jogo. " +
+                    "Na execução, as reações gerais têm prioridade, respeitando exceções, o próprio ramo e a recuperação. " +
+                    "Na execução existem confirmações visuais e regras de rearme; reações comuns podem ser liberadas quando a imagem desaparece ou quando vence o prazo de rearme. " +
+                    "A recuperação tem regras próprias de confirmação. Tempos, prioridade entre imagens simultâneas e sucesso das ações não são simulados aqui.";
+            }
+        }
+        internal string GuidedNextText { get { var r = CurrentReaction; return r != null && r.Then == "continue" ? "Ver a retomada" : "Seguir este caminho"; } }
+        internal string GuidedChoiceSummary(string reactionId)
+        {
+            var r = _flow == null ? null : _flow.FindReaction(reactionId); if (r == null) return "";
+            string action = r.Act == "macro" ? "Executa “" + (MacroOf(r.Macro) == null ? Path.GetFileNameWithoutExtension(r.Macro) : MacroOf(r.Macro).Name) + "”" :
+                r.Act == "none" ? "Só observa" : Count(r.Clicks.Count, "clique", "cliques");
+            string after = r.Then == "switch" ? "vai para “" + NodeName(r.Next.Id) + "”" :
+                r.Then == "back" ? "volta a “" + NodeName(r.BackTo) + "”" :
+                r.Then == "restart" ? "recomeça esta caixa" : r.Then == "stop" ? "para o fluxo" : "continua nesta caixa";
+            return action + " → " + after;
+        }
+        internal int GuidedImageCount { get { return ImageCount; } }
+        internal int ChoiceImageCount(string reactionId)
+        { var r = _flow == null ? null : _flow.FindReaction(reactionId); return r == null || r.Images == null ? 0 : r.Images.Count; }
+        internal Bitmap LoadChoiceImage(string reactionId, int index)
+        { return LoadImage(_flow == null ? null : _flow.FindReaction(reactionId), index); }
+        internal ReadOnlyCollection<Point> GuidedClickPointsOnCrop(int index)
+        {
+            var points = new List<Point>(); var r = CurrentReaction;
+            if (r == null || r.Act != "clicks" || index < 0 || index >= r.Images.Count) return points.AsReadOnly();
+            var im = r.Images[index];
+            if (r.ClickRefW != im.RefW || r.ClickRefH != im.RefH) return points.AsReadOnly();
+            foreach (var c in r.Clicks)
+                if (c.X >= im.X && c.Y >= im.Y && c.X < im.X + im.W && c.Y < im.Y + im.H)
+                    points.Add(new Point(c.X - im.X, c.Y - im.Y));
+            return points.AsReadOnly();
+        }
+        internal bool GuidedAdvance()
+        {
+            if (!GuidedCanAdvance) return false;
+            var r = CurrentReaction; var next = _state.Copy();
+            next.BlockedEntry = next.BlockedReason = "";
+            if (r.Then == "stop")
+            { next.Stage = FlowPreviewStage.Stopped; next.Notice = "A reação “" + ReactionName(r) + "” está configurada para parar o fluxo após a ação."; }
+            else if (r.Then == "switch")
+            {
+                if (r.StallAfterMinutes > 0) { next.Recovery = true; next.Recoveries++; }
+                Enter(next, r.Next.Id, true);
+            }
+            else if (r.Then == "restart") Enter(next, NodeId, true);
+            else if (r.Then == "back") { next.Recovery = false; Enter(next, r.BackTo, true); }
+            else
+            {
+                next.Stage = IsWatch || _state.Completed ? FlowPreviewStage.Waiting : FlowPreviewStage.Macro;
+                next.Reaction = ""; next.Arrival = false;
+                next.Notice = "Retomada de “" + ContextName + "”: " + GuidedDestinationText;
+            }
+            Push(next); return true;
+        }
+
+        // ---- 3.5.15: what the Prévia's parts say ----
+
+        internal static string Count(int n, string one, string many) { return n == 1 ? "1 " + one : n + " " + many; }
+
+        // The way explored: each box entered, and the reaction that led there.
+        internal ReadOnlyCollection<FlowPreviewStop> Trail
+        {
+            get
+            {
+                var all = new List<State>(_history); all.Add(_state);
+                var rows = new List<FlowPreviewStop>();
+                for (int i = 0; i < all.Count; i++)
+                {
+                    var via = i == 0 || _flow == null ? null : _flow.FindReaction(all[i - 1].Reaction);
+                    rows.Add(new FlowPreviewStop(all[i].Node, NodeName(all[i].Node), via == null ? "" : ReactionName(via)));
+                }
+                return rows.AsReadOnly();
+            }
+        }
+
+        // Back to the box `index` of the trail, with the reaction that was
+        // chosen there still chosen (the way taken stays visible).
+        internal bool BackTo(int index)
+        {
+            if (index < 0 || index >= _history.Count) return false;
+            _state = _history[index];
+            _history.RemoveRange(index, _history.Count - index);
+            return true;
+        }
+
+        internal bool ContextIsWatch { get { return IsWatch; } }
+        internal bool ContextOnce { get { return Once; } }
+
+        // "macro principal", "caixa · entra pelo Passo 1", "espera · entra pelo Passo 3".
+        internal string ContextKind
+        {
+            get
+            {
+                if (_flow == null) return "";
+                var n = Node;
+                if (n == null) return "macro principal";
+                var into = _flow.ReactionInto(n.Id);
+                return (n.IsWatch ? "espera" : "caixa") + (into == null ? "" : " · entra pelo " + ReactionName(into));
+            }
+        }
+
+        // "6 s ao chegar" (a box), "6 s ao voltar por reação" (the main); "" none.
+        internal string ContextWaitText
+        {
+            get
+            {
+                if (_flow == null || IsWatch) return "";
+                var n = Node; int wait = n == null ? _flow.MainArriveMs : n.ArriveMs;
+                return wait <= 0 ? "" : WaitText(wait) + (n == null ? " ao voltar por reação" : " ao chegar");
+            }
+        }
+
+        // The Agora card's sentence: how the box runs and what it waits for.
+        internal string ContextSay
+        {
+            get
+            {
+                if (Stage == FlowPreviewStage.Unavailable || Stage == FlowPreviewStage.Stopped) return _state.Notice;
+                int k = GuidedChoices.Count;
+                string text;
+                if (IsWatch) text = k == 0 ? "Nada roda aqui e não há reação: se chegar aqui, o fluxo fica parado." : "Nada roda aqui: espera " + (k == 1 ? "a imagem ao lado." : "uma das " + k + " imagens ao lado.");
+                else if (k == 0) text = Once ? "Roda uma vez. Depois não há nenhuma imagem para olhar." : "Repete até você parar: não há nenhuma imagem para olhar.";
+                else text = Once ? "Roda uma vez e fica olhando " + (k == 1 ? "a imagem ao lado." : "as " + k + " imagens ao lado.") : "Repete até " + (k == 1 ? "a imagem ao lado aparecer." : "uma das " + k + " imagens aparecer.");
+                if (Recovery) text += " Recuperação em andamento: as reações do fluxo todo ficam suspensas.";
+                return text;
+            }
+        }
+
+        // A reaction of the session's copy (for its pictures; read only).
+        internal Reaction ReactionOf(string id) { return _flow == null ? null : _flow.FindReaction(id); }
+        internal string ReactionNameOf(string id) { var r = ReactionOf(id); return r == null ? "" : ReactionName(r); }
+
+        // What it does, in the tile's words: the macro's name, "1 clique", "só olha".
+        internal string ChoiceActText(string id)
+        {
+            var r = ReactionOf(id); if (r == null) return "";
+            if (r.Act == "macro") { var m = MacroOf(r.Macro); return m == null ? Path.GetFileNameWithoutExtension(r.Macro) : m.Name; }
+            return r.Act == "none" ? "só olha" : Count(r.Clicks.Count, "clique", "cliques");
+        }
+
+        // And under it, in the Faz block: the macro's steps, where it clicks.
+        internal string ChoiceActSub(string id)
+        {
+            var r = ReactionOf(id); if (r == null) return "";
+            string wait = r.ActDelayMs > 0 ? "espera " + WaitText(r.ActDelayMs) + " antes · " : "";
+            if (r.Act == "macro")
+            {
+                var m = MacroOf(r.Macro);
+                return wait + (m == null ? "macro ausente" : m.Unavailable.Length > 0 ? m.Unavailable : m.SummaryText + ", uma vez");
+            }
+            if (r.Act == "none") return wait + "não envia nada ao jogo";
+            return wait + (r.Clicks.Count == 1 ? "no ponto marcado na imagem" : "nos " + r.Clicks.Count + " pontos marcados, na ordem");
+        }
+
+        // "precisão 85% · perto do lugar".
+        internal string ChoiceWhereText(string id)
+        {
+            var r = ReactionOf(id); if (r == null) return "";
+            return "precisão " + r.MinScore + "% · " + (r.Where == "all" ? "na tela toda" : "perto do lugar") +
+                   (r.Images.Count > 1 ? " · " + r.Images.Count + " imagens (vale qualquer uma)" : "");
+        }
+
+        // Where it leads, in the tile's words: a box's name, "continua aqui"...
+        internal string ChoiceDestText(string id)
+        {
+            var r = ReactionOf(id); if (r == null) return "";
+            if (r.Then == "switch") return r.Next == null ? "outra caixa" : NodeName(r.Next.Id);
+            if (r.Then == "back") return "volta a " + NodeName(r.BackTo);
+            if (r.Then == "restart") return "recomeça aqui";
+            if (r.Then == "stop") return "para o fluxo";
+            return IsWatch ? "continua esperando" : "continua aqui";
+        }
+
+        // A step of the flow's line ("Passo 2"): the way the Prévia offers first.
+        internal bool IsLineStep(string id)
+        {
+            var r = ReactionOf(id);
+            return r != null && _flow.Line().NumberOf(r) > 0;
+        }
+
+        // Whether following it shows another box (Seguir).
+        internal bool ChoiceLeads(string id)
+        {
+            var r = ReactionOf(id);
+            return r != null && (r.Then == "switch" || r.Then == "back" || r.Then == "restart");
+        }
+
+        // The Depois block: where it goes, how that box runs and its wait.
+        internal FlowPreviewAfter AfterOf(string id)
+        {
+            var a = new FlowPreviewAfter();
+            var r = ReactionOf(id); if (r == null || _flow == null) return a;
+            if (r.Then == "stop") { a.Kind = "stop"; a.Title = "Para o fluxo"; a.Detail = "Depois da ação, nada mais roda."; return a; }
+            if (r.Then == "continue")
+            {
+                a.Kind = "stay"; a.Title = "Continua em " + ContextName;
+                a.Detail = IsWatch ? "Continua esperando as reações daqui." : Once ? "Retoma de onde parou; se já rodou, só continua olhando." : "Retoma o macro de onde parou.";
+                return a;
+            }
+            string target = r.Then == "switch" ? (r.Next == null ? "" : r.Next.Id) : r.Then == "back" ? r.BackTo ?? "" : NodeId;
+            var n = _flow.FindNode(target);
+            a.Kind = "go"; a.NodeId = target;
+            a.Title = (r.Then == "back" ? "Volta a " : r.Then == "restart" ? "Recomeça " : "") + NodeName(target);
+            a.Watch = n != null && n.IsWatch;
+            a.Once = n == null ? _flow.MainOnce : n.Once;
+            a.Mode = a.Watch ? "só espera" : a.Once ? "1× roda uma vez" : "repete";
+            int wait = a.Watch ? 0 : n == null ? _flow.MainArriveMs : n.ArriveMs;
+            a.Wait = wait > 0 ? WaitText(wait) + " ao chegar" : "";
+            return a;
+        }
+
+        internal FlowPreviewBookmark CreateBookmark()
+        {
+            var ancestors = new List<string>();
+            FindAncestry(_flow, NodeId, ancestors);
+            return new FlowPreviewBookmark(NodeId, ReactionId, ancestors, _state.Arrival, _state.Completed, _state.Recoveries);
+        }
+        internal void RestoreBookmark(FlowPreviewBookmark bookmark)
+        {
+            if (bookmark == null || _flow == null || _initial.Stage == FlowPreviewStage.Unavailable) return;
+            string target = bookmark.NodeId;
+            bool fallback = target.Length > 0 && _flow.FindNode(target) == null;
+            if (fallback)
+            {
+                target = "";
+                for (int i = bookmark.Ancestors.Count - 1; i >= 0; i--)
+                    if (bookmark.Ancestors[i].Length == 0 || _flow.FindNode(bookmark.Ancestors[i]) != null)
+                    { target = bookmark.Ancestors[i]; break; }
+            }
+            string forcedReaction = "", entryProblem = "";
+            var route = new List<string>(); FindAncestry(_flow, target, route);
+            if (target.Length > 0) route.Add(target);
+            for (int i = 1; i < route.Count; i++)
+            {
+                var r = _flow.ReactionInto(route[i]);
+                entryProblem = EntryConfigurationProblem(r);
+                if (entryProblem.Length > 0)
+                {
+                    // A still-existing node may be unreachable after editing:
+                    // Off, missing/corrupt image, missing response or illegal
+                    // recovery. Return BEFORE the first impossible entrance.
+                    target = route[i - 1]; forcedReaction = r == null ? "" : r.Id; fallback = true; break;
+                }
+            }
+            var fresh = new State();
+            // Derive recovery ownership from the NEW tree rather than trusting
+            // a stale flag if editing moved or removed a recovery branch.
+            foreach (var r in _flow.AllReactions())
+                if (r.StallAfterMinutes > 0 && Flow.InBranchOf(r, target)) { fresh.Recovery = true; break; }
+            fresh.Recoveries = Math.Max(fresh.Recovery ? 1 : 0, Math.Min(bookmark.Recoveries, 5));
+            Enter(fresh, target, !fallback && bookmark.Arrival);
+            fresh.BlockedEntry = forcedReaction; fresh.BlockedReason = entryProblem;
+            var targetNode = _flow.FindNode(target);
+            if (!fallback && bookmark.Completed && (targetNode == null || !targetNode.IsWatch) && fresh.Stage != FlowPreviewStage.Unavailable)
+            { fresh.Completed = true; fresh.Stage = FlowPreviewStage.Waiting; }
+            _state = fresh; _history.Clear();
+            bool selected = forcedReaction.Length > 0 ? GuidedChoose(forcedReaction) : !fallback && GuidedChoose(bookmark.ReactionId);
+            string message = entryProblem.Length > 0 ? "O caminho anterior não está disponível nesta configuração. Voltamos à entrada impedida: " + entryProblem :
+                fallback ? "A caixa de antes deixou de existir. A prévia voltou para a caixa mais próxima que ainda existe." :
+                bookmark.ReactionId.Length > 0 && !selected ? "A reação de antes não está disponível nesta caixa. Escolha outro caminho." :
+                "Prévia atualizada com a configuração salva. O histórico da exploração anterior foi reiniciado.";
+            _state.Notice = message + (_state.Notice.Length > 0 ? "\r\n" + _state.Notice : "");
+        }
+        private string EntryConfigurationProblem(Reaction r)
+        {
+            if (r == null) return "O gatilho de entrada não existe mais.";
+            if (r.Off) return "Esta reação foi desligada e não pode abrir a ramificação.";
+            if (r.StallAfterMinutes < 0) return "Esta recuperação está desativada.";
+            if (!r.IsReady) return "Faltam imagem ou ação configuradas para entrar na ramificação.";
+            if (!HasReadableImage(r)) return "Nenhuma imagem da entrada pôde ser lida.";
+            if (r.Act == "macro")
+            {
+                var m = MacroOf(r.Macro);
+                if (m == null || m.Unavailable.Length > 0) return m == null ? "Macro de resposta ausente." : m.Unavailable;
+            }
+            return r.StallAfterMinutes > 0 ? RecoveryConfigurationProblem(r) : "";
+        }
+        private static bool FindAncestry(Flow flow, string id, List<string> path)
+        {
+            path.Add(""); if (flow == null || string.IsNullOrEmpty(id)) return true;
+            if (FindAncestryIn(flow.Reactions, id, path, 0)) return true;
+            path.Clear(); path.Add(""); return false;
+        }
+        private static bool FindAncestryIn(List<Reaction> reactions, string id, List<string> path, int depth)
+        {
+            if (reactions == null || depth > Flow.MaxDepth) return false;
+            foreach (var r in reactions)
+            {
+                if (r == null || r.Then != "switch" || r.Next == null) continue;
+                if (r.Next.Id == id) return true;
+                path.Add(r.Next.Id);
+                if (FindAncestryIn(r.Next.Reactions, id, path, depth + 1)) return true;
+                path.RemoveAt(path.Count - 1);
+            }
+            return false;
+        }
+    }
+}

@@ -1,0 +1,43 @@
+# Generated builds and packages (the adjacent .exe.config IS source).
+/MacroTouch.exe
+/MacroTouch.sha256.txt
+/artifacts/
+/.MacroTouch-build-check-*
+/.package-stage-*
+**/bin/
+**/obj/
+**/.bin/
+*.pdb
+*.exe
+*.dll
+*.zip
+*.tmp
+*.bak
+*.pyc
+**/__pycache__/
+*.user
+*.suo
+.vs/
+.idea/
+
+# Personal runtime data, captures, caches and local experimental dependencies.
+**/Macros/
+**/Fluxos/
+**/Gravações/
+**/Lixeira/
+**/settings.json
+**/settings-*.json
+**/.icones/
+/tests/evidence/
+/tests/manual/camera-vision-helper/lib/
+/camera-vision/
+/revisao-3.4/
+/revisao-3.4.1/
+
+# Credentials are never project content, including in a private repository.
+.env
+.env.*
+!.env.example
+*.pem
+*.pfx
+*.key

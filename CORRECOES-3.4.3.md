@@ -1,0 +1,79 @@
+# MacroTouch 3.4.3 — página Janela (retorno de 27/09)
+
+27/09/2026 · Claude · a partir dos 6 pontos do Adriner sobre a página Janela e do veredito combinado com ele. Entraram 6 (a faixa ao rolar), 3 (fixar e recolher com animação) e 5 (prévia do teclado na largura toda). O 1 (a página longa) e o 4 (prévia do "Ao abrir") ficam como estão, por decisão dele. O 2 ("Só ícones" travou) foi o Roblox: ele testou de novo e não se repetiu, e não houve mudança.
+
+## O que mudou
+
+| # | Antes (3.4.2) | Agora (3.4.3) | Onde |
+|---|---|---|---|
+| 6 | Rolar a página repintava as prévias inteiras a cada passo da roda. Com as imagens dele (fundo 1254×1254, faixa 1672×941): a prévia da janela custava 23–25 ms por pintura e a do teclado, 13 ms (duas medições no dia) | As duas desenham uma vez e guardam o desenho: 0,8 ms e 1,3–1,6 ms. Só redesenham quando muda o que mostram (imagem, transparência, tema, tamanho, escala). O teclado da prévia é refeito enquanto uma tecla acende ou apaga, e guardado de novo quando para. Imagem igual à de antes (≤ 1 nível de cor) | `SettingsPages.cs:1175` (`WindowPreview`), `KeysOverlay.cs:470` (`KeysPreview`) |
+| 6, mesma classe | A miniatura do fundo na página Aparência (`Thumb`) escalava a foto de 1254×1254 a cada pintura: 7,3–8,8 ms | 0,3 ms, com a mesma regra. 2 pixels diferem em 1 nível | `SettingsPages.cs:1354` |
+| 3 | Fixar e recolher a barra (o botão dela, ou Janela > Barra lateral) mudava a janela de uma vez: ela ganhava ou perdia 152 px à esquerda num quadro | A borda esquerda desliza: 170 ms para fixar e 140 ms para recolher, como a barra que abre por cima. A barra cresce ou encolhe ali, e o miolo (ou a página) e o fundo ficam parados na tela. Durante o deslize, o conteúdo é uma foto do layout final, e os controles de verdade assumem no fim. Com as animações do Windows desligadas, na faixa, minimizada ou maximizada, a troca continua de uma vez | `MainForm.Shell.cs:1348-1467` (e `:1185`, `:1343`, `:1890`, `:1915`, `:2069`), `ChromeForm.cs:352-425,508,524-546`, `PageFader.cs:91-119` |
+| 5 | Na página Janela, a prévia do teclado tinha até 480 px (cerca de 2/3 da página), com o título em cima e o canto da faixa embaixo | Fica num cartão da largura dos outros, com a prévia à esquerda (até 480×270) e o título, como usar e onde fica a faixa à direita. Se o texto quebrar em mais linhas, o cartão cresce | `SettingsPages.cs:616,695-702,810-829` |
+| V1 | (Achado pelo meu teste de pixels antes da entrega.) A foto do deslize saía com a moldura da janela (véu e borda) no tamanho **antigo**. Ao fixar, a parte do conteúdo além da borda antiga ficava sem o véu, até 68 níveis mais clara, e pulava no fim | A foto pinta a moldura do tamanho final (`ChromeForm.PaintAs`). Ela é idêntica, pixel a pixel, ao miolo de verdade | `ChromeForm.cs:412-425,524-546`, `MainForm.Shell.cs:1447-1467` |
+| V2 | (Achado nos logs das mutações antes da entrega.) O primeiro quadro do deslize é o mais caro, porque a foto, a barra e o que está embaixo pintam pela primeira vez: 40–70 ms. Ele era pintado com o relógio da animação já correndo. O deslize ficava parado e depois cobria 49–82% do caminho num passo só | O primeiro quadro é pintado antes de o relógio começar, como a gaveta já fazia. O primeiro movimento cobre 27–49% (o normal da curva) e vêm 5 a 8 passos graduais ([antes](tests/evidence/3.4.3/antes-da-correcao-do-1o-quadro.txt) · [depois](tests/evidence/3.4.3/depois-da-correcao-do-1o-quadro.txt), 3 rodadas de cada) | `MainForm.Shell.cs:1406-1432` |
+
+## Fechamento
+
+| # | Achado | Status | Classe (1 frase) | Busca (comando · acertos · ação) | Teste na fronteira | Mutação (o que reverteu → quantos caíram) |
+|---|---|---|---|---|---|---|
+| 6 | Rolar a página Janela repintava as prévias inteiras a cada passo (23 + 13 ms com as imagens dele) | **corrigido** (o custo) | Uma prévia de página pode travar a rolagem quando escala as imagens do usuário a cada pintura, e a página a repinta a cada passo da roda. | `grep -rn "HighQualityBicubic" src`: 13. `KeysOverlay.cs:587` e `SettingsPages.cs:1256` são as duas prévias, agora guardadas. `SettingsPages.cs:1420` é o `Thumb` da Aparência, com 7–9 ms, também guardado (linha 6b). `ChromeForm.cs:457` é o fundo da janela, já guardado por tamanho. `Shell.cs:212` (`BuildMark`) é feito uma vez e guardado. `OtherPages.cs:801` e `MacroPicker.cs:464` desenham o ícone do jogo (PNG 32×32) em 14 px. `Shell.cs:346,402,726`, `SlotRow.cs:134` e `ImageView.cs:24` desenham ícones de 14–16 px. `StepFindForm.cs:34` é um diálogo que não rola. Os ícones e o diálogo ficaram sem ação | "3.4.3 item 6" (2 grupos). Em 6 pinturas seguidas, como a rolagem faz, 0 redesenhos. Transparência, `Sync`, tamanho e tema causam 1 redesenho cada, e os pixels mudam e voltam. A tecla acende e o teclado volta idêntico. Uma pintura no meio do apagar não fica guardada | M6a–M6i: **9/9** caíram. M6j (tirar o `_artVersion++`) **sobreviveu**, e é equivalente hoje: todo evento que muda o teclado também o anima, e animando ele é refeito a cada pintura e volta ao mesmo desenho parado. O contador protege um evento futuro que mude o desenho sem animar |
+| 6b | Miniatura do fundo na Aparência (mesma classe, achada pela busca) | **corrigido** | A mesma do 6. | A mesma do 6 | "3.4.3 item 6, mesma classe": 6 pinturas causam 0 redesenhos. Outra imagem, tamanho, tema e "sem imagem" causam 1 redesenho cada. A imagem volta idêntica | M6k–M6m: **3/3** caíram |
+| 6c | A faixa "carregando" que o Adriner viu ao rolar | **não verificado** | A mesma do 6. | A mesma do 6 | Nenhum possível aqui. A janela é `WS_EX_COMPOSITED` e a área de trabalho escondida não compõe a tela. O custo medido saiu (23–25 → 0,8 ms e 13 → 1,3–1,6 ms), mas o mecanismo exato da faixa não foi provado | Não se aplica. Falta ele olhar na tela dele |
+| 5 | Prévia do teclado só até 2/3 da página | **corrigido** | Um elemento da página pode ficar mais estreito que os cartões quando tem largura própria em vez da largura da página. | `grep -n "Bounds = new Rectangle(PadX" src/SettingsPages.cs src/OtherPages.cs src/FlowsPage.cs`: 15. Todos usam a largura da página, menos o aviso (recuado), a legenda da prévia da janela (vai até os botões) e as colunas da Ajuda, que são de propósito. O único mais estreito era a prévia do teclado (`Math.Min(CardWidth, P(480))`), que agora fica em `_keysStage` | "3.4.3 item 5", na página Janela de verdade. O cartão começa e termina onde os outros começam e terminam. A prévia fica dentro dele, em 16:9. Os textos ficam à direita, sem corte e sem sobreposição, nos 5 cantos da faixa. Com um texto 30× maior, o cartão cresce, e depois volta. Mais "layout sem cortes" e "layout a 125%" na suíte | M5a, M5b, M5c: **3/3** caíram |
+| 3 | Fixar e recolher a barra pulava | **corrigido** (no que o app pinta) | A largura da janela pode mudar de uma vez quando o modo da barra muda por um caminho que chama `ApplyLayout` direto, sem transição. | `grep -rn "RailMode = " src`: 4. `Config.cs:342` (padrão) e `Config.cs:694` (valida ao ler) não mudam a janela. `MainForm.Shell.cs:1916` (o botão) e `SettingsPages.cs:643` (a página, via `Host.ApplyRail`) passam agora por `ApplyRailMode`. `grep -rn "ApplyRail\|TogglePin\|ApplyRailMode" src`: 8 linhas, todas por `ApplyRailMode` | "3.4.3 item 3" (2 grupos). A cada passo, o conteúdo fica no mesmo X da tela (±1 px), o fundo não anda e a barra de título tem os mesmos pixels. A borda anda num sentido só e a barra passa por larguras intermediárias. No fim: larguras certas, sem foto, fundo sem deslocamento, janela de volta ao lugar. Também cobre: barra aberta por cima, as 3 opções da página, página trocada no meio, animações desligadas, dois cliques, gaveta e faixa no meio, e a janela encostada na borda esquerda da tela | M3a, M3b, M3c, M3e–M3m, M3o, M3p: **14/14** caíram |
+| 3b | Como o deslize aparece na tela de verdade | **não verificado** | A mesma do 3. | A mesma do 3 | Nenhum aqui. Os testes conferem o que o app pinta e onde, não o que o DWM compõe entre um passo e outro | Não se aplica. Falta ele olhar na tela dele |
+| V1 | A foto do deslize tinha a moldura do tamanho antigo | **corrigido** | A foto que cobre o conteúdo durante o deslize pode mostrar a moldura (véu e borda) do tamanho antigo quando é tirada antes de a janela ter o tamanho final. | `grep -rn "DrawToBitmap" src`: 2. `ContentPicture` foi corrigida com `PaintAs`. `PageFader.Snap` é usado pelo `Present`, postado depois do layout, com a janela já no tamanho dele, e o `Run` não tem chamador; ficou sem ação | No grupo "fixar e recolher": ao fixar, o miolo de verdade no fim é **idêntico** à foto. Ao recolher, a foto é idêntica ao miolo de antes. É exatamente onde o fundo não muda de tamanho | M3d, M3d2 (só o véu) e M3d3 (só a borda): **3/3** caíram (12.640, 11.943 e 720 pixels) |
+| V2 | O deslize ficava parado e depois pulava | **corrigido** | Uma animação pode ficar parada e depois pular quando o primeiro quadro é caro e o relógio já está correndo. | `grep -rn "new Tween()" src`: 4. `_windowTween` (gaveta): o `BeginSlide` pinta antes do relógio. `_railTween` (barra por cima): o 1º passo só redimensiona a barra. `_pickerTween` (lista do Trocar): o 1º passo pinta uma faixa de 24 px. `_railSlide`: corrigido | Nos 2 grupos do item 3. Quando o relógio começa, nada da janela, da foto, da barra ou da barra de título espera pintura (`GetUpdateRect`). No primeiro passo, a janela está onde estava antes do clique. Os tempos por passo, 3 rodadas antes e 3 depois, estão nas evidências | M3q (o primeiro quadro de volta para dentro do relógio): **caiu** nos 2 grupos |
+
+As mutações foram compiladas e rodadas numa cópia (`C:\tmp\mt343\proj`), uma de cada vez, com restauração byte a byte conferida e o texto mutado conferido no arquivo antes de rodar. As fontes são LF. O script está em `tests/evidence/3.4.3/mutate343.js` e o resultado em `tests/evidence/3.4.3/mutacoes-final.txt`.
+
+## Varredura das linhas novas
+
+- **Achado e corrigido nela:** V1 (acima). O primeiro teste de pixels mostrou 12.640 pixels diferentes numa faixa de 160 px, no lado direito do miolo.
+- **Achado pela busca R1 do item 6:** o `Thumb` da Aparência, também guardado agora (M6k–M6m).
+- **Achado nos logs das mutações:** V2 (acima). Os logs mostraram quedas fora da mutação: "a borda pulou 133 de 152 px de uma vez". Eu tinha acrescentado ao teste a regra "nenhum passo cobre mais de 80% do caminho". Os números por passo mostraram que ela acertava um defeito real (o primeiro quadro dentro do relógio). Mas ela depende do tempo e oscila com a carga da máquina, e a medição por passo que fiz antes não contava esse quadro. A regra saiu. Entraram duas checagens que não dependem do tempo: no primeiro passo a janela está onde estava antes do clique, e quando o relógio começa nada da janela, da foto, da barra ou da barra de título espera pintura (`GetUpdateRect`). M3o, M3p e M3q caem por elas.
+- **Conferido:**
+  - A prévia da janela lê três campos das configurações (fundo, cor do degradê, escurecer), que mudam na Aparência. Entrar na página Janela chama `Load`, depois `SyncImage` e depois `_preview.Sync`, e isso refaz o desenho. O `Host.ApplyTheme` alcança todas as páginas.
+  - Um `Present` pedido durante o deslize encontra a área coberta e não faz nada. O `ApplyLayout` do fim pede outro, e esse mostra o layout final de uma vez.
+  - O `Relayout` novo no canto da faixa sai cedo se a página ainda não tem largura.
+  - As interrupções guardam tudo: trocar de página (`ApplyLayout` com lugar), abrir a gaveta (`SetDrawer`), virar a faixa (`FinishMotion`), clicar de novo (`TogglePin`), mudar a escala (`OnDpiChanged`, que chama `ApplyLayout`) e fechar a janela (`Dispose` do `_railSlide`).
+  - A janela nunca sai da área do fundo durante o deslize, nem encostada na borda esquerda da tela. Nesse caso é o miolo que anda, e o teste da borda confere isso.
+  - Custo por passo, do segundo em diante, na mesma execução: fixar 16–21 ms, recolher 17–32 ms, gaveta (que já existia) 28–44 ms, barra por cima 15–18 ms ([tempos](tests/evidence/3.4.3/tempo-por-passo.txt); essa medição não conta o primeiro quadro, e por isso não viu o V2). Na página Janela, os passos levam 33–52 ms, a mesma faixa da gaveta. O primeiro movimento vem 60–110 ms depois do clique: fundo do tamanho novo, foto e primeiro quadro. A troca de uma vez da 3.4.2 também pagava o fundo e a pintura inteira.
+
+## Evidências
+
+- **Suíte completa** numa área de trabalho escondida (não toca a tela nem o foco): **335/338**. As 3 falhas são os mesmos grupos de tela real da 3.4.2 ("Vigia… foto preta", "faixa, contornos… (tela real)", "Testar agora… (tela real)"). Nessa área não existe tela composta ([resultados](tests/evidence/3.4.3/suite-completa-resultados.txt)).
+- **Grupos novos:** 6/6 ([resultados](tests/evidence/3.4.3/grupos-3.4.3-resultados.txt)). Também passaram 2 rodadas seguidas dos 6 e 3 rodadas dos grupos do item 3 depois da correção do V2.
+- **Mutações:** 33/34 caíram. A M6j é a equivalente explicada na tabela ([resultado final](tests/evidence/3.4.3/mutacoes-final.txt)). As rodadas anteriores, de antes do `Thumb` e do V2, estão em `mutacoes-resultado.txt`, `mutacoes-resultado-2.txt` (as 9 que o MacroTouch aberto barrou) e `mutacoes-rodada3-antes-da-correcao-do-1o-quadro.txt`.
+- **Tempos das prévias**, pintadas fora da tela com as imagens dele. Imagem igual (≤ 1 nível de cor) ([sondas](tests/evidence/3.4.3/previas-antes-depois.txt)). Uma medição anterior, no mesmo dia, deu 22,8 / 13,0 / 7,3 ms antes.
+
+  | Prévia | 3.4.2 | 3.4.3 |
+  |---|---|---|
+  | Janela | 25,1 ms | 0,8 ms |
+  | Teclado | 13,3 ms | 1,6 ms |
+  | Miniatura da Aparência | 8,8 ms | 0,3 ms |
+- **Tempos do deslize:** [antes](tests/evidence/3.4.3/antes-da-correcao-do-1o-quadro.txt) e [depois](tests/evidence/3.4.3/depois-da-correcao-do-1o-quadro.txt) da correção do V2, e o [tempo por passo](tests/evidence/3.4.3/tempo-por-passo.txt) comparado com a gaveta ([código da medição](tests/evidence/3.4.3/medir-passos-343.cs.txt), rodado só na cópia).
+- **IL:** o exe do zip e o do projeto × fontes = 0 linhas diferentes em 8.488. O controle aparece só em `KeysPreview.Animate`. Versão 3.4.3.0 ([IL](tests/evidence/3.4.3/il-exe-x-fontes.txt), [script](tests/evidence/3.4.3/comparar-343.ps1)).
+- **Entrega:** `Desktop\MacroTouch - versões\MacroTouch 3.4.3`.
+  - Tem os 108 arquivos pessoais da 3.4.2, conferidos por SHA-256. Eram 107 na entrega da 3.4.2, e ele usou a 3.4.2 hoje.
+  - A 3.4.2 continua com os 112 arquivos intactos.
+  - O zip está na Área de Trabalho e em `zips`.
+  - O atalho "MacroTouch 3.4 (nova)" passou da 3.4.2 para a 3.4.3. O atalho antigo foi guardado em `C:\tmp\MacroTouch-fixes-3.4.3-20260927`.
+  - O guia "Qual é qual.txt" foi atualizado, com backup.
+  - Detalhes em [deployment.json](tests/evidence/3.4.3/deployment.json) e no script [deploy343.ps1](tests/manual/deploy343.ps1).
+- **Backup dos fontes antes das mudanças:** `C:\tmp\MacroTouch-fixes-3.4.3-20260927\before` (os fontes da 3.4.2).
+
+SHA-256:
+
+```text
+MacroTouch.exe        D980F9004CBA76128EAD58155B09B37678E18279DA0FFC2F85C884D89AD14ED0
+MacroTouch-3.4.3.zip  286A968190FF56B346EE5C0E01B27862BC6A4F9FE25611951B639033D69F2FD4
+```
+
+## Não verificado
+
+- **A faixa "carregando" que o Adriner viu ao rolar.** A causa medida era o redesenho de 23 ms e 13 ms a cada passo, e ele saiu. Mas a janela é `WS_EX_COMPOSITED`, e a área de trabalho escondida não compõe a tela. Por isso o mecanismo exato da faixa não foi provado, e só a tela dele confirma que ela sumiu.
+- **O deslize na tela de verdade** (o que o DWM mostra entre um passo e outro). Os testes conferem o que o app pinta e onde, não a composição do Windows.
+- Os 3 grupos de tela real, ainda pendentes desde a 3.4.2, até rodarem com o PC livre.
+- Windows 11 real, Roblox e escala real diferente de 100% (a 125% só simulada, pelo teste de layout).
