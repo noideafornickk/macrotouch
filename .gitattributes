@@ -1,0 +1,5 @@
+# Preserve the byte-identical baseline imported from the non-Git project.
+# Text diffs still work; automatic line-ending conversion is disabled.
+* -text
+*.png binary
+*.ico binary
