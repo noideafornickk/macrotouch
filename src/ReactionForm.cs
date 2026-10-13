@@ -37,6 +37,8 @@ namespace MacroTouch
         public ReactionPlace Place;
         // 3.5: the main's kind ("desktop", "emulator"; "" any): what it may pass to.
         public string MainKind = "";
+        // 3.5.19: the flow's file: its macros open under it in the lists.
+        public string FlowPath = "";
         public bool HasRecording;
         public PickFunc Pick;
         public PhotoFunc Photo;

@@ -98,6 +98,9 @@ namespace MacroTouch.Tests
             public void OpenFlowItem(string path, string nodeId, string reactionId) { }
             public bool FlowsWide { get { return S.FlowsWide; } }
             public void SetFlowsWide(bool wide) { S.FlowsWide = wide; }
+            public void KeysOverlayChanged() { }
+            public void ShowKeyboardSettings() { }
+            public StripSample StripSample() { return null; }
         }
 
         private static void FlowChangeWait3512(FlowsPage page, int milliseconds)

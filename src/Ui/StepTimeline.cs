@@ -39,6 +39,7 @@ namespace MacroTouch.Ui
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left) return;
             for (int i = _marks.Count - 1; i >= 0; i--)
             {
                 var box = RectangleF.Inflate(_marks[i].Box, S(3), S(3));

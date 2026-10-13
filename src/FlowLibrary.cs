@@ -25,6 +25,8 @@ namespace MacroTouch
         public int MissingImages;
         public bool Broken;
         public DateTime Saved;
+        // 3.5.19: the macro files it uses, the main first (Flow.MacroNames).
+        public List<string> Macros = new List<string>();
 
         public bool IsDesktop { get { return Target == "desktop"; } }
         public bool Usable { get { return !Broken && !MainMissing && !string.IsNullOrEmpty(Main); } }
@@ -82,6 +84,7 @@ namespace MacroTouch
                 if (f == null) { e.Broken = true; return e; }
                 if (!string.IsNullOrEmpty(f.Name)) e.Name = f.Name;
                 e.Main = f.Main;
+                e.Macros = f.MacroNames();
                 e.Reactions = f.AllReactions().Count;
                 e.Checked = f.CheckedCount;
                 e.Bad = f.BadCount;
@@ -106,28 +109,39 @@ namespace MacroTouch
         // The flows as the Trocar list shows them, among the macros. One whose
         // main macro is unknown (none chosen, or gone) has no mode to be
         // listed under: it is fixed on the Fluxos page.
-        public static List<LibraryEntry> AsLibraryEntries()
+        public static List<LibraryEntry> AsLibraryEntries() { return AsGroups().FindAll(Choosable); }
+
+        // A flow goes in a slot once its main macro says where it plays.
+        internal static bool Choosable(LibraryEntry flow) { return !string.IsNullOrEmpty(flow.Target); }
+
+        // 3.5.19: every readable flow, for holding its macros in a list (the
+        // ones not Choosable, or not chosen in that list, only hold them). One
+        // with no main macro yet has macros to hold too.
+        public static List<LibraryEntry> AsGroups()
         {
             var list = new List<LibraryEntry>();
             foreach (var f in All())
-            {
-                if (f.Broken || string.IsNullOrEmpty(f.Target)) continue;
-                list.Add(new LibraryEntry
-                {
-                    Path = f.Path,
-                    Name = f.Name,
-                    IsFlow = true,
-                    FlowReady = f.Usable,
-                    FlowMain = MacroPath(f.Main) ?? "",
-                    Reactions = f.Reactions,
-                    Target = f.Target,
-                    AppName = f.AppName ?? "",
-                    AppProcess = f.AppProcess ?? "",
-                    AppExe = f.AppExe ?? "",
-                    Saved = f.Saved
-                });
-            }
+                if (!f.Broken) list.Add(AsEntry(f));
             return list;
+        }
+
+        private static LibraryEntry AsEntry(FlowEntry f)
+        {
+            return new LibraryEntry
+            {
+                Path = f.Path,
+                Name = f.Name,
+                IsFlow = true,
+                FlowReady = f.Usable,
+                FlowMain = MacroPath(f.Main) ?? "",
+                FlowMacros = new List<string>(f.Macros),
+                Reactions = f.Reactions,
+                Target = f.Target ?? "",
+                AppName = f.AppName ?? "",
+                AppProcess = f.AppProcess ?? "",
+                AppExe = f.AppExe ?? "",
+                Saved = f.Saved
+            };
         }
 
         // The management library also shows empty/broken flows: editing or
@@ -789,7 +803,7 @@ namespace MacroTouch
             x.Name = y.Name = "";
             x.AppExe = y.AppExe = "";
             x.AppName = y.AppName = "";
-            return ser.Serialize(x) == ser.Serialize(y);
+            return JsonCanon.Same(ser, x, y);
         }
     }
 }

@@ -291,6 +291,7 @@ namespace MacroTouch
             _act.SetItems("Clicar", "Rodar macro", "Só olhar");   // 3.5.15: the card's words (I4)
             _actRecordOffered = working == null;
             _actMacro.SetMacros(_actMacros, _actRecordOffered);
+            _actMacro.FlowPath = _flowPath;   // 3.5.19: this flow's macros open under it
             _actSyncing = true;
             _act.SelectedIndex = _actNow == "macro" ? 1 : _actNow == "none" ? 2 : 0;
             _actMacro.SelectedIndex = chosen > 0 ? chosen - 1 + FirstMacroItem : 0;
@@ -2350,6 +2351,7 @@ namespace MacroTouch
             protected override void OnMouseDown(MouseEventArgs e)
             {
                 base.OnMouseDown(e);
+                if (e.Button != MouseButtons.Left) return;
                 int i = At(e.Location);
                 if (i >= 0 && Seek != null) Seek(Rec.Moments[i].Shot);
             }

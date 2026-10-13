@@ -124,6 +124,7 @@ namespace MacroTouch
             _do.SetItems("Clicar", "Rodar macro", "Só olhar");
 
             _macro.SetMacros(_macros, false);
+            _macro.FlowPath = _extras.FlowPath;   // 3.5.19: this flow's macros open under it
 
             // The photo it was cut from, when the flow's recording has it.
             if (_extras.Photo != null && _r.HasImage && !string.IsNullOrEmpty(_r.SourceRecording) && _r.SourceMs >= 0)
@@ -265,7 +266,8 @@ namespace MacroTouch
         internal bool HasChanges { get { return Signature(_r) != _original; } }
         internal void Apply() { Accept(); }
         internal void RevealRecognition() { _recognitionOpen = true; Relayout(); _body.Reveal(_recognitionFold); }
-        private static string Signature(Reaction r) { return new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = Flow.MaxFlowFileBytes, RecursionLimit = 100 }.Serialize(r); }
+        // By value (JsonCanon): as text, the same reaction could read as changed.
+        private static string Signature(Reaction r) { return JsonCanon.Of(new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = Flow.MaxFlowFileBytes, RecursionLimit = 100 }, r); }
         internal void CommitEdits() { _ok.Focus(); }
         // These lists are owned here but float on the Form. Close them before
         // hiding an ancestor: effective VisibleChanged notifications alone do
@@ -744,6 +746,7 @@ namespace MacroTouch
             var node = _r.Then == "switch" ? _r.Next : null;
             _thenPicker.ApplyTheme(T);
             _thenPicker.ReturnFocus = _then;
+            MacroField.GroupUnder(_thenPicker, _extras.FlowPath);
             string kind = _extras.MainKind == "desktop" || _extras.MainKind == "emulator" ? _extras.MainKind : "recording";
             MacroField.Show(_thenPicker, _then, _macros, kind, node != null && !node.IsWatch ? FlowLibrary.MacroPath(node.Macro) : null,
                             "Passa para qual macro", false, null);

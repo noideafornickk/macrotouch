@@ -168,42 +168,7 @@ namespace MacroTouch
         // stable equality, retaining list order because it means priority.
         private static string Snapshot(Flow flow)
         {
-            var serializer = Flow.NewSerializer();
-            object root = serializer.DeserializeObject(serializer.Serialize(flow));
-            var result = new StringBuilder();
-            AppendCanonical(root, result);
-            return result.ToString();
-        }
-
-        private static void AppendCanonical(object value, StringBuilder result)
-        {
-            var map = value as Dictionary<string, object>;
-            if (map != null)
-            {
-                var keys = new List<string>(map.Keys);
-                keys.Sort(StringComparer.Ordinal);
-                result.Append('{');
-                bool first = true;
-                foreach (var key in keys)
-                {
-                    if (!first) result.Append(',');
-                    first = false;
-                    result.Append(Flow.NewSerializer().Serialize(key)).Append(':');
-                    AppendCanonical(map[key], result);
-                }
-                result.Append('}');
-                return;
-            }
-            var list = value as IList;
-            if (list != null)
-            {
-                result.Append('[');
-                for (int i = 0; i < list.Count; i++)
-                { if (i > 0) result.Append(','); AppendCanonical(list[i], result); }
-                result.Append(']');
-                return;
-            }
-            result.Append(Flow.NewSerializer().Serialize(value));
+            return JsonCanon.Of(Flow.NewSerializer(), flow);
         }
     }
 }

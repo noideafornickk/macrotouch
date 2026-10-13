@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -251,6 +252,14 @@ namespace MacroTouch
         public string Slot2Flow { get; set; }
         // The independent selection on Fluxos; no slot is replaced by it.
         public string PreparedFlow { get; set; }
+        // 3.5.19: what was put in a slot, newest first: Trocar lists it in
+        // that order, not by the date of the file (a macro re-recorded for a
+        // flow used to push the one in daily use down). Macros by their path
+        // in Macros, flows by their file name in Fluxos. An older file lacks
+        // them (null): they start from what the slots remember.
+        public List<string> RecentMacros { get; set; }
+        public List<string> RecentFlows { get; set; }
+        internal const int RecentMax = 30;
         public int SelectedSlot { get; set; }           // 0 or 1
         public bool Migrated25 { get; set; }            // speed/repeat moved into the macro file
 
@@ -267,18 +276,21 @@ namespace MacroTouch
         // deleted when the app opens: 7 (the default), 30, or 0 for never.
         public int RecordingKeepDays { get; set; }
         // 3.4: the keyboard and mouse drawn on the screen, lit as keys and
-        // buttons go down: while recording, and while a macro plays or is
-        // rehearsed. One size for both, in one of six places.
+        // buttons go down. One size for both, in one of six places. Record:
+        // while recording (and while the person plays a round). Play: while a
+        // flow runs or is rehearsed (up to 3.5.19 it covered macros too).
+        // Macro (3.5.20): while a macro of the Controle runs; off unless asked.
         public bool KeysOverlayRecord { get; set; }
         public bool KeysOverlayPlay { get; set; }
+        public bool KeysOverlayMacro { get; set; }
         public int KeysOverlaySize { get; set; }        // 60..160 (%)
         public string KeysOverlayPos { get; set; }      // six presets, or "stay" (manual placement)
         public int KeysOverlayX { get; set; }           // 0..10000 of free horizontal work area
         public int KeysOverlayY { get; set; }           // 0..10000 of free vertical work area
         public int KeysOverlayOpacity { get; set; }     // 30..100 (%), default is the old 86%
         // 3.5.15: the Fluxos page. The window may take the whole work area
-        // while that page is open (the map's ⤢; 3.5.16: every page but
-        // Controle, □ on the title bar too); the map shows its overview
+        // while that page is open (the map's ⤢; 3.5.17: every page, including
+        // Controle, with □ on the title bar too); the map shows its overview
         // ("geral": the boxes and the way, legible from afar) or every
         // reaction's card ("completo"); the details panel's width, as dragged
         // (design pixels).
@@ -317,7 +329,7 @@ namespace MacroTouch
             CountdownSec = 0;
             JitterPx = 6;
             JitterPercent = 20;
-            AlwaysOnTop = true;
+            AlwaysOnTop = false;
             Opacity = 100;
             CompactOnPlay = true;
             CompactOpacity = 70;
@@ -361,6 +373,7 @@ namespace MacroTouch
             RecordingKeepDays = 7;
             KeysOverlayRecord = true;
             KeysOverlayPlay = true;
+            KeysOverlayMacro = false;
             KeysOverlaySize = 100;
             KeysOverlayPos = "bl";
             KeysOverlayX = 0;
@@ -540,6 +553,7 @@ namespace MacroTouch
             Slot1Auto = ToStoredLibraryPath(Slot1Auto); Slot2Auto = ToStoredLibraryPath(Slot2Auto);
             Slot1Emu = ToStoredLibraryPath(Slot1Emu); Slot2Emu = ToStoredLibraryPath(Slot2Emu);
             Slot1Pc = ToStoredLibraryPath(Slot1Pc); Slot2Pc = ToStoredLibraryPath(Slot2Pc);
+            if (RecentMacros != null) RecentMacros = RecentList(RecentMacros, ToStoredLibraryPath);
         }
 
         private void ResolveStoredPaths()
@@ -555,6 +569,62 @@ namespace MacroTouch
             Slot2Emu = FromStoredLibraryPath(Slot2Emu, "macro do emulador da 2ª vaga");
             Slot1Pc = FromStoredLibraryPath(Slot1Pc, "macro da tela da 1ª vaga");
             Slot2Pc = FromStoredLibraryPath(Slot2Pc, "macro da tela da 2ª vaga");
+            // Only an order for Trocar, never a file that is opened: one
+            // outside Macros is dropped without a warning.
+            if (RecentMacros != null)
+                RecentMacros = RecentList(RecentMacros, delegate(string p)
+                {
+                    string safe;
+                    return !string.IsNullOrWhiteSpace(p) && MacroLibrary.TryNormalizeLibraryPath(FromStoredPath(p), out safe) ? safe : "";
+                });
+        }
+
+        // 3.5.19: each item through `map` ("" drops it), once, at most RecentMax.
+        private static List<string> RecentList(IEnumerable<string> items, Func<string, string> map)
+        {
+            var list = new List<string>();
+            foreach (var item in items)
+            {
+                var v = item == null ? "" : map(item) ?? "";
+                if (v.Length == 0 || list.Exists(x => string.Equals(x, v, StringComparison.OrdinalIgnoreCase))) continue;
+                list.Add(v);
+                if (list.Count == RecentMax) break;
+            }
+            return list;
+        }
+
+        // A slot just got it (Trocar, the Biblioteca, a recording kept, a
+        // mode's memory): it goes first.
+        internal void NoteMacroUse(string path) { RecentMacros = Front(RecentMacros, path); }
+        internal void NoteFlowUse(string file) { RecentFlows = Front(RecentFlows, CleanFlowFile(file)); }
+
+        private static List<string> Front(List<string> list, string item)
+        {
+            var all = new List<string>();
+            if (!string.IsNullOrEmpty(item)) all.Add(item);
+            if (list != null) all.AddRange(list);
+            return RecentList(all, delegate(string x) { return x; });
+        }
+
+        // Renamed in the library or on Fluxos (to == null: sent to the
+        // Lixeira, where it keeps its place for Restaurar): the same place
+        // under the new name.
+        internal void RecentMacroMoved(string from, string to)
+        {
+            if (RecentMacros == null || string.IsNullOrEmpty(to)) return;
+            RecentMacros = RecentList(RecentMacros, delegate(string x)
+            {
+                return string.Equals(x, from, StringComparison.OrdinalIgnoreCase) ? to : x;
+            });
+        }
+
+        internal void RecentFlowMoved(string fromFile, string toFile)
+        {
+            if (RecentFlows == null || string.IsNullOrEmpty(toFile)) return;
+            RecentFlows = RecentList(RecentFlows, delegate(string x)
+            {
+                return string.Equals(x, fromFile, StringComparison.OrdinalIgnoreCase) ? CleanFlowFile(toFile) : x;
+            });
         }
 
         private static string ToStoredLibraryPath(string path)
@@ -728,6 +798,15 @@ namespace MacroTouch
             // 3.5.15: an older file lacks them (null, 0): the defaults.
             if (FlowMapMode != "completo") FlowMapMode = "geral";
             FlowPaneWidth = FlowPaneWidth == 0 ? FlowPaneDefault : Math.Max(FlowPaneMin, Math.Min(FlowPaneMax, FlowPaneWidth));
+            // 3.5.19: an older file has no order of use. It starts from what
+            // the slots hold (the chosen one first) and remember per mode.
+            bool second = SelectedSlot == 1;
+            if (RecentMacros == null)
+                RecentMacros = RecentList(new[] { second ? Slot2Path : Slot1Path, second ? Slot1Path : Slot2Path,
+                                                  Slot1Pc, Slot1Emu, Slot1Auto, Slot2Pc, Slot2Emu, Slot2Auto, LastMacroPath },
+                                          delegate(string p) { string safe; return MacroLibrary.TryNormalizeLibraryPath(p, out safe) ? safe : ""; });
+            RecentFlows = RecentList(RecentFlows ?? new List<string> { second ? Slot2Flow : Slot1Flow, second ? Slot1Flow : Slot2Flow, PreparedFlow },
+                                     CleanFlowFile);
             Speed = SnapSpeed(Speed);
             return this;
         }

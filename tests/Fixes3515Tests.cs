@@ -1142,7 +1142,7 @@ namespace MacroTouch.Tests
                     Equal(area, form.Bounds, "⤢ não levou a janela à área de trabalho");
                     Assert(FormField<Settings>(form, "_settings").FlowsWide && Settings.Load().FlowsWide, "⤢ não ficou lembrado");
                     GoTo(form, "controle"); PumpFor(60);
-                    Assert(form.Width < area.Width, "a janela continuou ampliada fora de Fluxos (" + form.Bounds + ")");
+                    Equal(area, form.Bounds, "navegar de Fluxos para Controle desfez o maximizado");
                     GoTo(form, "fluxos"); PumpFor(60);
                     Equal(area, form.Bounds, "de volta a Fluxos, a janela não voltou ampliada");
                     host.SetFlowsWide(false); PumpFor(60);

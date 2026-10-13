@@ -36,7 +36,9 @@ namespace MacroTouch
         private TextLabel lblSlotsCap;
         private SlotRow slotRow0, slotRow1;
         private Divider addDivider;
-        private IconButton btnClearSlot, btnDropSlot, btnAddSlot;
+        private IconButton btnClearSlot, btnDropSlot;
+        private ActionCard btnAddSlot;   // a card of its own beside the first slot in the wide Controle
+        private const string AddSlotNote = "Rodar duas automações ao mesmo tempo: uma no emulador e uma usando o mouse";
         private HeroCard cardSel;
         private TextLabel lblSelCap, lblTitle;
         private FlowTag tagFlow;   // 3.5.8: beside lblSelCap when the slot holds a flow
@@ -71,6 +73,9 @@ namespace MacroTouch
         private KvBlock kvTarget, kvCoords, kvRecorded, kvFile, kvKeys;
         private LinkText lnkKeys;
         private TextLabel lblKeysCap, lblActionsCap, lblUnbindNote, lblDetailsEmpty;
+        private TextLabel lblKbCap;            // 3.5.20: TECLADO NA TELA, under the slot's keys
+        private KeysOverlayChoice kbChoice;
+        private bool _syncingKb;
         private IconButton btnSaveCopy, btnExport, btnFolder, btnCamera, btnUnbind;
         // the strip (the shrunk window), as in 2.9
         private TextLabel lblCompactMain, lblCompactSub, lblCompact2Main, lblCompact2Sub, lblCompactKey, lblCompact2Key;
@@ -91,6 +96,7 @@ namespace MacroTouch
         private Point _anchor = new Point(int.MinValue, int.MinValue);
         private bool _placing;
         private bool _laidTwo, _laidAuto;       // what the core was last laid out for
+        private WideContent _laidContent;       // 3.5.18: and what the wide Controle showed under the card
 
         private bool OnPage { get { return _page != "controle"; } }
         private readonly Dictionary<Control, string> _rowTips = new Dictionary<Control, string>();
@@ -107,8 +113,7 @@ namespace MacroTouch
             AutoScaleMode = AutoScaleMode.None;
             Text = "MacroTouch " + OtherCopies.MyVersion;   // taskbar and Alt+Tab say which version this is
             ClientSize = new Size(456, 549);
-            TopMost = _settings.AlwaysOnTop;
-            Opacity = _settings.Opacity / 100.0;
+            ApplyWindowOpacity(_settings.Opacity / 100.0);
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             _tips = new ToolTip();
             _drawerOpen = _settings.OpenMode == "full" || (_settings.OpenMode == "last" && _settings.DrawerOpen);
@@ -120,6 +125,7 @@ namespace MacroTouch
             BuildRail();
             BuildCore();
             BuildDrawer();
+            BuildControlWorkspace();
             BuildPages();
             BuildStrip();
 
@@ -257,7 +263,11 @@ namespace MacroTouch
             cardSlots.Controls.Add(slotRow1);
             addDivider = new Divider();
             cardSlots.Controls.Add(addDivider);
-            btnAddSlot = new IconButton { Icon = Icons.Plus, Caption = "2ª vaga", Role = ButtonRole.Ghost, CornerRadius = 0, CaptionFont = Fonts.Where };
+            btnAddSlot = new ActionCard
+            {
+                CardStyle = false, Centered = true, Dashed = true, Note = AddSlotNote,
+                Icon = Icons.Plus, Caption = "2ª vaga", Role = ButtonRole.Ghost, CornerRadius = 0, CaptionFont = Fonts.Where
+            };
             cardSlots.Controls.Add(btnAddSlot);
             btnClearSlot.BringToFront();
             btnDropSlot.BringToFront();
@@ -266,7 +276,7 @@ namespace MacroTouch
             btnAddSlot.Click += delegate { AddSecondSlot(); };
             btnClearSlot.Click += delegate { ClearSelectedSlot(); };
             btnDropSlot.Click += delegate { DropSecondSlot(); };
-            _tips.SetToolTip(btnAddSlot, "Rodar duas automações ao mesmo tempo: uma no emulador e uma usando o mouse");
+            _tips.SetToolTip(btnAddSlot, AddSlotNote);
             _tips.SetToolTip(btnClearSlot, "Remover desta vaga; o arquivo continua na Biblioteca");
             _tips.SetToolTip(btnDropSlot, "Fechar a segunda vaga vazia; os arquivos continuam na Biblioteca");
 
@@ -300,25 +310,8 @@ namespace MacroTouch
                 cardSel.Controls.Add(c);
             cardSel.Glow = btnPlay;
             btnPlay.Click += delegate { TogglePlay(); };
-            btnRecord.Click += delegate
-            {
-                if (_mode == Mode.Recording) StopRecording();
-                // The tile only records. Stopping everything is the KEY's job
-                // (ToggleRecord: the way out when the mouse is not yours); from
-                // the tile, with the other slot running, that stopped its macro.
-                // Here it says why it cannot record now (RecordingBlocked).
-                // 3.5.8: a flow's tile is Ensaiar (its main is recorded on its map).
-                else if (_mode == Mode.Idle && Sel.HasFlow) RehearseSlotFlow();
-                else if (_mode == Mode.Idle && !_macro.IsAutoClick) BeginRecordFlow();
-            };
-            btnEditSteps.Click += delegate
-            {
-                if (_pickingApp) { StopRecording(); return; }
-                if (Sel.HasFlow && Sel.Running) { OpenRunningFlowDiagnostic(); return; }
-                if (Sel.HasFlow && _mode == Mode.Idle) { OpenSlotFlowOnMap(); return; }   // 3.5.8: Ver no mapa
-                if (Sel.HasFlow) return;
-                if (_macro.IsAutoClick) StartPick(); else OpenEditor();
-            };
+            btnRecord.Click += delegate { RecordTileClicked(); };
+            btnEditSteps.Click += delegate { StepsTileClicked(); };
             btnSwap.Click += delegate { OpenPicker(); };
             _tips.SetToolTip(btnRecord, "A tecla de gravar também para tudo, com qualquer macro rodando");
             _tips.SetToolTip(btnSwap, "Trocar a automação desta vaga (a atual fica salva na Biblioteca)");
@@ -331,6 +324,9 @@ namespace MacroTouch
             picker = new MacroPicker { ReturnFocus = btnSwap };
             pnlMain.Controls.Add(picker);
             picker.BringToFront();
+            // 3.5.19: a flow opened while the list still unrolls: it ends
+            // unrolled first, then grows from there.
+            picker.RowsChanging += delegate { _pickerTween.Finish(); };
             picker.Picked += delegate(object s, LibraryEntry entry)
             {
                 if (!entry.IsFlow) { LoadIntoSelected(entry.Path); return; }
@@ -345,6 +341,31 @@ namespace MacroTouch
             picker.ManageRequested += delegate { GoToPage("biblioteca"); };
             picker.AutoClickRequested += delegate { NewAutoClick(); };
             picker.NewMacroRequested += delegate { NewMacro(); };
+        }
+
+        // Gravar / Regravar / Ensaiar. The wide Controle's "Gravar um macro"
+        // (an empty slot) does the same.
+        private void RecordTileClicked()
+        {
+            if (_mode == Mode.Recording) StopRecording();
+            // The tile only records. Stopping everything is the KEY's job
+            // (ToggleRecord: the way out when the mouse is not yours); from
+            // the tile, with the other slot running, that stopped its macro.
+            // Here it says why it cannot record now (RecordingBlocked).
+            // 3.5.8: a flow's tile is Ensaiar (its main is recorded on its map).
+            else if (_mode == Mode.Idle && Sel.HasFlow) RehearseSlotFlow();
+            else if (_mode == Mode.Idle && !_macro.IsAutoClick) BeginRecordFlow();
+        }
+
+        // Passos / Escolher janela / Ver no mapa / Diagnóstico. The wide
+        // Controle's link over the steps ("Editar em Passos") does the same.
+        private void StepsTileClicked()
+        {
+            if (_pickingApp) { StopRecording(); return; }
+            if (Sel.HasFlow && Sel.Running) { OpenRunningFlowDiagnostic(); return; }
+            if (Sel.HasFlow && _mode == Mode.Idle) { OpenSlotFlowOnMap(); return; }   // 3.5.8: Ver no mapa
+            if (Sel.HasFlow) return;
+            if (_macro.IsAutoClick) StartPick(); else OpenEditor();
         }
 
         // A line of Como rodar, as in the mock: the icon and the name, the
@@ -491,6 +512,14 @@ namespace MacroTouch
             drawerRun.Content.Controls.Add(kvKeys);
             lnkKeys.BringToFront();
             lnkKeys.Click += delegate { GoToPage("teclas"); };
+            // 3.5.20: the keyboard on the screen for this slot's kind of run,
+            // and the way to its size and place.
+            lblKbCap = new TextLabel { Text = "TECLADO NA TELA", Font = Fonts.Eyebrow, Muted = true, LetterSpacing = 0.6f, Tag = "muted" };
+            kbChoice = new KeysOverlayChoice();
+            drawerRun.Content.Controls.Add(lblKbCap);
+            drawerRun.Content.Controls.Add(kbChoice);
+            kbChoice.Switch.CheckedChanged += delegate { if (!_syncingKb) SetSlotKeysOverlay(kbChoice.Switch.Checked); };
+            kbChoice.Link.Click += delegate { ShowKeyboardSettings(); };
             btnSaveCopy.Click += delegate { SaveCopy(); };
             btnExport.Click += delegate { ExportSelected(); };
             btnFolder.Click += delegate { MacroLibrary.OpenFolder(); };
@@ -707,7 +736,7 @@ namespace MacroTouch
             btnRecord.Hint = !Sel.HasFlow && _hotkeys != null && _hotkeys.IsOn(HotkeyManager.IdRecord) ? _settings.RecordKey.Display() : "";
             int playId = IsFlowSession(Sel) ? HotkeyManager.IdPlay : _sel == 1 ? HotkeyManager.IdPlay2 : HotkeyManager.IdPlay;
             btnPlay.Hint = _hotkeys != null && _hotkeys.IsOn(playId)
-                ? (IsFlowSession(Sel) ? _settings.PlayKey : _sel == 1 ? _settings.PlayKey2 : _settings.PlayKey).Display() : "";
+                ? SlotPlayKey(_sel).Display() : "";
             btnPlay.Caption = Sel.Running ? "Parar" : Sel.HasFlow ? "Rodar fluxo" : "Rodar";   // 3.5.8
             btnPlay.Icon = Sel.Running ? Icons.Stop : Icons.Play;
             btnPlay.Role = Sel.Running ? ButtonRole.Danger : ButtonRole.Accent;
@@ -716,6 +745,20 @@ namespace MacroTouch
             RefreshSummary();
             RefreshSlots();
             RefreshSlotActions();
+        }
+
+        // The key that starts and stops slot `index`: a flow run from the
+        // Fluxos page answers to the first key, whichever channel it runs on.
+        private Hotkey SlotPlayKey(int index)
+        {
+            return IsFlowSession(_slots[index]) ? _settings.PlayKey : index == 1 ? _settings.PlayKey2 : _settings.PlayKey;
+        }
+
+        // 3.5: "Voltar ao fluxo" in the chip's place while a macro is recorded
+        // for a flow in this slot (not during the take itself).
+        private bool BackToFlowShown
+        {
+            get { return btnBackToFlow != null && !_recording && HeldForFlow(_sel) && !_flowRecord.Finishing; }
         }
 
         // These controls act on the SELECTED slot only. Locking them while the
@@ -809,6 +852,10 @@ namespace MacroTouch
             {
                 bool up = AppIsRunning(m);
                 text = m.AppName + " · " + (up ? vs.Width + "×" + vs.Height : "fechado");
+                // 3.5.18: the wide card has the room to say what the tie does
+                // (the screen's size stays in the tooltip).
+                if (up && WideFull)
+                    text = (!m.IsAutoClick && (m.CoordinateMode == "client" || m.CoordinateMode == "window") ? "Segue a janela do " : "Só no ") + m.AppName;
                 tip = m.AppName + (up ? " aberto · tela de " + vs.Width + "×" + vs.Height : " fechado");
                 icon = IconOf(m);
                 dot = up ? Color.Empty : _theme.Warning;
@@ -870,6 +917,7 @@ namespace MacroTouch
             RefreshDetails();
             SyncKindUi();
             UpdateSpeedWarning();
+            RefreshWide();   // 3.5.18: what the wide Controle shows under and in the card
         }
 
         // The card of the selected automation: which slot, its name, where it
@@ -946,10 +994,18 @@ namespace MacroTouch
         // "⚙ Tela do PC · 2x · Até parar ›", or the auto-clicker's own.
         internal static string SummaryText(Macro m, bool desktop)
         {
+            return string.Join(" · ", SummaryParts(m, desktop));
+        }
+
+        // How the automation runs, one word per choice: the mode, then speed
+        // and repeat (a recording) or interval and button (an auto-clicker).
+        // The line above and the wide card's "Como roda" both say these.
+        internal static string[] SummaryParts(Macro m, bool desktop)
+        {
             if (m.IsAutoClick)
-                return "Autoclique · " + m.IntervalLabel + " · " + (m.RightButton ? "direito" : "esquerdo");
+                return new[] { "Autoclique", m.IntervalLabel, m.RightButton ? "direito" : "esquerdo" };
             string mode = m.HasContent ? m.TargetLabel : desktop ? "Tela do PC" : "Emulador";
-            return mode + " · " + FormatSpeed(m.Speed) + " · " + (m.LoopMode == "time" ? m.MaxMinutes + " min" : "Até parar");
+            return new[] { mode, FormatSpeed(m.Speed), m.LoopMode == "time" ? m.MaxMinutes + " min" : "Até parar" };
         }
 
         private void RefreshSummaryLine()
@@ -1031,6 +1087,39 @@ namespace MacroTouch
             LayoutDrawer();
         }
 
+        // 3.5.20: the slot's kind of run says which of the keyboard's choices
+        // its switch is: a flow's (run or rehearsed) or a macro's. An
+        // auto-clicker has none: it never lights the keyboard.
+        private bool KeysChoiceShown { get { return Sel.HasFlow || !Sel.Macro.IsAutoClick; } }
+
+        private void SyncKeysChoice()
+        {
+            if (kbChoice == null) return;
+            bool flow = Sel.HasFlow;
+            lblKbCap.Visible = kbChoice.Visible = KeysChoiceShown;
+            kbChoice.Title = flow ? "Mostrar teclado e mouse ao rodar fluxos" : "Mostrar teclado e mouse ao rodar macros";
+            kbChoice.Note = flow ? "A vaga tem um fluxo: vale a escolha dos fluxos." : "Acende as teclas e os cliques. Vale para todos os macros.";
+            _syncingKb = true;
+            try { kbChoice.Switch.Checked = flow ? _settings.KeysOverlayPlay : _settings.KeysOverlayMacro; }
+            finally { _syncingKb = false; }
+        }
+
+        private void SetSlotKeysOverlay(bool on)
+        {
+            if (Sel.HasFlow) _settings.KeysOverlayPlay = on;
+            else _settings.KeysOverlayMacro = on;
+            string error;
+            if (!((IPageHost)this).SaveSettings(out error)) lblInfo.Text = "Não consegui salvar a escolha do teclado: " + error + ". Ela vale até fechar o app.";
+            KeysOverlayChoiceChanged();
+        }
+
+        // 3.5.20: "tamanho e lugar em Janela": the Janela page, at its keyboard.
+        internal void ShowKeyboardSettings()
+        {
+            GoToPage("janela");
+            if (_page == "janela" && pageWindow != null) pageWindow.ShowKeyboard();
+        }
+
         // ---------------------------------------------------------------------------
         // Detalhes
 
@@ -1039,13 +1128,12 @@ namespace MacroTouch
             if (kvTarget == null) return;
             var m = Sel.Macro;
             bool blank = m.IsEmpty && string.IsNullOrEmpty(Sel.Path);
-            var key = _sel == 1 ? _settings.PlayKey2 : _settings.PlayKey;
+            var key = SlotPlayKey(_sel);
             if (!blank)
             {
                 if (m.IsAutoClick)
                 {
-                    Kv(kvTarget, "Janela", m.IsBound ? "Só roda no " + m.AppName : "Qualquer janela", IconOf(m),
-                       m.IsBound ? "vínculo opcional; \"Trocar janela\" troca" : "sem vínculo: clica na janela que estiver na frente");
+                    KvWindowOf(kvTarget, m);
                     Kv(kvCoords, "Intervalo", m.IntervalShort + " · " + m.ButtonLabel, null, "clica onde o mouse estiver");
                     kvRecorded.Visible = false;
                 }
@@ -1080,6 +1168,7 @@ namespace MacroTouch
             kvKeys.KeyChip = key != null && key.IsBound ? key.Display() : "nenhuma";
             kvKeys.Value = "rodar / parar";
             kvKeys.Note = "as teclas valem no app todo, mesmo com o jogo em foco:";
+            SyncKeysChoice();
             bool bound = !blank && m.IsBound && !m.IsAutoClick && (m.CoordinateMode == "client" || m.CoordinateMode == "window");
             lblDetailsEmpty.Visible = blank;
             foreach (var c in new Control[] { kvTarget, kvCoords, kvFile })
@@ -1095,6 +1184,14 @@ namespace MacroTouch
             foreach (var k in new[] { kvTarget, kvCoords, kvRecorded, kvFile, kvKeys }) k.Invalidate();
             LayoutDetails();
             if (drawerRun != null && drawerRun.Visible && pnlDrawer.Visible) LayoutRunView();
+        }
+
+        // An auto-clicker's window: Detalhes and the wide Controle's "Como ele
+        // clica" say it the same way.
+        private void KvWindowOf(KvBlock k, Macro m)
+        {
+            Kv(k, "Janela", m.IsBound ? "Só roda no " + m.AppName : "Qualquer janela", IconOf(m),
+               m.IsBound ? "vínculo opcional; \"Trocar janela\" troca" : "sem vínculo: clica na janela que estiver na frente");
         }
 
         private static void Kv(KvBlock k, string caption, string value, Image icon, string note)
@@ -1155,7 +1252,20 @@ namespace MacroTouch
         // ---------------------------------------------------------------------------
         // Layout
 
-        private int RailCol { get { return Px(_settings.RailMode == "pinned" ? RailBar.OpenWidth : RailBar.ClosedWidth); } }
+        // A pinned rail must not consume the minimum readable Controle width.
+        // On a narrow wide window it behaves as hover without changing the
+        // user's saved preference; the pinned presentation returns when it fits.
+        private bool ControlRailFallback
+        {
+            get
+            {
+                return WideNow && !OnPage && _settings.RailMode == "pinned" &&
+                    WorkArea.Width < Px(RailBar.OpenWidth + CoreW + 32);
+            }
+        }
+
+        private string EffectiveRailMode { get { return ControlRailFallback ? "hover" : _settings.RailMode; } }
+        private int RailCol { get { return Px(EffectiveRailMode == "pinned" ? RailBar.OpenWidth : RailBar.ClosedWidth); } }
 
         private int SlotsCardHeight { get { return TwoSlots ? 134 : 122; } }
         private const int HeroHeight = 293;
@@ -1177,10 +1287,9 @@ namespace MacroTouch
             }
         }
 
-        // 3.5.15: Fluxos asked for the whole work area (Settings.FlowsWide).
-        // 3.5.16: every page but Controle (a remote control beside the game,
-        // it keeps its size; back on a page, the window is enlarged again).
-        private bool WideNow { get { return OnPage && _settings.FlowsWide; } }
+        // One window preference across every page, including Controle.
+        // The execution strip is a separate presentation: it remains movable.
+        private bool WideNow { get { return !_compact && _settings.FlowsWide; } }
 
         // Enlarged, the window stays put under the title bar (as a maximised one).
         public override bool CanDragWindow { get { return !WideNow; } }
@@ -1188,17 +1297,20 @@ namespace MacroTouch
         // □ on the bar: Fluxos keeps its map's view through it (as with ⤢).
         private void ToggleWideFromBar()
         {
-            if (!OnPage || _compact) return;
-            var flows = _pages[_page] as FlowsPage;
+            if (_compact) return;
+            var flows = OnPage ? _pages[_page] as FlowsPage : null;
             if (flows != null) flows.SetWide(!_settings.FlowsWide);
             else ((IPageHost)this).SetFlowsWide(!_settings.FlowsWide);
         }
 
         // The work area of the monitor the window is on.
+        internal Func<Rectangle> WorkAreaForTests = null;
+
         private Rectangle WorkArea
         {
             get
             {
+                if (WorkAreaForTests != null) return WorkAreaForTests();
                 try { return Screen.FromControl(this).WorkingArea; }
                 catch { return new Rectangle(Left, Top, Width, Height); }
             }
@@ -1211,7 +1323,9 @@ namespace MacroTouch
                 if (WideNow)
                 {
                     var wa = WorkArea;
-                    return new Size(wa.Width, Math.Max(PageHeight, wa.Height));
+                    // Scrollable pages and the Controle workspace fit the
+                    // actual work area, even with a short screen or high DPI.
+                    return wa.Size;
                 }
                 int w = RailCol + Px(OnPage ? PageW : CoreW) + (!OnPage && _drawerOpen ? Px(DrawerW) : 0);
                 if (OnPage)
@@ -1245,7 +1359,8 @@ namespace MacroTouch
             // During the rail slide ClientSize interpolates while RailCol
             // already names the final mode. Use the planned responsive width,
             // not that transient difference, so the backdrop never stretches.
-            int content = OnPage ? Math.Max(1, ShellSize.Width - RailCol) : Px(CoreW), drawer = OnPage ? 0 : Px(DrawerW);
+            bool fullContent = OnPage || WideNow;
+            int content = fullContent ? Math.Max(1, ShellSize.Width - RailCol) : Px(CoreW), drawer = fullContent ? 0 : Px(DrawerW);
             int h = ClientSize.Height;
             return new ArtPlace
             {
@@ -1259,9 +1374,10 @@ namespace MacroTouch
         {
             get
             {
-                var size = CompactTwoRows ? new Size(Px(356), Px(70)) : new Size(Px(290), Px(44));
+                var base0 = StripLayout.Base(CompactTwoRows);   // 3.5.20: the measures the Janela page's picture takes too
+                var size = new Size(Px(base0.Width), Px(base0.Height));
                 // Recording (3.4): wider, and a line below it.
-                if (StripLineShown) size = new Size(Math.Max(size.Width, Px(384)), size.Height + Px(StripLineHeight));
+                if (StripLineShown) size = new Size(Math.Max(size.Width, Px(StripLayout.RecordingWidth)), size.Height + Px(StripLineHeight));
                 // 3.5.8: a flow's line (or two) under the rows, as tall as its words.
                 // 3.5.9: each on one line: the strip keeps its width while they fit
                 // and widens for a longer one, up to its widest (then they wrap).
@@ -1271,14 +1387,14 @@ namespace MacroTouch
                 if (AnyFlowLine)
                 {
                     int w = Math.Max(size.Width, Math.Min(Px(MaxStripWidth), Math.Max(rows, FlowLinesNaturalWidth())));
-                    int top = Px(CompactTwoRows ? 66 : 40) + (StripLineShown ? Px(StripLineHeight) : 0);
+                    int top = Px(StripLayout.LinesTop(CompactTwoRows)) + (StripLineShown ? Px(StripLineHeight) : 0);
                     size = new Size(w, Math.Max(size.Height, top + FlowLinesHeight(w) + Px(4)));
                 }
                 return size;
             }
         }
 
-        private const int StripLineHeight = 40;
+        private const int StripLineHeight = StripLayout.RecordingLine;
         private bool StripLineShown { get { return _recording && !_pickingApp; } }
         // 3.5.9: the widest the strip goes for a flow's line (past it, its words wrap).
         internal const int MaxStripWidth = 560;
@@ -1306,7 +1422,7 @@ namespace MacroTouch
             if (ClientSize == size) { UpdateCompact(); return; }
             var before = Bounds;
             ClientSize = size;
-            CornerRadius = Px(StripLineShown || AnyFlowLine ? 14 : CompactTwoRows ? 18 : 22);
+            CornerRadius = Px(StripLayout.Corner(CompactTwoRows, StripLineShown || AnyFlowLine));
             UpdateRegion();
             RefreshBackground();
             if (_settings.Corner == "stay")
@@ -1329,7 +1445,7 @@ namespace MacroTouch
         // every refresh.
         private void SyncLayout()
         {
-            if (_laidTwo != TwoSlots || _laidAuto != Sel.Macro.IsAutoClick) ApplyLayout();
+            if (_laidTwo != TwoSlots || _laidAuto != Sel.Macro.IsAutoClick || (WideFull && _laidContent != CurrentWideContent)) ApplyLayout();
         }
 
         // Lays the whole window out: its size and place around the anchored
@@ -1344,6 +1460,7 @@ namespace MacroTouch
             if (rail == null) return;
             _laidTwo = TwoSlots;
             _laidAuto = Sel.Macro.IsAutoClick;
+            _laidContent = CurrentWideContent;
             if (_compact) return;   // the strip has its own layout; this runs again on the way back
 
             var size = ShellSize;
@@ -1360,16 +1477,17 @@ namespace MacroTouch
             // Windows can clamp a tall window at high DPI. On a page, layout
             // to the room we actually received, not the requested shell size.
             // The core/drawer slide still lays out its final requested size.
-            int bodyH = (OnPage && place && IsHandleCreated ? Math.Min(size.Height, ClientSize.Height) : size.Height) - top;
+            int bodyH = ((OnPage || WideNow) && place && IsHandleCreated ? Math.Min(size.Height, ClientSize.Height) : size.Height) - top;
 
-            rail.Mode = _settings.RailMode;
+            rail.Mode = EffectiveRailMode;
+            rail.TemporarilyCollapsed = ControlRailFallback;
             rail.Selected = _page;
             PlaceRail();
 
             Bar.Bounds = new Rectangle(railCol, 0, Math.Max(Px(120), size.Width - railCol), top);
-            Bar.HideTitle = _settings.RailMode == "pinned";
-            Bar.Subtitle = OnPage ? _pages[_page].Title : "";
-            Bar.ShowMaximize = OnPage;
+            Bar.HideTitle = EffectiveRailMode == "pinned";
+            Bar.Subtitle = OnPage ? _pages[_page].Title : WideNow ? "Controle" : "";
+            Bar.ShowMaximize = true;
             Bar.Maximized = WideNow;
             Bar.Invalidate();
 
@@ -1381,6 +1499,8 @@ namespace MacroTouch
             bool drawer = !OnPage && _drawerOpen;
             pnlDrawer.Visible = drawer;
             pnlDrawer.Bounds = new Rectangle(railCol + Px(CoreW), top, Px(DrawerW), bodyH);
+
+            LayoutControlWorkspace(size, bodyH, railCol, top);
 
             LayoutCore();
             if (drawer) LayoutDrawer();
@@ -1493,7 +1613,7 @@ namespace MacroTouch
             int target = Px(rail.Expanded ? RailBar.OpenWidth : RailBar.ClosedWidth);
             int h = ClientSize.Height, from = rail.Width;
             if (rail.IsOpen) rail.BringToFront();
-            if (!slide || from == target || _settings.RailMode != "hover" || !Visible)
+            if (!slide || from == target || rail.Mode != "hover" || !Visible)
             {
                 rail.Sliding = false;
                 rail.Bounds = new Rectangle(0, 0, target, h);
@@ -1625,9 +1745,11 @@ namespace MacroTouch
             try
             {
                 using (var g = Graphics.FromImage(bmp))
-                    foreach (var part in new Control[] { pnlMain, pnlDrawer, pnlPages })
+                    foreach (var part in new Control[] { controlWorkspace, pnlMain, pnlDrawer, pnlPages })
                     {
-                        if (!part.Visible || part.Width <= 0 || part.Height <= 0) continue;
+                        // In the wide Controle, the core and drawer are already
+                        // in the workspace picture. Never draw them twice.
+                        if (part.Parent != this || !part.Visible || part.Width <= 0 || part.Height <= 0) continue;
                         using (var one = new Bitmap(part.Width, part.Height))
                         {
                             part.DrawToBitmap(one, new Rectangle(0, 0, part.Width, part.Height));
@@ -1648,7 +1770,9 @@ namespace MacroTouch
 
         private void LayoutCore()
         {
-            int w = Px(376), x = Px(12), y = Px(12);
+            if (WideFull) { LayoutCoreFull(); return; }   // 3.5.18: MainForm.ControlWorkspace.cs
+            btnSummary.Visible = true;
+            int w = pnlMain.Width - Px(24), x = Px(12), y = Px(12);
             cardSlots.Bounds = new Rectangle(x, y, w, Px(SlotsCardHeight));
             LayoutSlotsCard(w);
             y = cardSlots.Bottom + Px(8);
@@ -1682,7 +1806,7 @@ namespace MacroTouch
             if (tagFlow == null || lblSelCap == null || cardSel == null) return;
             int capW = Draw.MeasureText(lblSelCap.Text ?? "", lblSelCap.Font, lblSelCap.LetterSpacing).Width + Px(4);
             // The eyebrow ends where its words do while the tag is beside it.
-            int inner = cardSel.Width - Px(14) * 2;
+            int inner = WideFull ? _heroTextW : cardSel.Width - Px(14) * 2;
             lblSelCap.Width = tagFlow.Visible ? Math.Min(inner, capW) : inner;
             if (!tagFlow.Visible) return;
             tagFlow.Bounds = new Rectangle(lblSelCap.Left + capW + Px(6), lblSelCap.Top - Px(2), tagFlow.NaturalWidth, Px(18));
@@ -1727,6 +1851,7 @@ namespace MacroTouch
         private void LayoutStatusRow()
         {
             if (cardSel == null || lblStatus == null) return;
+            if (WideFull) { LayoutStatusRowFull(); return; }
             int w = cardSel.Width, pad = Px(14), y = Px(90);
             int textX = Px(34);
             dotStatus.Bounds = new Rectangle(Px(12), y + Px(4), Px(14), Px(14));
@@ -1734,9 +1859,7 @@ namespace MacroTouch
             int chipW = Math.Min(lblEmu.PreferredChipWidth, Px(190));
             int roomBeside = w - pad - textX - Px(8);
             bool chip = !string.IsNullOrEmpty(lblEmu.Text);
-            // 3.5: "Voltar ao fluxo" in the chip's place while a macro is
-            // recorded for a flow in this slot (not during the take itself).
-            bool back = btnBackToFlow != null && !_recording && HeldForFlow(_sel) && !_flowRecord.Finishing;
+            bool back = BackToFlowShown;
             if (btnBackToFlow != null) btnBackToFlow.Visible = back;
             if (back)
             {
@@ -1759,6 +1882,7 @@ namespace MacroTouch
         private void LayoutHeroTiles()
         {
             if (cardSel == null || btnSwap == null) return;
+            if (WideFull) { LayoutHeroTilesFull(); return; }
             int pad = Px(14), gap = Px(8), y = Px(215), h = Px(66);
             int inner = cardSel.Width - pad * 2;
             if (_macro.IsAutoClick)
@@ -1829,6 +1953,13 @@ namespace MacroTouch
             kvKeys.Bounds = new Rectangle(x, y, inner, kh);
             lnkKeys.Location = new Point(Px(10), kvKeys.Height - Px(7) - lnkKeys.Height);
             y = kvKeys.Bottom + Px(8);
+            if (KeysChoiceShown)
+            {
+                lblKbCap.Bounds = new Rectangle(x, y + Px(2), inner, Px(14));
+                y = lblKbCap.Bottom + Px(6);
+                kbChoice.Bounds = new Rectangle(x, y, inner, kbChoice.PreferredHeightFor(inner));
+                y = kbChoice.Bottom + Px(8);
+            }
             int tipH = tipRun.PreferredHeightFor(inner);
             // The note sits at the bottom when there is room (like the design),
             // right after the rows when there is not.
@@ -1845,7 +1976,16 @@ namespace MacroTouch
             int top = Px(12), line = Px(30);
             _rowIcon[row].Bounds = new Rectangle(Px(14), top + (line - Px(20)) / 2, Px(20), Px(20));
             _rowCap[row].Bounds = new Rectangle(Px(44), top, nameW + Px(4), line);
-            int cx = colX, cy = top;
+            int controlsW = row == rowMode ? Px(DesignWidth(segWhere))
+                : row == rowSpeed ? Px(DesignWidth(segSpeed) + (lblSpeedWarn.Visible ? 24 : 0))
+                : row == rowLoop ? Px(DesignWidth(segLoop))
+                : row == rowInterval ? Px(96 + 8 + DesignWidth(segUnit))
+                : Px(DesignWidth(segButton));
+            // The wide workspace has a narrower configuration card. Its
+            // existing inputs move to their own line instead of being cut.
+            bool stacked = w < colX + controlsW + Px(14);
+            int cx = stacked ? Px(14) : colX;
+            int cy = stacked ? top + line + Px(6) : top;
             int bottom = cy + line;
             if (row == rowMode) { segWhere.Bounds = new Rectangle(cx, cy, Px(DesignWidth(segWhere)), line); }
             else if (row == rowSpeed)
@@ -1941,7 +2081,7 @@ namespace MacroTouch
             {
                 _presentPending = false;
                 if (IsDisposed || _compact) return;
-                var area = OnPage ? pnlPages : pnlMain;
+                var area = OnPage ? pnlPages : WideNow ? (Control)controlWorkspace : pnlMain;
                 if (area.Visible) cover.Present(area);
             });
         }
@@ -1957,12 +2097,27 @@ namespace MacroTouch
             int action = SlotHeaderActionFor(TwoSlots, _sel, occupied, idle);
             btnClearSlot.Visible = action == 1;
             btnDropSlot.Visible = action == 2;
-            int w = cardSlots.Width;
+            // 3.5.18: the wide Controle has no header over the slots: the action
+            // goes to the right end of the selected slot's own card, which
+            // leaves it the room.
+            Control home = cardSlots;
+            if (WideFull) home = _sel == 1 && TwoSlots ? (Control)slotRow1 : slotRow0;
+            int reserve = 0;
             foreach (var b in new[] { btnClearSlot, btnDropSlot })
             {
+                if (b.Parent != home) { b.Parent = home; b.BringToFront(); }
                 int bw = Math.Max(Px(70), b.MinimumWidthForCaption);
-                b.Bounds = new Rectangle(w - Px(8) - bw, Px(7), bw, Px(26));
+                if (home == cardSlots) b.Bounds = new Rectangle(cardSlots.Width - Px(8) - bw, Px(7), bw, Px(26));
+                else
+                {
+                    b.Bounds = new Rectangle(home.Width - Px(10) - bw, (home.Height - Px(26)) / 2, bw, Px(26));
+                    if ((b == btnClearSlot && action == 1) || (b == btnDropSlot && action == 2)) reserve = bw + Px(10);
+                }
             }
+            slotRow0.ReserveRight = home == slotRow0 ? reserve : 0;
+            slotRow1.ReserveRight = home == slotRow1 ? reserve : 0;
+            slotRow0.Invalidate();
+            slotRow1.Invalidate();
         }
 
         private void RefreshSlots()
@@ -1978,6 +2133,16 @@ namespace MacroTouch
                 row.MacroName = empty ? "Escolher macro..." : MacroName(s);
                 row.Where = empty ? "" : s.HasFlow ? "fluxo · " + s.Macro.WhereLabel : s.Macro.WhereLabel;
                 row.Icon = empty ? null : IconOf(s.Macro);
+                if (row.CardStyle)
+                {
+                    // 3.5.18: the card's second line, "Tela do PC · [logo] Roblox",
+                    // and the slot's key (the one Rodar shows for it).
+                    string where = s.Macro.WhereLabel, mode = ModeLabel(s.Macro);
+                    row.WherePrefix = empty ? "" : (s.HasFlow ? "Fluxo · " : "") + (mode != where ? mode + " · " : "");
+                    row.Where = empty ? "Vaga vazia" : where;
+                    var key = SlotPlayKey(i);
+                    row.KeyText = key != null && key.IsBound ? key.Display() : "";
+                }
 
                 if (s.Running)
                 {
@@ -2078,23 +2243,47 @@ namespace MacroTouch
                 headline = Desktop ? "Macros da tela do PC" : "Macros do emulador";
             }
             // The flows follow the macros (never with an autoclick: a flow is
-            // a macro that watches the screen).
+            // a macro that watches the screen). 3.5.19: each holds its macros,
+            // shut (one with no main macro yet only holds them), and the list
+            // goes by what went into a slot last.
             var entries = MacroLibrary.All();
-            if (required != "autoclick") entries.AddRange(FlowLibrary.AsLibraryEntries());
+            List<LibraryEntry> drafts = null;
+            if (required != "autoclick")
+            {
+                var flows = FlowLibrary.AsGroups();
+                entries.AddRange(flows.FindAll(FlowLibrary.Choosable));
+                drafts = flows.FindAll(f => !FlowLibrary.Choosable(f));
+            }
+            picker.GroupFlows = drafts;
+            picker.OpenFlow = null;
+            picker.Recent = RecentForPicker();
             picker.Open(entries, required, Sel.HasFlow ? Sel.FlowPath : Sel.Path, blocked, headline, at, offerNew, offerAuto);
 
-            // The list is a child of the core and cannot spill past its
-            // bottom edge. Below the anchor when there is room; otherwise it
-            // opens upwards from the anchor, and as a last resort it is pinned
-            // inside the core.
-            int maxBottom = pnlMain.ClientSize.Height - Px(6);
+            // In the wide workspace the core may be partly scrolled away.
+            // Fit to its VISIBLE intersection, not its logical content height.
+            // Opening focuses the picker and can itself reveal/scroll it, so
+            // measure this after Open() has run the real focus handlers.
+            var visible = pnlMain.ClientRectangle;
+            if (WideNow)
+            {
+                var coreScreen = pnlMain.RectangleToScreen(pnlMain.ClientRectangle);
+                var viewScreen = controlWorkspace.RectangleToScreen(controlWorkspace.ClientRectangle);
+                visible = pnlMain.RectangleToClient(Rectangle.Intersect(coreScreen, viewScreen));
+            }
+            int ceiling = visible.Top + Px(4);
+            int maxBottom = visible.Bottom - Px(6);
+            picker.FitHeight(Math.Max(1, maxBottom - ceiling));
+            picker.Room = Rectangle.FromLTRB(visible.Left, ceiling, visible.Right, Math.Max(ceiling + 1, maxBottom));
             if (picker.Bottom > maxBottom)
             {
                 var above = pnlMain.PointToClient(anchor.PointToScreen(new Point(0, -4)));
                 int top = above.Y - picker.Height;
-                if (top < Px(4)) top = Math.Max(Px(4), maxBottom - picker.Height);
+                if (top < ceiling) top = Math.Max(ceiling, maxBottom - picker.Height);
                 picker.Top = top;
             }
+            picker.Top = Math.Max(ceiling, Math.Min(picker.Top, maxBottom - picker.Height));
+            picker.Left = Math.Max(visible.Left + Px(4), Math.Min(picker.Left, visible.Right - Px(4) - picker.Width));
+            if (WideNow) controlWorkspace.Reveal(picker);
             // It unrolls from the button: downwards from its top edge, or
             // upwards from its bottom edge when it opened above the button.
             var final = picker.Bounds;
@@ -2111,12 +2300,22 @@ namespace MacroTouch
 
         private readonly Tween _pickerTween = new Tween();
 
+        // 3.5.19: the order Trocar lists by: what went into a slot last, first.
+        private List<string> RecentForPicker()
+        {
+            var list = new List<string>(_settings.RecentMacros ?? new List<string>());
+            foreach (var f in _settings.RecentFlows ?? new List<string>()) list.Add(Path.Combine(FlowLibrary.Dir, f));
+            return list;
+        }
+
         // ---------------------------------------------------------------------------
         // Navigation: rail, pages, drawer
 
         private void SetDrawer(bool open)
         {
             if (_drawerOpen == open && !OnPage) return;
+            var focused = KeyboardFocus.Remembered(this);
+            bool returnFocus = !open && focused != null && pnlDrawer.Contains(focused);
             _railSlide.Finish();   // one slide of the window at a time
             _drawerOpen = open;
             _settings.DrawerOpen = open;
@@ -2124,9 +2323,13 @@ namespace MacroTouch
             if (OnPage) { GoToPage("controle"); return; }
             RefreshSummaryLine();
             btnSummary.Invalidate();
-            if (!Motion.Enabled || !Visible || !IsHandleCreated || WindowState != FormWindowState.Normal)
+            if (WideNow || !Motion.Enabled || !Visible || !IsHandleCreated || WindowState != FormWindowState.Normal)
             {
                 ApplyLayout();
+                // 3.5.18: a wide area too narrow for the two columns puts the
+                // panel under the core, out of view: it opens into view.
+                if (open && WideNow && pnlDrawer.Top >= pnlMain.Bottom) controlWorkspace.Reveal(pnlDrawer);
+                if (returnFocus && DrawerOpener.CanSelect) DrawerOpener.Select();
                 return;
             }
             // Opening, the drawer is laid out beside the core first and the
@@ -2137,7 +2340,11 @@ namespace MacroTouch
                 ApplyLayout(false);
                 SlideWindow(TargetBounds(ShellSize), null);
             }
-            else SlideWindow(TargetBounds(ShellSize), delegate { ApplyLayout(); });
+            else SlideWindow(TargetBounds(ShellSize), delegate
+            {
+                ApplyLayout();
+                if (returnFocus && DrawerOpener.CanSelect) DrawerOpener.Select();
+            });
         }
 
         private void TogglePin()
@@ -2232,6 +2439,7 @@ namespace MacroTouch
             rail.Collapse();
             rail.Visible = false;
             Bar.Visible = false;
+            controlWorkspace.Visible = false;
             pnlMain.Visible = false;
             pnlPages.Visible = false;
             pnlDrawer.Visible = false;
@@ -2239,15 +2447,13 @@ namespace MacroTouch
             pnlCompact.BringToFront();
             cover.BringToFront();
             ClientSize = CompactSize;
-            CornerRadius = Px(StripLineShown || AnyFlowLine ? 14 : CompactTwoRows ? 18 : 22);
+            CornerRadius = Px(StripLayout.Corner(CompactTwoRows, StripLineShown || AnyFlowLine));
             UpdateRegion();
             RefreshBackground();
             PlaceInCorner();
             // On top without being activated (the TopMost setter activates the
             // window, see above). ExitCompact puts it back as the setting says.
-            Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0,
-                Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
-            Opacity = _settings.CompactOpacity / 100.0;
+            ApplyWindowOpacity(_settings.CompactOpacity / 100.0);
             Invalidate();
             if (_keyboardBeforeStrip != null) pnlCompact.SelectNextControl(null, true, true, true, false);
         }
@@ -2267,8 +2473,7 @@ namespace MacroTouch
             Bar.Visible = true;
             ApplyLayout();
             RefreshBackground();
-            TopMost = _settings.AlwaysOnTop;
-            Opacity = _settings.Opacity / 100.0;
+            ApplyWindowOpacity(_settings.Opacity / 100.0);
             dotCompact.Pulsing = false;
             Invalidate();
             if (fromStrip)
@@ -2341,6 +2546,9 @@ namespace MacroTouch
         int IPageHost.Ask(ChoiceSpec spec) { return Ask(spec); }
 
         void IPageHost.GoTo(string page) { GoToPage(page); }
+        void IPageHost.KeysOverlayChanged() { KeysOverlayChoiceChanged(); }
+        void IPageHost.ShowKeyboardSettings() { ShowKeyboardSettings(); }
+        StripSample IPageHost.StripSample() { return StripPreviewSample(); }
 
         string IPageHost.SlotPath(int index)
         {
@@ -2359,6 +2567,7 @@ namespace MacroTouch
         // follow at once.
         void IPageHost.LibraryMoved(string from, string to)
         {
+            _settings.RecentMacroMoved(from, to);   // 3.5.19: Trocar's order keeps its place
             // MacroLibrary.Rename already moved the dependencies before
             // deleting the old name. A trashed macro stays named in flows,
             // so Restaurar brings those flows back as they were.
@@ -2513,12 +2722,25 @@ namespace MacroTouch
     internal class DrawerPane : ThemedControl
     {
         public DrawerPane() { TabStop = false; }
+        public bool Floating;
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            var g = e.Graphics;
+            var g = Prep(e);
             var form = FindForm() as ChromeForm;
             var tone = Theme.Blend(T.TitleBar, T.Background, 0.4);
+            if (Floating)
+            {
+                var r = new Rectangle(0, 0, Math.Max(1, Width - 1), Math.Max(1, Height - 1));
+                using (var path = Draw.Rounded(r, Dp.Of(this, 12)))
+                {
+                    if (form != null && form.ArtBackground) form.PaintGlass(g, this, path);
+                    using (var b = new SolidBrush(form != null && form.ArtBackground ? Color.FromArgb(210, tone) : tone)) g.FillPath(b, path);
+                    using (var p = new Pen(T.Border)) g.DrawPath(p, path);
+                }
+                base.OnPaint(e);
+                return;
+            }
             if (form != null && form.ArtBackground)
             {
                 form.PaintGlass(g, this, null);

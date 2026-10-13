@@ -240,7 +240,7 @@ namespace MacroTouch
         private int FlowLinesHeight(int stripWidth)
         {
             int h = 0;
-            int w = stripWidth - Px(CompactTwoRows ? 34 : 32) - Px(12);
+            int w = stripWidth - Px(StripLayout.TextLeft(CompactTwoRows)) - Px(StripLayout.LinesRight);
             for (int i = 0; i < 2; i++)
             {
                 if (i == 1 && !CompactTwoRows) continue;
@@ -273,7 +273,7 @@ namespace MacroTouch
         // 3.5.9: the strip's width for every line on one line (its margins too).
         private int FlowLinesNaturalWidth()
         {
-            int w = 0, margins = Px(CompactTwoRows ? 34 : 32) + Px(12);
+            int w = 0, margins = Px(StripLayout.TextLeft(CompactTwoRows)) + Px(StripLayout.LinesRight);
             for (int i = 0; i < 2; i++)
             {
                 if (i == 1 && !CompactTwoRows) continue;
@@ -301,7 +301,7 @@ namespace MacroTouch
         private void LayoutFlowLines(int top)
         {
             if (flowLine1 == null) return;
-            int x = Px(CompactTwoRows ? 34 : 32), w = ClientSize.Width - x - Px(12), y = top;
+            int x = Px(StripLayout.TextLeft(CompactTwoRows)), w = ClientSize.Width - x - Px(StripLayout.LinesRight), y = top;
             for (int i = 0; i < 2; i++)
             {
                 var line = i == 0 ? flowLine1 : flowLine2;

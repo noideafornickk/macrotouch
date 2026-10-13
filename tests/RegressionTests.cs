@@ -381,6 +381,14 @@ namespace MacroTouch.Tests
                 RegisterReactionControls3514Tests();
                 RegisterFixes3515Tests();
                 RegisterFixes3516Tests();
+                RegisterControls3517Tests();
+                RegisterControls3518Tests();
+                RegisterTrocar3519Tests();
+                RegisterKeys3520Tests();
+                RegisterValidation3521Tests();
+                RegisterOverlay3521Tests();
+                RegisterInput3521Tests();
+                RegisterLayout3521Tests();
                 RegisterFlowLibraryGroupsTests();
                 RegisterFlowInspector3511Tests();
                 RunFlowSession3511Tests();
@@ -587,7 +595,7 @@ namespace MacroTouch.Tests
                     _onScreenSince.Remove(f);
                     f.Close();
                 }
-                else if (seen && ms > VisibleWindowMs && _reported.Add(f))
+                else if (seen && ms > VisibleWindowMs && !ForegroundPromptGuardExempt3517(f) && _reported.Add(f))
                     lock (_stray) _stray.Add("janela de teste visível na tela por mais de " + VisibleWindowMs + " ms: \"" + f.Text + "\" (" + f.GetType().Name + ")");
             }
         }

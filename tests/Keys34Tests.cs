@@ -34,7 +34,7 @@ namespace MacroTouch.Tests
             Run("3.4: editor: + Tecla recusa tecla do app e a Windows; aceita com Shift; Trocar troca o par", TestEditorAddAndSwapKey);
             Run("3.4: página Janela: teclado na tela liga, desliga, tamanho e lugar salvos", TestWindowPageKeysOverlay);
             Run("3.4: PC acordado só enquanto roda (sem segurar a tela)", TestKeepAwakeWhileRunning);
-            Run("3.4: teclado na tela ao rodar: macro com tecla mostra; só de cliques não; tecla de uma reação mostra; desligado não", TestKeysOverlayWhenPlaying);
+            Run("3.4/3.5.20: teclado na tela ao rodar um macro: só com Ao rodar um macro ligada, desde o começo, também só de cliques", TestKeysOverlayWhenPlaying);
             Run("3.4: fluxo: o cartão da reação diz o macro que ela roda, sem as teclas dele (3.5.3)", TestReactionCardNamesKeys);
             Run("3.4: janela descartada no meio da gravação leva junto o relógio da faixa e o teclado na tela", TestDisposedWhileRecording);
             Run("3.4: fluxo: reação no meio de uma tecla segurada solta, reage e segura só o que faltava", TestFlowReactionDuringHeldKey);
@@ -547,7 +547,8 @@ namespace MacroTouch.Tests
                 Equal("W|3,2 s", string.Join("|", art.Chips()[0], 0, 2), "tempo em cima da tecla ao gravar");
                 art.KeyUp('W', 0x11, false);
                 Assert(!art.IsLit(w) && art.Animating, "W solta não apagou devagar");
-                now = 3200 + KeysArt.FadeMs + 1;
+                // 3.5.20: after the white, the green border goes too (Keys3520Tests).
+                now = 3200 + KeysArt.TrailMs + 1;
                 Assert(!art.Animating, "a tecla continuou apagando");
                 // Playing: of how long, and the pause's wording.
                 var play = new KeysArt();
@@ -563,8 +564,9 @@ namespace MacroTouch.Tests
                 Equal("W|8,4| de 10,0 s", string.Join("|", play.Chips()[0], 0, 3), "de volta, o tempo continua");
                 play.Button(true, true);
                 Assert(play.RightLit && !play.LeftLit, "o botão direito não acendeu sozinho");
-                play.SetUsed(new[] { KeyStep('D', 0x20, StepKind.Tap, 0) });
-                Assert(play.IsUsed(KeysArt.CapOf('D', 0x20)) && !play.IsUsed(w), "a borda verde marcou as teclas erradas");
+                // 3.5.20: no key has a border it was not pressed for (up to
+                // 3.5.19 the macro's keys were green the whole run).
+                Equal(KeysArt.PlainEdge, play.CapOutline(KeysArt.CapOf('D', 0x20)).Color, "uma tecla nunca apertada ganhou borda");
 
                 // The places, and the strip.
                 var screen = new Rectangle(0, 0, 1920, 1040);
@@ -847,6 +849,8 @@ namespace MacroTouch.Tests
                     var settings = FormField<Settings>(form, "_settings");
                     Func<string, object> field = delegate(string n) { return typeof(WindowPage).GetField(n, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(page); };
                     Assert(((ToggleSwitch)field("_keysRecord")).Checked && ((ToggleSwitch)field("_keysPlay")).Checked, "o teclado na tela não veio ligado");
+                    // 3.5.20: "Ao rodar um macro" comes off.
+                    Assert(!((ToggleSwitch)field("_keysMacro")).Checked && !settings.KeysOverlayMacro, "Ao rodar um macro veio ligada");
                     ((ToggleSwitch)field("_keysPlay")).Checked = false;
                     Assert(!settings.KeysOverlayPlay, "desligar ao rodar não mudou a configuração");
                     ((SliderBox)field("_keysSize")).Slider.Value = 14;
@@ -862,6 +866,10 @@ namespace MacroTouch.Tests
             finally { ResetFormState(); }
         }
 
+        // 3.5.20: a macro shows the keyboard only with "Ao rodar um macro" on
+        // (off unless asked for), from the start of its run, a macro of
+        // clicks only too; with it off, nothing (a key pressed does not bring
+        // it either). Flows, the second slot and the auto-clicker: Keys3520Tests.
         private static void TestKeysOverlayWhenPlaying()
         {
             ResetFormState();
@@ -878,14 +886,19 @@ namespace MacroTouch.Tests
                     keys.Steps.Add(KeyStep('W', 0x11, StepKind.Up, 100));
                     var clicks = new Macro { Target = "desktop" };
                     clicks.Steps.Add(new Step { X = 1, Y = 1, X2 = 1, Y2 = 1, DelayAfterMs = 100 });
+                    var press = new[] { typeof(int), typeof(Step), typeof(bool), typeof(bool) };
+                    Assert(!settings.KeysOverlayMacro, "Ao rodar um macro veio ligada");
                     st.GetField("Running").SetValue(slot, true);
 
                     st.GetField("Macro").SetValue(slot, keys);
                     InvokeForm(form, "SyncKeysOverlay", new Type[0]);
-                    Equal("play", mode(), "macro com tecla rodando sem o teclado na tela");
-                    var overlay = FormField<KeysOverlay>(form, "_keysOverlay");
-                    Assert(overlay != null && overlay.Art.IsUsed(KeysArt.CapOf('W', 0x11)), "as teclas do macro não ganharam a borda");
+                    Equal("", mode(), "macro com tecla mostrou o teclado com Ao rodar um macro desligada");
+                    InvokeForm(form, "OnPlayKey", press, 0, KeyStep('E', 0x12, StepKind.Tap, 0), true, false);
+                    Equal("", mode(), "desligada, uma tecla apertada trouxe o teclado");
 
+                    settings.KeysOverlayMacro = true;
+                    InvokeForm(form, "SyncKeysOverlay", new Type[0]);
+                    Equal("play", mode(), "Ao rodar um macro ligada, o macro com tecla rodando ficou sem o teclado");
                     InvokeForm(form, "SyncKeysOverlay", new Type[0]);   // unchanged: stays
                     Equal("play", mode(), "o teclado sumiu sem motivo");
                     st.GetField("Running").SetValue(slot, false);
@@ -895,22 +908,10 @@ namespace MacroTouch.Tests
                     st.GetField("Macro").SetValue(slot, clicks);
                     st.GetField("Running").SetValue(slot, true);
                     InvokeForm(form, "SyncKeysOverlay", new Type[0]);
-                    Equal("", mode(), "macro só de cliques mostrou o teclado");
-                    // A reaction's macro presses a key: then it shows.
-                    InvokeForm(form, "OnPlayKey", new[] { typeof(Step), typeof(bool), typeof(bool) }, KeyStep('E', 0x12, StepKind.Tap, 0), true, false);
-                    Equal("play", mode(), "a tecla de uma reação não mostrou o teclado");
-                    Assert(FormField<KeysOverlay>(form, "_keysOverlay").Art.IsUsed(KeysArt.CapOf('E', 0x12)), "a tecla da reação não ganhou a borda");
-
+                    Equal("play", mode(), "macro só de cliques não mostrou o teclado (o mouse acende)");
                     st.GetField("Running").SetValue(slot, false);
                     InvokeForm(form, "SyncKeysOverlay", new Type[0]);
-                    settings.KeysOverlayPlay = false;
-                    st.GetField("Macro").SetValue(slot, keys);
-                    st.GetField("Running").SetValue(slot, true);
-                    InvokeForm(form, "SyncKeysOverlay", new Type[0]);
-                    Equal("", mode(), "desligado em Janela e mesmo assim apareceu");
-                    InvokeForm(form, "OnPlayKey", new[] { typeof(Step), typeof(bool), typeof(bool) }, KeyStep('E', 0x12, StepKind.Tap, 0), true, false);
-                    Equal("", mode(), "desligado, a tecla de uma reação mostrou o teclado");
-                    st.GetField("Running").SetValue(slot, false);
+                    Equal("", mode(), "o teclado ficou depois do macro de cliques parar");
                 }
             }
             finally { ResetFormState(); }

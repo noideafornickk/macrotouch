@@ -779,10 +779,15 @@ namespace MacroTouch.Tests
         }
 
         // Walks the list with ↓ to the row of `name` and chooses it with Enter.
+        // 3.5.19: a flow holds its macros; a shut one met on the way is
+        // opened with →, as a person looking for the macro would.
         private static void PickWithKeys(MacroPicker picker, string name)
         {
-            for (int i = 0; i < 40 && picker.KeyboardItem != name; i++)
+            for (int i = 0; i < 80 && picker.KeyboardItem != name; i++)
             {
+                int at = picker.KeyboardCursor;
+                var shown = picker.ShownForTests;
+                if (at >= 0 && at < shown.Count && shown[at].Contains(" ›")) Key(picker, Keys.Right, false);
                 string was = picker.KeyboardItem;
                 Key(picker, Keys.Down, false);
                 if (picker.KeyboardItem == was) break;   // the end of the list

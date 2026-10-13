@@ -277,6 +277,28 @@ namespace MacroTouch.Ui
             return MeasureText(s, f, 0f);
         }
 
+        // A text that ends in spaces ("Tela do PC · ") keeps them when it is
+        // measured and drawn: the typographic format drops trailing spaces,
+        // and what came after touched the dot at 125% (3.5.18).
+        public static string KeepTrailingSpace(string s)
+        {
+            if (string.IsNullOrEmpty(s) || s[s.Length - 1] != ' ') return s;
+            int end = s.Length;
+            while (end > 0 && s[end - 1] == ' ') end--;
+            return s.Substring(0, end) + new string(' ', s.Length - end);
+        }
+
+        // The fill of a card: the window's backdrop as glass under the surface
+        // colour when the window shows one, as Card paints itself (3.5.18: the
+        // slots' cards, the empty slot's choices and the steps' table).
+        public static void FillCard(Graphics g, Control c, GraphicsPath path, Color fill)
+        {
+            var form = c.FindForm() as ChromeForm;
+            int alpha = 255;
+            if (form != null && form.ArtBackground) { form.PaintGlass(g, c, path); alpha = form.CardAlpha; }
+            using (var b = new SolidBrush(Color.FromArgb(alpha, fill))) g.FillPath(b, path);
+        }
+
         public static Size MeasureText(string s, Font f, float spacing)
         {
             f = Scaled(f);
@@ -547,11 +569,15 @@ namespace MacroTouch.Ui
         public int Alpha = 255;
         public bool ShowBorder = true;
         public bool InputStyle;     // paint with the input colour instead of the surface
+        // Draws nothing of its own, only holds its place in the layout (3.5.18:
+        // the slots' card in the wide Controle, where every slot is a card).
+        public bool Bare;
 
         public Card() { TabStop = false; }
 
         protected override void OnPaint(PaintEventArgs e)
         {
+            if (Bare) { base.OnPaint(e); return; }
             var g = Prep(e);
             var r = new Rectangle(0, 0, Width - 1, Height - 1);
             using (var path = Draw.Rounded(r, Radius))
@@ -642,12 +668,18 @@ namespace MacroTouch.Ui
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = Prep(e);
-            int cx = Width / 2, cy = Height / 2;
-            int r = Math.Max(3, Math.Min(Width, Height) / 2 - 3);
-            double glow = _pulsing ? 0.35 + 0.35 * (0.5 + 0.5 * Math.Sin(_phase)) : 0.22;
-            using (var b = new SolidBrush(Color.FromArgb((int)(255 * glow), _color)))
+            PaintDot(g, new Rectangle(0, 0, Width, Height), _color, _pulsing ? 0.35 + 0.35 * (0.5 + 0.5 * Math.Sin(_phase)) : 0.22);
+        }
+
+        // 3.5.20: the dot and its glow (0..1), also for the Janela page's
+        // picture of the strip.
+        internal static void PaintDot(Graphics g, Rectangle area, Color color, double glow)
+        {
+            int cx = area.Left + area.Width / 2, cy = area.Top + area.Height / 2;
+            int r = Math.Max(3, Math.Min(area.Width, area.Height) / 2 - 3);
+            using (var b = new SolidBrush(Color.FromArgb((int)(255 * glow), color)))
                 g.FillEllipse(b, cx - r - 3, cy - r - 3, (r + 3) * 2, (r + 3) * 2);
-            using (var b = new SolidBrush(_color))
+            using (var b = new SolidBrush(color))
                 g.FillEllipse(b, cx - r, cy - r, r * 2, r * 2);
         }
 
@@ -1010,6 +1042,7 @@ namespace MacroTouch.Ui
         // a reaction's card closed its list of macros as it opened (3.4.5).
         protected override void OnMouseDown(MouseEventArgs e)
         {
+            if (e.Button != MouseButtons.Left) { base.OnMouseDown(e); return; }
             int h = HitTest(e.Location);
             if (h >= 0) { Focus(); SelectedIndex = h; }
             base.OnMouseDown(e);
@@ -1495,7 +1528,13 @@ namespace MacroTouch.Ui
 
         protected override void OnMouseMove(MouseEventArgs e) { int h = HitTest(e.Location); if (h != _hover) { _hover = h; Invalidate(); } base.OnMouseMove(e); }
         protected override void OnMouseLeave(EventArgs e) { _hover = -1; base.OnMouseLeave(e); }
-        protected override void OnMouseDown(MouseEventArgs e) { int h = HitTest(e.Location); if (h >= 0) { Focus(); SelectedIndex = h; } base.OnMouseDown(e); }   // the focus first, as in Segmented
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) { base.OnMouseDown(e); return; }
+            int h = HitTest(e.Location);
+            if (h >= 0) { Focus(); SelectedIndex = h; }   // the focus first, as in Segmented
+            base.OnMouseDown(e);
+        }
         protected override bool IsInputKey(Keys k) { return k == Keys.Up || k == Keys.Down || base.IsInputKey(k); }
         protected override void OnKeyDown(KeyEventArgs e)
         {

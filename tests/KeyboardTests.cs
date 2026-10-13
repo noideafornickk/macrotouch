@@ -29,6 +29,8 @@ namespace MacroTouch.Tests
         {
             SendMessage(f.Handle, 0x0127 /* WM_CHANGEUISTATE */, (IntPtr)((1 /* UISF_HIDEFOCUS */ << 16) | 2 /* UIS_CLEAR */), IntPtr.Zero);
             PumpFor(20);
+            Assert((SendMessage(f.Handle, 0x0129 /* WM_QUERYUISTATE */, IntPtr.Zero, IntPtr.Zero).ToInt64() & 1) == 0,
+                "a preparação do teste não mostrou as dicas de foco do teclado");
         }
 
         [DllImport("user32.dll", EntryPoint = "GetFocus")]
@@ -352,11 +354,15 @@ namespace MacroTouch.Tests
                     var picker = FormField<MacroPicker>(form, "picker");
                     Assert(row0.Visible && row1.Visible, "as duas vagas não estão na tela");
                     Assert(row0.TabStop && row1.TabStop, "as linhas das vagas não são alcançadas pelo Tab");
-                    ShowFocusCues(form);
                     picker.Close();
 
                     row0.Focus();
                     PumpFor(30);
+                    // The first focus can initialize Windows' UI state again.
+                    // Prepare the cues after that focus, as a real Tab does;
+                    // the old TopMost setter happened to activate the window
+                    // before this test, hiding the ordering dependency.
+                    ShowFocusCues(form);
                     Assert(row0.Focused, "a linha da 1ª vaga não pegou o foco: " + FocusName());
                     int clicks = 0;
                     EventHandler count = delegate { clicks++; };
@@ -370,6 +376,8 @@ namespace MacroTouch.Tests
 
                     // The ring: the same line, chosen in both pictures, with and
                     // without the focus (the choice changes its look too).
+                    Assert(row0.Focused && (bool)typeof(Control).GetProperty("ShowFocusCues", Hidden).GetValue(row0, null),
+                        "a sonda do anel começou sem o foco e as dicas de teclado na linha da vaga");
                     var withFocus = Shot(row0);
                     row1.Focus();
                     PumpFor(30);
@@ -836,6 +844,13 @@ namespace MacroTouch.Tests
                     form.Show();
                     PumpFor(150);
                     InvokeForm(form, "LoadIntoSelected", new[] { typeof(string) }, autoPath);
+                    // StartPick enters the strip and FinishPick restores the
+                    // window using these settings, not just Form.Opacity.
+                    // Keep both presentations invisible even when the full
+                    // suite's work between those transitions exceeds 300 ms.
+                    var settings = FormField<Settings>(form, "_settings");
+                    settings.Opacity = 0;
+                    settings.CompactOpacity = 0;
                     var live = typeof(MainForm).GetProperty("_macro", Hidden);
                     Func<Macro> macro = delegate { return (Macro)live.GetValue(form, null); };
                     Assert(macro().IsAutoClick && !macro().IsBound, "o autoclique de teste não entrou livre na vaga");

@@ -83,6 +83,13 @@ namespace MacroTouch
         private readonly TextLabel _minUnit = new TextLabel { Text = "min", Font = Fonts.Small, Secondary = true };
         private readonly TextLabel _recoverCap = new TextLabel { Text = "Recuperar no máximo", Font = Fonts.Small, Secondary = true };
         private readonly Stepper _recoveries = new Stepper { Minimum = 1, Maximum = 5, Increment = 1, Suffix = " vezes" };
+        // 3.5.20: the keyboard on the screen while a flow runs (Janela's "Ao
+        // rodar ou ensaiar um fluxo", the same choice).
+        private readonly KeysOverlayChoice _keysChoice = new KeysOverlayChoice
+        {
+            Title = "Mostrar teclado e mouse ao rodar fluxos",
+            Note = "Vale também no ensaio."
+        };
 
         // The chosen reaction, the invitation when there is none, the map.
         private readonly ReactionCard _card = new ReactionCard();
@@ -197,8 +204,17 @@ namespace MacroTouch
             InitializeFlowTools();
             foreach (Control c in new Control[] { _paneIcon, _paneTitle, _paneSubtitle, _orderUp, _orderDown, _detailsToggle, _paneTabs, _detailBody, _runBody, _paneEmpty })
                 _pane.Controls.Add(c);
-            foreach (Control c in new Control[] { _runTarget, _runKey, _runNote, _loopCap, _loop, _minutes, _minUnit, _recoverCap, _recoveries }) _runBody.Content.Controls.Add(c);
+            foreach (Control c in new Control[] { _runTarget, _runKey, _runNote, _loopCap, _loop, _minutes, _minUnit, _recoverCap, _recoveries, _keysChoice }) _runBody.Content.Controls.Add(c);
             _runBody.Content.Controls.Add(_paneRecord); _runBody.Content.Controls.Add(_paneOpen);
+            _keysChoice.Switch.CheckedChanged += delegate
+            {
+                if (_syncing || Host.Settings.KeysOverlayPlay == _keysChoice.Switch.Checked) return;
+                Host.Settings.KeysOverlayPlay = _keysChoice.Switch.Checked;
+                string error;
+                if (!Host.SaveSettings(out error)) Notice("Não consegui salvar a escolha do teclado: " + error + ". Ela vale até fechar o app.", false);
+                Host.KeysOverlayChanged();
+            };
+            _keysChoice.Link.Click += delegate { Host.ShowKeyboardSettings(); };
             _paneRecord.Click += delegate { DoRecord(); };
             _paneOpen.Click += delegate { DoOpenRecording(null); };
             _paneTabs.SelectedIndexChanged += delegate
@@ -1462,6 +1478,8 @@ namespace MacroTouch
             _runKey.Text = string.IsNullOrEmpty(key) ? "Sem tecla de rodar: escolha uma em Teclas."
                          : "Tecla " + key + ": vindo de Fluxos, inicia este fluxo; rodando, para.";
             _runNote.Text = "Rodar o fluxo não troca o macro do Controle. Na Tela do PC, só uma execução usa o mouse por vez.";
+            _keysChoice.Visible = has;
+            _keysChoice.Switch.Checked = Host.Settings.KeysOverlayPlay;   // its handler: no change, no save
             _cta.Visible = false; // instructions belong to the inspector, not another map-covering card
             FillPaneHeader();
             if (_picker.Visible) _picker.BringToFront();
@@ -1806,6 +1824,7 @@ namespace MacroTouch
             int ceiling = P(6) - Content.Top;
             int foot = ClientSize.Height - P(6) - Content.Top;
             _picker.Top = Math.Max(ceiling, Math.Min(_picker.Top, foot - _picker.Height));
+            _picker.Room = new Rectangle(0, ceiling, Content.Width, Math.Max(1, foot - ceiling));   // 3.5.19: a flow opened in it
         }
 
         // Where the lists over the map open: below its heading, on the right.
@@ -1815,6 +1834,9 @@ namespace MacroTouch
         {
             _picker.EveryRowUsable = false;
             _picker.SubOf = null;
+            // 3.5.19: a macro list here groups the macros under their flows,
+            // this one open and on top.
+            MacroField.GroupUnder(_picker, _flowPath);
             _picker.NewLabel = MacroPicker.DefaultNewLabel;
             _picker.NewIcon = Icons.Record;
             _picker.AutoLabel = MacroPicker.DefaultAutoLabel;
@@ -2669,6 +2691,7 @@ namespace MacroTouch
                 MainName = main == null ? "" : main.Name,
                 Place = at,
                 MainKind = main == null ? "" : main.IsDesktop ? "desktop" : "emulator",
+                FlowPath = path ?? "",
                 HasRecording = rec != null && rec.Shots.Count > 0,
                 Photo = delegate(Reaction x)
                 {
@@ -2775,7 +2798,7 @@ namespace MacroTouch
         private static bool Same(Reaction a, Reaction b)
         {
             var ser = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = Flow.MaxFlowFileBytes, RecursionLimit = 100 };
-            return ser.Serialize(a) == ser.Serialize(b);
+            return JsonCanon.Same(ser, a, b);   // by value: the text can change its keys' order
         }
 
         // "Avançado": the reaction's whole editor (where it looks, how alike,
@@ -2918,6 +2941,7 @@ namespace MacroTouch
                 Act = r.Act,
                 ActMacro = r.Macro ?? "",
                 Macros = more ? null : ActMacros(_flow.Main),
+                FlowPath = _flowPath ?? "",
                 MaxClicks = Flow.MaxClicks
             };
             // The picture it has now: the screen to wait for.
@@ -3439,6 +3463,11 @@ namespace MacroTouch
             {
                 _recoverCap.Bounds = new Rectangle(x, y, w, P(18)); y = _recoverCap.Bottom + P(5);
                 _recoveries.Bounds = new Rectangle(x, y, Math.Min(w, P(170)), bh); y += bh + P(12);
+            }
+            if (_flow != null)
+            {
+                _keysChoice.Bounds = new Rectangle(x, y, w, _keysChoice.PreferredHeightFor(w));
+                y = _keysChoice.Bottom + P(12);
             }
             int nh = Draw.MeasureWrappedHeight(_runNote.Text, _runNote.Font, w) + P(4);
             _runNote.Bounds = new Rectangle(x, y, w, nh); y = _runNote.Bottom + P(14);

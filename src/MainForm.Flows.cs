@@ -502,6 +502,7 @@ namespace MacroTouch
         {
             FlowResultMoved(from, to);   // 3.5.8
             PreparedFlowMoved(from, to);
+            _settings.RecentFlowMoved(Path.GetFileName(from), to == null ? null : Path.GetFileName(to));   // 3.5.19
             // 3.5: a flow's new macro waiting for its take follows its flow: renamed,
             // it is tied there (and a slot that held that flow gets it back under
             // the new name); sent to the Lixeira, the wait ends and the slot comes

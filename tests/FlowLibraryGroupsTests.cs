@@ -204,6 +204,15 @@ namespace MacroTouch.Tests
             WithCatalogFixture(delegate(string main, string child, string path, Flow flow)
             {
                 string legacy = PrepareVacatedMacroTrash();
+                // Restore parses and saves. Deliberately use a different key
+                // order so this boundary cannot pass accidentally because
+                // reflection returned the same ordering twice.
+                string originalJson = File.ReadAllText(legacy);
+                var restoreSerializer = Flow.NewSerializer();
+                string reorderedJson = ReorderedJson3521(restoreSerializer, originalJson);
+                Equal(JsonCanon.OfText(restoreSerializer, originalJson), JsonCanon.OfText(restoreSerializer, reorderedJson), "a fixture mudou valores ao reordenar as chaves");
+                Assert(originalJson != reorderedJson, "a fixture não mudou a ordem das chaves");
+                File.WriteAllText(legacy, reorderedJson, new System.Text.UTF8Encoding(false));
                 string bytes = Convert.ToBase64String(File.ReadAllBytes(legacy));
                 string flowBytes = Convert.ToBase64String(File.ReadAllBytes(path));
                 Assert(MacroLibrary.Trash(legacy), "não levou a nova gravação à Lixeira reutilizada");
@@ -213,7 +222,7 @@ namespace MacroTouch.Tests
                 Assert(Flow.Load(path).Uses(Path.GetFileName(legacy)), "o teste não exercitou a origem antiga ainda ativa");
                 Equal("", AutomationCatalog.OriginFlow(legacy), "restaurar legado adotou a origem do antigo dono da Lixeira");
                 Assert(AutomationCatalog.IsVisibleInMacros(legacy), "restaurar legado ocultou a gravação por classificação stale da Lixeira");
-                Equal(bytes, Convert.ToBase64String(File.ReadAllBytes(legacy)), "restaurar alterou a nova gravação");
+                Equal(JsonCanon.OfText(restoreSerializer, originalJson), JsonCanon.OfText(restoreSerializer, File.ReadAllText(legacy)), "restaurar alterou os dados da nova gravação");
                 Equal(flowBytes, Convert.ToBase64String(File.ReadAllBytes(path)), "Lixeira/restaurar alteraram o fluxo");
             });
         }

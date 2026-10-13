@@ -29,9 +29,6 @@ namespace MacroTouch
 
         private int Px(int v) { return LogicalToDeviceUnits(v); }
 
-        // Where the words go: past the number and the icon.
-        private int TextLeft { get { return (_slot > 0 ? Px(21) : 0) + Px(20); } }
-
         public static string IconOf(string kind)
         {
             switch (kind)
@@ -49,48 +46,88 @@ namespace MacroTouch
             }
         }
 
-        private Color ColorOf(string kind)
+        private static Color ColorOf(Theme t, FlowLineText text)
         {
-            if (_text.Warn) return T.Warning;
-            switch (kind)
+            if (text.Warn) return t.Warning;
+            switch (text.Kind)
             {
-                case "play": case "ok": return T.Success;
-                case "eye": case "bolt": return T.Accent;
-                case "clock": case "pause": case "redo": case "alert": return T.Warning;
-                default: return T.Muted;
+                case "play": case "ok": return t.Success;
+                case "eye": case "bolt": return t.Accent;
+                case "clock": case "pause": case "redo": case "alert": return t.Warning;
+                default: return t.Muted;
             }
         }
 
         private const string Sep = " · ";
 
-        private int BoldWidth { get { return Draw.MeasureText(_text.Bold, Fonts.SmallBold, 0f).Width; } }
+        // 3.5.20: the measures and the painting below take the scale as a
+        // function (design pixels to the device's), so the Janela page's
+        // picture of the strip draws this same line (WindowPreview).
+
+        // Where the words go: past the number and the icon.
+        private static int TextLeftOf(int slot, Func<int, int> px) { return (slot > 0 ? px(21) : 0) + px(20); }
+
+        private static int BoldWidthOf(FlowLineText text) { return Draw.MeasureText(text.Bold, Fonts.SmallBold, 0f).Width; }
 
         // 3.5.9: the whole line on one line: the number, the icon, the bold
         // words and " · the rest".
-        public int NaturalWidth
+        internal static int NaturalWidthOf(FlowLineText text, int slot, Func<int, int> px)
         {
-            get
-            {
-                int w = TextLeft + BoldWidth;
-                if (_text.Rest.Length > 0) w += Draw.MeasureText(Sep + _text.Rest, Fonts.Small, 0f).Width;
-                return w + Px(2);
-            }
+            int w = TextLeftOf(slot, px) + BoldWidthOf(text);
+            if (text.Rest.Length > 0) w += Draw.MeasureText(Sep + text.Rest, Fonts.Small, 0f).Width;
+            return w + px(2);
         }
 
-        internal bool OneLineAt(int width) { return NaturalWidth <= width; }
-
-        private int LineH { get { return Math.Max(Draw.MeasureText("Ág", Fonts.SmallBold, 0f).Height, Draw.MeasureText("Ág", Fonts.Small, 0f).Height); } }
+        private static int LineHeight { get { return Math.Max(Draw.MeasureText("Ág", Fonts.SmallBold, 0f).Height, Draw.MeasureText("Ág", Fonts.Small, 0f).Height); } }
 
         // The height the words need at this width: the top rule and its gap,
         // the line, the gap below (past the widest, the rest under the bold words).
-        public int HeightFor(int width)
+        internal static int HeightOf(FlowLineText text, int slot, int width, Func<int, int> px)
         {
-            if (OneLineAt(width)) return Px(5) + LineH + Px(5);
-            int w = Math.Max(Px(40), width - TextLeft);
-            int h = Px(5) + Draw.MeasureWrappedHeight(_text.Bold, Fonts.SmallBold, w);
-            if (_text.Rest.Length > 0) h += Px(1) + Draw.MeasureWrappedHeight(_text.Rest, Fonts.Small, w);
-            return h + Px(5);
+            if (NaturalWidthOf(text, slot, px) <= width) return px(5) + LineHeight + px(5);
+            int w = Math.Max(px(40), width - TextLeftOf(slot, px));
+            int h = px(5) + Draw.MeasureWrappedHeight(text.Bold, Fonts.SmallBold, w);
+            if (text.Rest.Length > 0) h += px(1) + Draw.MeasureWrappedHeight(text.Rest, Fonts.Small, w);
+            return h + px(5);
         }
+
+        internal static void PaintLine(Graphics g, Theme t, FlowLineText text, int slot, Rectangle area, Func<int, int> px)
+        {
+            using (var p = new Pen(Color.FromArgb(28, t.Text))) g.DrawLine(p, area.Left, area.Top, area.Right, area.Top);
+            int y = area.Top + px(5), x = area.Left, lh = LineHeight;
+            if (slot > 0)
+            {
+                var circle = new Rectangle(area.Left, y + (lh - px(15)) / 2, px(15), px(15));
+                using (var p = new Pen(t.Muted)) g.DrawEllipse(p, circle);
+                Draw.Text(g, slot.ToString(), Fonts.Tiny, t.TextSecondary, circle, ContentAlignment.MiddleCenter);
+                x = area.Left + px(21);
+            }
+            var color = ColorOf(t, text);
+            Icons.Paint(g, IconOf(text.Kind), new Rectangle(x, y + (lh - px(13)) / 2, px(13), px(13)), color);
+            int tx = area.Left + TextLeftOf(slot, px), w = Math.Max(px(40), area.Right - tx);
+            if (NaturalWidthOf(text, slot, px) <= area.Width)
+            {
+                // 3.5.9: one line, "<b>bold</b> · the rest".
+                int bw = BoldWidthOf(text);
+                Draw.Text(g, text.Bold, Fonts.SmallBold, text.Warn ? t.Warning : t.Text, new Rectangle(tx, y, bw + px(2), lh), ContentAlignment.MiddleLeft);
+                if (text.Rest.Length > 0)
+                    Draw.Text(g, Sep + text.Rest, Fonts.Small, text.Warn ? t.Warning : t.TextSecondary, new Rectangle(tx + bw, y, Math.Max(1, area.Right - tx - bw), lh), ContentAlignment.MiddleLeft);
+                return;
+            }
+            int bh = Draw.MeasureWrappedHeight(text.Bold, Fonts.SmallBold, w);
+            Draw.Text(g, text.Bold, Fonts.SmallBold, text.Warn ? t.Warning : t.Text, new Rectangle(tx, y, w, bh + px(2)), ContentAlignment.TopLeft, 0f, true);
+            if (text.Rest.Length > 0)
+            {
+                int rh = Draw.MeasureWrappedHeight(text.Rest, Fonts.Small, w);
+                Draw.Text(g, text.Rest, Fonts.Small, text.Warn ? t.Warning : t.TextSecondary, new Rectangle(tx, y + bh + px(1), w, rh + px(2)), ContentAlignment.TopLeft, 0f, true);
+            }
+        }
+
+        public int NaturalWidth { get { return NaturalWidthOf(_text, _slot, Px); } }
+
+        internal bool OneLineAt(int width) { return NaturalWidth <= width; }
+
+        public int HeightFor(int width) { return HeightOf(_text, _slot, width, Px); }
 
         public string CutReport()
         {
@@ -101,34 +138,7 @@ namespace MacroTouch
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = Prep(e);
-            using (var p = new Pen(Color.FromArgb(28, T.Text))) g.DrawLine(p, 0, 0, Width, 0);
-            int y = Px(5), x = 0, lh = LineH;
-            if (_slot > 0)
-            {
-                var circle = new Rectangle(0, y + (lh - Px(15)) / 2, Px(15), Px(15));
-                using (var p = new Pen(T.Muted)) g.DrawEllipse(p, circle);
-                Draw.Text(g, _slot.ToString(), Fonts.Tiny, T.TextSecondary, circle, ContentAlignment.MiddleCenter);
-                x = Px(21);
-            }
-            var color = ColorOf(_text.Kind);
-            Icons.Paint(g, IconOf(_text.Kind), new Rectangle(x, y + (lh - Px(13)) / 2, Px(13), Px(13)), color);
-            int tx = TextLeft, w = Math.Max(Px(40), Width - tx);
-            if (OneLineAt(Width))
-            {
-                // 3.5.9: one line, "<b>bold</b> · the rest".
-                int bw = BoldWidth;
-                Draw.Text(g, _text.Bold, Fonts.SmallBold, _text.Warn ? T.Warning : T.Text, new Rectangle(tx, y, bw + Px(2), lh), ContentAlignment.MiddleLeft);
-                if (_text.Rest.Length > 0)
-                    Draw.Text(g, Sep + _text.Rest, Fonts.Small, _text.Warn ? T.Warning : T.TextSecondary, new Rectangle(tx + bw, y, Math.Max(1, Width - tx - bw), lh), ContentAlignment.MiddleLeft);
-                return;
-            }
-            int bh = Draw.MeasureWrappedHeight(_text.Bold, Fonts.SmallBold, w);
-            Draw.Text(g, _text.Bold, Fonts.SmallBold, _text.Warn ? T.Warning : T.Text, new Rectangle(tx, y, w, bh + Px(2)), ContentAlignment.TopLeft, 0f, true);
-            if (_text.Rest.Length > 0)
-            {
-                int rh = Draw.MeasureWrappedHeight(_text.Rest, Fonts.Small, w);
-                Draw.Text(g, _text.Rest, Fonts.Small, _text.Warn ? T.Warning : T.TextSecondary, new Rectangle(tx, y + bh + Px(1), w, rh + Px(2)), ContentAlignment.TopLeft, 0f, true);
-            }
+            PaintLine(g, T, _text, _slot, new Rectangle(0, 0, Width, Height), Px);
         }
     }
 }
