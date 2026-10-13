@@ -502,7 +502,7 @@ namespace MacroTouch.Tests
             string trashDir = MacroLibrary.TrashDir, trashAside = MacroLibrary.TrashDir + " (de lado 354)";
             try
             {
-                using (var form = new MainForm())
+                using (var form = new ConcealedMainForm3521())
                 {
                     form.Opacity = 0;
                     form.Show();

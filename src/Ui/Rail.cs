@@ -35,8 +35,13 @@ namespace MacroTouch.Ui
         private string _mode = "hover";
         private string _selected = "";
         private bool _open;
+        private bool _temporarilyCollapsed;
         private int _hover = -1;         // index into _entries, or FootIndex
         private const int FootIndex = -2;
+        private int _navigationOffset, _wheelRest;
+        private int _navigationHeight = -1, _navigationDpi = -1;
+        private bool _scrollDragging;
+        private int _scrollGrabY, _scrollGrabOffset;
         private readonly Timer _openTimer = new Timer { Interval = 200 };
         private readonly Timer _closeTimer = new Timer { Interval = 280 };
         private readonly ToolTip _tip = new ToolTip { InitialDelay = 250 };
@@ -108,7 +113,30 @@ namespace MacroTouch.Ui
             }
         }
 
-        public string Selected { get { return _selected; } set { _selected = value ?? ""; Invalidate(); } }
+        public string Selected
+        {
+            get { return _selected; }
+            set
+            {
+                string selected = value ?? "";
+                if (_selected == selected) return;
+                _selected = selected;
+                RevealEntry(_entries.FindIndex(delegate(Entry en) { return !en.Separator && en.Key == _selected; }));
+                Invalidate();
+            }
+        }
+
+        public bool TemporarilyCollapsed
+        {
+            get { return _temporarilyCollapsed; }
+            set
+            {
+                if (_temporarilyCollapsed == value) return;
+                _temporarilyCollapsed = value;
+                UpdateTip();
+                Invalidate();
+            }
+        }
 
         // Open over the content (hover mode) right now.
         public bool IsOpen { get { return _open; } }
@@ -155,7 +183,7 @@ namespace MacroTouch.Ui
         private int FootHeight { get { return S(8 + 34 + 4 + 16 + 8); } }
 
         // The rectangle of every entry, top to bottom, for the current width.
-        private Rectangle[] EntryRects()
+        private Rectangle[] RawEntryRects()
         {
             var rects = new Rectangle[_entries.Count];
             int y = S(HeaderHeight + 8);
@@ -180,12 +208,112 @@ namespace MacroTouch.Ui
             return rects;
         }
 
+        // The title and pin/version stay fixed. Only navigation scrolls on a
+        // short/high-DPI monitor; row sizes and typography never shrink.
+        private Rectangle NavigationArea
+        {
+            get
+            {
+                int top = S(HeaderHeight + 8);
+                return new Rectangle(0, top, Width,
+                    Math.Max(0, Height - FootHeight - S(4) - top));
+            }
+        }
+
+        private int NavigationMaxOffset
+        {
+            get
+            {
+                var rects = RawEntryRects();
+                return Math.Max(0, (rects.Length > 0 ? rects[rects.Length - 1].Bottom : 0) - NavigationArea.Bottom);
+            }
+        }
+
+        internal int NavigationOffset
+        {
+            get { return _navigationOffset; }
+            set
+            {
+                int offset = Math.Max(0, Math.Min(NavigationMaxOffset, value));
+                if (offset == _navigationOffset) return;
+                _navigationOffset = offset;
+                _hover = -1;
+                UpdateTip();
+                Invalidate();
+            }
+        }
+
+        private Rectangle[] EntryRects()
+        {
+            var rects = RawEntryRects();
+            int offset = Math.Max(0, Math.Min(NavigationMaxOffset, _navigationOffset));
+            for (int i = 0; i < rects.Length; i++) rects[i].Offset(0, -offset);
+            return rects;
+        }
+
+        private void RevealEntry(int index)
+        {
+            if (index < 0 || index >= _entries.Count || NavigationArea.Height <= 0) return;
+            var r = RawEntryRects()[index];
+            var view = NavigationArea;
+            if (r.Top - _navigationOffset < view.Top) NavigationOffset = r.Top - view.Top;
+            else if (r.Bottom - _navigationOffset > view.Bottom) NavigationOffset = r.Bottom - view.Bottom;
+        }
+
+        private Rectangle NavigationScrollTrack
+        {
+            get
+            {
+                var view = NavigationArea;
+                return new Rectangle(Width - S(6), view.Top, S(4), view.Height);
+            }
+        }
+
+        private Rectangle NavigationScrollThumb
+        {
+            get
+            {
+                var track = NavigationScrollTrack;
+                int total = Math.Max(1, track.Height + NavigationMaxOffset);
+                int h = Math.Min(track.Height, Math.Max(S(24), track.Height * track.Height / total));
+                int y = NavigationMaxOffset > 0 ? (track.Height - h) * _navigationOffset / NavigationMaxOffset : 0;
+                return new Rectangle(track.X, track.Y + y, track.Width, h);
+            }
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            RefreshNavigationGeometry();
+        }
+
+        protected override void OnDpiChangedAfterParent(EventArgs e)
+        {
+            base.OnDpiChangedAfterParent(e);
+            RefreshNavigationGeometry();
+        }
+
+        private void RefreshNavigationGeometry()
+        {
+            int height = NavigationArea.Height, dpi = DeviceDpi;
+            bool changed = height != _navigationHeight || dpi != _navigationDpi;
+            _navigationHeight = height;
+            _navigationDpi = dpi;
+            NavigationOffset = _navigationOffset;
+            // A hover tween changes only width: keep the person's scroll
+            // position. A new vertical viewport or DPI must still reveal the
+            // keyboard cursor (or selected page) after clamping the offset.
+            if (!changed) return;
+            if (Focused) RevealEntry(_cursor);
+            else RevealEntry(_entries.FindIndex(delegate(Entry en) { return !en.Separator && en.Key == _selected; }));
+        }
+
         // The height the rail needs to show every entry and its foot.
         public int NeededHeight
         {
             get
             {
-                var rects = EntryRects();
+                var rects = RawEntryRects();
                 int bottom = rects.Length > 0 ? rects[rects.Length - 1].Bottom : S(HeaderHeight);
                 return bottom + S(4) + FootHeight;
             }
@@ -199,6 +327,7 @@ namespace MacroTouch.Ui
         private int HitTest(Point p)
         {
             if (_mode != "icons" && FootButton().Contains(p)) return FootIndex;
+            if (!NavigationArea.Contains(p)) return -1;
             var rects = EntryRects();
             for (int i = 0; i < rects.Length; i++)
                 if (!_entries[i].Separator && rects[i].Contains(p)) return i;
@@ -217,8 +346,7 @@ namespace MacroTouch.Ui
                 int need = Draw.MeasureText(e.Text, Fonts.NavBold, 0f).Width;
                 if (need > room) return "item \"" + e.Text + "\" precisa de " + need + " px, tem " + room;
             }
-            if (rects.Length > 0 && rects[rects.Length - 1].Bottom > Height - FootHeight)
-                return "os itens passam do pé do trilho (" + rects[rects.Length - 1].Bottom + " > " + (Height - FootHeight) + ")";
+            if (NavigationArea.Height < S(38)) return "a área de navegação não comporta um item inteiro";
             return null;
         }
 
@@ -243,6 +371,14 @@ namespace MacroTouch.Ui
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
+            if (_scrollDragging)
+            {
+                var track = NavigationScrollTrack;
+                int span = Math.Max(1, track.Height - NavigationScrollThumb.Height);
+                NavigationOffset = _scrollGrabOffset + (e.Y - _scrollGrabY) * NavigationMaxOffset / span;
+                base.OnMouseMove(e);
+                return;
+            }
             // Opens once the pointer RESTS: every move restarts the wait.
             if (_mode == "hover" && !_open && !_clicked && CanOpen()) { _openTimer.Stop(); _openTimer.Start(); }
             int h = HitTest(e.Location);
@@ -268,6 +404,20 @@ namespace MacroTouch.Ui
             _openTimer.Stop();
             if (e.Button == MouseButtons.Left)
             {
+                if (NavigationMaxOffset > 0 && NavigationScrollTrack.Contains(e.Location))
+                {
+                    var thumb = NavigationScrollThumb;
+                    if (thumb.Contains(e.Location))
+                    {
+                        _scrollDragging = true;
+                        _scrollGrabY = e.Y;
+                        _scrollGrabOffset = NavigationOffset;
+                        Capture = true;
+                    }
+                    else NavigationOffset += e.Y < thumb.Top ? -NavigationArea.Height : NavigationArea.Height;
+                    base.OnMouseDown(e);
+                    return;
+                }
                 if (e.Y < S(HeaderHeight))
                 {
                     var f = FindForm();
@@ -286,6 +436,32 @@ namespace MacroTouch.Ui
                 }
             }
             base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            _scrollDragging = false;
+            if (Capture) Capture = false;
+            base.OnMouseUp(e);
+        }
+
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            _scrollDragging = false;
+            base.OnMouseCaptureChanged(e);
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            if (NavigationMaxOffset > 0)
+            {
+                _wheelRest += e.Delta * S(56);
+                int move = _wheelRest / 120;
+                _wheelRest -= move * 120;
+                NavigationOffset -= move;
+                Wheel.Handled(e);
+            }
+            base.OnMouseWheel(e);
         }
 
         // --- keyboard -----------------------------------------------------
@@ -312,6 +488,7 @@ namespace MacroTouch.Ui
             // reason. The first arrow opens it (hover mode).
             _cursor = _entries.FindIndex(delegate(Entry en) { return !en.Separator && en.Key == _selected; });
             if (_cursor < 0) { var stops = Stops(); _cursor = stops.Count > 0 ? stops[0] : -1; }
+            RevealEntry(_cursor);
             base.OnGotFocus(e);
         }
 
@@ -345,6 +522,7 @@ namespace MacroTouch.Ui
             if (to != at && to >= 0 && stops.Count > 0)
             {
                 _cursor = stops[to];
+                RevealEntry(_cursor);
                 if (_mode == "hover" && !_open && CanOpen()) SetOpen(true);
                 Invalidate();
                 e.Handled = true;
@@ -370,6 +548,7 @@ namespace MacroTouch.Ui
         {
             int i = _entries.FindIndex(delegate(Entry e) { return !e.Separator && e.Key == key; });
             if (i < 0) throw new ArgumentException("o trilho não tem a entrada " + key);
+            RevealEntry(i);
             PressAt(EntryRects()[i]);
         }
         internal void SimulatePin() { PressAt(FootButton()); }
@@ -393,7 +572,9 @@ namespace MacroTouch.Ui
         {
             string want = "";
             if (_hover == FootIndex)
-                want = _mode == "pinned" ? "Recolher: o trilho volta a abrir só ao passar o mouse" : "Manter o trilho aberto";
+                want = TemporarilyCollapsed
+                    ? "Barra fixada, recolhida nesta largura para não cortar os controles. Abre ao passar o mouse. Clique para desafixar."
+                    : _mode == "pinned" ? "Recolher: o trilho volta a abrir só ao passar o mouse" : "Manter o trilho aberto";
             else if (_mode == "icons" && _hover >= 0) want = _entries[_hover].Text + (_entries[_hover].Soon ? " (em breve)" : "");
             if (want == _tipText) return;
             _tipText = want;
@@ -437,6 +618,8 @@ namespace MacroTouch.Ui
 
             var idle = Theme.Blend(T.Muted, T.Text, 0.25);
             var rects = EntryRects();
+            var navState = g.Save();
+            g.SetClip(NavigationArea);
             for (int i = 0; i < _entries.Count; i++)
             {
                 var en = _entries[i];
@@ -486,6 +669,14 @@ namespace MacroTouch.Ui
                     Draw.Text(g, en.Text, on ? Fonts.NavBold : Fonts.Nav, col, new Rectangle(tx, r.Y, Math.Max(4, right - tx), r.Height), ContentAlignment.MiddleLeft);
                 }
             }
+            g.Restore(navState);
+            if (NavigationMaxOffset > 0)
+            {
+                var track = NavigationScrollTrack;
+                var thumb = NavigationScrollThumb;
+                Draw.FillRounded(g, track, Math.Max(1, track.Width / 2), Color.FromArgb(65, T.Border));
+                Draw.FillRounded(g, thumb, Math.Max(1, thumb.Width / 2), Theme.Blend(T.Border, T.Text, 0.2));
+            }
 
             // The foot: pin (or unpin) and the version.
             int footTop = Height - FootHeight;
@@ -499,10 +690,10 @@ namespace MacroTouch.Ui
                     Draw.StrokeRounded(g, new Rectangle(fb.X, fb.Y, fb.Width - 1, fb.Height - 1), S(8), Color.FromArgb(200, T.Accent), 1.5f);
                 var fc = fh ? T.Text : T.Muted;
                 int ic = S(16);
-                bool pinned = _mode == "pinned";
+                bool pinned = _mode == "pinned" || TemporarilyCollapsed;
                 Icons.Paint(g, pinned ? Icons.Left : Icons.Pin, new Rectangle(fb.X + S(12), fb.Y + (fb.Height - ic) / 2, ic, ic), fc);
                 if (names)
-                    Draw.Text(g, pinned ? "Recolher" : "Manter aberta", Fonts.RailFoot, fc,
+                    Draw.Text(g, TemporarilyCollapsed ? "Desafixar" : pinned ? "Recolher" : "Manter aberta", Fonts.RailFoot, fc,
                         new Rectangle(fb.X + S(40), fb.Y, fb.Width - S(44), fb.Height), ContentAlignment.MiddleLeft);
                 if (names && Version.Length > 0)
                     Draw.Text(g, "MacroTouch v" + Version, Fonts.Version, T.Muted,

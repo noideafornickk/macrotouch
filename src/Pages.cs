@@ -129,6 +129,13 @@ namespace MacroTouch
         // in Settings.FlowsWide (its name from 3.5.15, kept for saved files).
         bool FlowsWide { get; }
         void SetFlowsWide(bool wide);
+        // 3.5.20: a choice of the keyboard on the screen changed outside the
+        // Janela page (a run going on shows or hides it now); "tamanho e
+        // lugar em Janela" (the page, at its keyboard); the strip as the
+        // Janela page pictures it (these slots, their keys).
+        void KeysOverlayChanged();
+        void ShowKeyboardSettings();
+        StripSample StripSample();
     }
 
     // A page: a header and whatever follows, in a scrolling host. Layout is

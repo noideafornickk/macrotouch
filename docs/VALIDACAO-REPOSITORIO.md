@@ -2,6 +2,8 @@
 
 Em 11 de outubro de 2026, a versão 3.5.16 foi preparada para o repositório pessoal privado `noideafornickk/macrotouch`. A preparação altera documentação, empacotamento e infraestrutura de testes, não o código de produção do aplicativo.
 
+Este registro descreve essa preparação histórica. Para as verificações posteriores e o estado atual, consulte [ENTREGA-3.5.21.md](../ENTREGA-3.5.21.md); a primeira rodada após a importação está em [ENTREGA-3.5.17.md](../ENTREGA-3.5.17.md). As pendências e os resultados abaixo não devem ser lidos como o resultado da rodada mais recente.
+
 ## Integridade e privacidade
 
 - As 105 fontes de produção foram comparadas por SHA-256 com o projeto original: nenhuma diferença.

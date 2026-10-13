@@ -229,6 +229,7 @@ namespace MacroTouch
 
         private KeysOverlay _keysOverlay;
         private string _keysOverlayMode = "";   // "" hidden, "rec", "play", "live", "adjust"
+        private readonly int[] _keysPlayRunIds = { int.MinValue, int.MinValue };
         // Windows would not leave it out of the screen's pictures: then it
         // never shows while a macro runs, where a reaction, a button to look
         // for or the guard compares those pictures.
@@ -260,7 +261,7 @@ namespace MacroTouch
             {
                 if (RunningCount > 0 && _settings.KeysOverlayRecord && !_keysOverlayInPhotos) want = "live";
             }
-            else if (RunningCount > 0 && _settings.KeysOverlayPlay && !_keysOverlayInPhotos && RunningUsesKeys()) want = "play";
+            else if (!_keysOverlayInPhotos && (ShowsKeys(0) || ShowsKeys(1))) want = "play";
             if (want.Length == 0)
             {
                 StopLiveKeys();
@@ -273,9 +274,10 @@ namespace MacroTouch
             {
                 _keysOverlay.Art.Clear();
                 _keysOverlay.Art.Recording = want == "rec" || want == "live";
-                _keysOverlay.Art.SetUsed(want == "play" ? RunningSteps() : null);
                 _keysOverlayMode = want;
             }
+            if (want == "play")
+                for (int i = 0; i < _slots.Length; i++) SyncKeysProducer(i);
             if (want != "live" || LiveGameInFront()) PlaceKeysOverlay();
             else if (_keysOverlay != null) _keysOverlay.HideOverlay();
             if (want == "live" && _keysOverlayMode == "live") StartLiveKeys();
@@ -304,22 +306,28 @@ namespace MacroTouch
             return target != IntPtr.Zero && front != IntPtr.Zero && Native.GetAncestor(front, Native.GA_ROOT) == target;
         }
 
-        // A run with keys somewhere: its macro, or (flows) one of the macros
-        // its reactions run, shown once one presses a key (OnPlayKey).
-        private bool RunningUsesKeys()
+        // 3.5.20: whether what runs in this slot lights the keyboard, from the
+        // start of the run (a run of clicks only lights the mouse): a flow,
+        // run or rehearsed, by "Ao rodar ou ensaiar um fluxo"; a macro by "Ao
+        // rodar um macro" (off unless asked for). An auto-clicker never: it
+        // clicks by another way, which tells nothing.
+        private bool ShowsKeys(int index)
         {
-            if (_keysOverlayMode == "play") return true;
-            for (int i = 0; i < 2; i++)
-                if (_slots[i].Running && _slots[i].Macro != null && _slots[i].Macro.HasKeys) return true;
-            return false;
+            var slot = _slots[index];
+            if (!slot.Running || slot.Macro == null) return false;
+            if (slot.HasFlow) return _settings.KeysOverlayPlay;
+            if (slot.Macro.IsAutoClick) return false;
+            return _settings.KeysOverlayMacro;
         }
 
-        private List<Step> RunningSteps()
+        // A slot may stop or change execution while the other keeps the
+        // overlay in play mode. A mode-only Clear would leave its keys behind.
+        private void SyncKeysProducer(int index)
         {
-            var list = new List<Step>();
-            for (int i = 0; i < 2; i++)
-                if (_slots[i].Running && _slots[i].Macro != null) list.AddRange(_slots[i].Macro.Steps);
-            return list;
+            if (_keysOverlay == null || _keysOverlay.IsDisposed) return;
+            if (!ShowsKeys(index) || _keysPlayRunIds[index] != _slots[index].RunId)
+                if (_keysOverlay.Art.ClearProducer(index)) _keysOverlay.Changed();
+            _keysPlayRunIds[index] = _slots[index].RunId;
         }
 
         // Where the keyboard goes: the corner or middle of the settings, on the
@@ -420,7 +428,6 @@ namespace MacroTouch
                 if (_keysOverlay == null || _keysOverlay.IsDisposed) _keysOverlay = new KeysOverlay();
                 _keysOverlay.Art.Clear();
                 _keysOverlay.Art.Recording = true;
-                _keysOverlay.Art.SetUsed(null);
             }
             if (!Native.IsWindow(_keysAdjustTarget))
             {
@@ -506,38 +513,37 @@ namespace MacroTouch
             }
         }
 
-        // From a player (on the UI thread): a key pressed or let go.
-        private void OnPlayKey(Step key, bool down, bool pause)
+        // From a slot's player (on the UI thread): a key pressed or let go.
+        // 3.5.20: only a slot whose run shows the keyboard lights it (with a
+        // flow on one slot and a macro on the other, the macro's keys stay
+        // out unless its own choice is on). While the person plays a round
+        // the keyboard reads the keys itself (PollLiveKeys), these too.
+        private void OnPlayKey(int index, Step key, bool down, bool pause)
         {
             if (key == null) return;
-            if (_keysOverlayMode != "play")
-            {
-                // A reaction's macro with keys, in a run that had none.
-                if (!down || RunningCount == 0 || !_settings.KeysOverlayPlay || _keysOverlayInPhotos || _mode == Mode.Recording) return;
-                _keysOverlayMode = "";
-                if (_keysOverlay == null || _keysOverlay.IsDisposed) _keysOverlay = new KeysOverlay();
-                _keysOverlay.Art.Clear();
-                _keysOverlay.Art.Recording = false;
-                _keysOverlay.Art.SetUsed(RunningSteps());
-                _keysOverlayMode = "play";
-                PlaceKeysOverlay();
-            }
             var o = _keysOverlay;
-            if (o == null || !o.Visible) return;
-            o.Art.MarkUsed(key);
-            if (down) o.Art.KeyDown(key.KeyVk, key.KeyScan, string.IsNullOrEmpty(key.KeyName) ? KeyNames.Name(key.KeyVk, key.KeyScan) : key.KeyName,
+            if (o == null || !o.Visible || _keysOverlayMode != "play") return;
+            SyncKeysProducer(index);
+            if (down && !ShowsKeys(index)) return;
+            if (down) o.Art.KeyDown(index, key.KeyVk, key.KeyScan, string.IsNullOrEmpty(key.KeyName) ? KeyNames.Name(key.KeyVk, key.KeyScan) : key.KeyName,
                                     key.KindValue == StepKind.Down ? key.PlannedHoldMs : 0, pause);
-            else o.Art.KeyUp(key.KeyVk, key.KeyScan, pause);
+            else o.Art.KeyUp(index, key.KeyVk, key.KeyScan, pause);
             o.Changed();
         }
 
-        private void OnPlayButton(bool right, bool down)
+        private void OnPlayButton(int index, bool right, bool down)
         {
             var o = _keysOverlay;
             if (o == null || !o.Visible || _keysOverlayMode != "play") return;
-            o.Art.Button(right, down);
+            SyncKeysProducer(index);
+            if (down && !ShowsKeys(index)) return;
+            o.Art.Button(index, right, down);
             o.Changed();
         }
+
+        // 3.5.20: one of the keyboard's choices changed (Janela, the Controle's
+        // Como rodar, the Fluxos page's): a run going on shows or hides it now.
+        internal void KeysOverlayChoiceChanged() { SyncKeysOverlay(); }
 
         // In "você joga" no macro-recorder hook is installed: a slow UI
         // paint must never hold the game's input thread. Sampling is visual

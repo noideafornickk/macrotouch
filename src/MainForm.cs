@@ -254,6 +254,8 @@ namespace MacroTouch
         // Layout
 
         private int Px(int v) { return (int)Math.Round(v * DeviceDpi / 96.0); }
+        // 3.5.20: a rectangle of design pixels (StripLayout) in the window's, moved right by `dx`.
+        private Rectangle PxRect(Rectangle r, int dx) { return new Rectangle(Px(r.X) + dx, Px(r.Y), Px(r.Width), Px(r.Height)); }
 
         // ------------------------------------------------------------------
         // Theme / settings application
@@ -261,8 +263,7 @@ namespace MacroTouch
         private void ApplyWindowSettings()
         {
             if (_compact) return;
-            TopMost = _settings.AlwaysOnTop;
-            Opacity = _settings.Opacity / 100.0;
+            ApplyWindowOpacity(_settings.Opacity / 100.0);
         }
 
         private void SyncLoopToUi()
@@ -507,6 +508,7 @@ namespace MacroTouch
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
+            ApplyWindowZOrder();
             SyncTextScale();
             _hotkeys = new HotkeyManager(Handle);
             RegisterHotkeys();
@@ -1807,8 +1809,8 @@ namespace MacroTouch
             // 3.4: a macro never presses the app's own keys, and the keyboard
             // on the screen shows what it presses.
             player.AppKeyFilter = IsAppKey;
-            player.KeyChanged += delegate(Step key, bool down, bool pause) { SafeInvoke(delegate { OnPlayKey(key, down, pause); }); };
-            player.ButtonChanged += delegate(bool right, bool down) { SafeInvoke(delegate { OnPlayButton(right, down); }); };
+            player.KeyChanged += delegate(Step key, bool down, bool pause) { SafeInvoke(delegate { OnPlayKey(index, key, down, pause); }); };
+            player.ButtonChanged += delegate(bool right, bool down) { SafeInvoke(delegate { OnPlayButton(index, right, down); }); };
             player.PauseDetail = delegate { return _slots[index].PauseWhy; };
             // "Passo 5: não achei o botão; pulei o clique." The info line
             // holds it a few seconds over the run's own line.
@@ -3113,7 +3115,7 @@ namespace MacroTouch
             if (!_compact) return;
             bool inside = Bounds.Contains(Cursor.Position);
             double target = inside ? 1.0 : _settings.CompactOpacity / 100.0;
-            if (Math.Abs(Opacity - target) > 0.01) Opacity = target;
+            if (Math.Abs(Opacity - target) > 0.01) ApplyWindowOpacity(target);
         }
 
         private bool CompactTwoRows { get { return TwoSlots || (_compact && _lastFlowSessionIndex == 1 && _lastFlowSession != null && _flowResult != null); } }
@@ -3132,38 +3134,33 @@ namespace MacroTouch
 
             // The buttons keep to the right end: the strip is wider while
             // recording (3.4), for the game, the clock and the actions.
-            int extra = ClientSize.Width - (two ? Px(356) : Px(290));
+            // 3.5.20: the measures are StripLayout's (the Janela page's
+            // picture of the strip takes them too).
+            int extra = ClientSize.Width - Px(StripLayout.Base(two).Width);
             if (extra < 0 || !_compact) extra = 0;
+            dotCompact.Bounds = PxRect(StripLayout.Dot(two, 0), 0);
+            btnCompactStop.Bounds = PxRect(StripLayout.Stop(two, 0), extra);
+            btnCompactStop.CornerRadius = StripLayout.StopRadius(two);
+            btnCompactExpand.Bounds = PxRect(StripLayout.Expand(two), extra);
+            lblCompactMain.Left = Px(StripLayout.TextLeft(two));
             if (two)
             {
-                dotCompact.Bounds = new Rectangle(Px(14), Px(16), Px(14), Px(14));
-                btnCompactStop.Bounds = new Rectangle(Px(258) + extra, Px(13), Px(22), Px(22));
-                btnCompactStop.CornerRadius = 6;
-                dotCompact2.Bounds = new Rectangle(Px(14), Px(42), Px(14), Px(14));
-                btnCompactStop2.Bounds = new Rectangle(Px(258) + extra, Px(39), Px(22), Px(22));
-                btnCompactExpand.Bounds = new Rectangle(Px(314) + extra, Px(20), Px(30), Px(30));
-                lblCompactMain.Left = Px(34);
-                lblCompact2Main.Left = Px(34);
-            }
-            else
-            {
-                dotCompact.Bounds = new Rectangle(Px(12), Px(15), Px(14), Px(14));
-                btnCompactStop.Bounds = new Rectangle(Px(218) + extra, Px(7), Px(30), Px(30));
-                btnCompactStop.CornerRadius = 8;
-                btnCompactExpand.Bounds = new Rectangle(Px(252) + extra, Px(7), Px(30), Px(30));
-                lblCompactMain.Left = Px(32);
+                dotCompact2.Bounds = PxRect(StripLayout.Dot(true, 1), 0);
+                btnCompactStop2.Bounds = PxRect(StripLayout.Stop(true, 1), extra);
+                lblCompact2Main.Left = Px(StripLayout.TextLeft(true));
             }
             // The line below, while recording: what does not enter, a pause.
             bool line = StripLineShown;
             lblCompactLine.Visible = line;
+            int left = Px(StripLayout.TextLeft(two));
             if (line)
-                lblCompactLine.Bounds = new Rectangle(Px(two ? 34 : 32), Px(two ? 64 : 40),
-                                                      Math.Max(Px(40), ClientSize.Width - Px(two ? 34 : 32) - Px(12)), Px(StripLineHeight - 6));
+                lblCompactLine.Bounds = new Rectangle(left, Px(two ? 64 : 40),
+                                                      Math.Max(Px(40), ClientSize.Width - left - Px(StripLayout.LinesRight)), Px(StripLineHeight - 6));
             // Whatever a label does, the buttons and the keys beside them are
             // painted on top: the stop button is the way out when the mouse
             // is busy, and no text may ever cover it.
             // 3.5.8: the flows' lines, under the rows (and the recording's line).
-            LayoutFlowLines(Px(two ? 66 : 40) + (line ? Px(StripLineHeight) : 0));
+            LayoutFlowLines(Px(StripLayout.LinesTop(two)) + (line ? Px(StripLineHeight) : 0));
             btnCompactStop.BringToFront();
             btnCompactStop2.BringToFront();
             btnCompactExpand.BringToFront();
@@ -3181,10 +3178,10 @@ namespace MacroTouch
             bool two = CompactTwoRows;
 
             FillCompactLine(two ? StripSlot(0) : StripSlot(_sel), two ? 0 : _sel, two,
-                            dotCompact, lblCompactMain, lblCompactSub, lblCompactKey, imgCompact, btnCompactStop, Px(16), two ? Px(24) : Px(22));
+                            dotCompact, lblCompactMain, lblCompactSub, lblCompactKey, imgCompact, btnCompactStop, Px(StripLayout.Middle(two, 0)));
             if (two)
                 FillCompactLine(StripSlot(1), 1, true,
-                                dotCompact2, lblCompact2Main, lblCompact2Sub, lblCompact2Key, imgCompact2, btnCompactStop2, Px(42), Px(50));
+                                dotCompact2, lblCompact2Main, lblCompact2Sub, lblCompact2Key, imgCompact2, btnCompactStop2, Px(StripLayout.Middle(true, 1)));
             else imgCompact2.Visible = false;
             if (StripLineShown)
             {
@@ -3201,7 +3198,7 @@ namespace MacroTouch
         }
 
         private void FillCompactLine(Slot slot, int index, bool two, PulseDot dot, TextLabel main,
-                                     TextLabel sub, TextLabel key, ImageView icon, IconButton stop, int dotY, int centerY)
+                                     TextLabel sub, TextLabel key, ImageView icon, IconButton stop, int centerY)
         {
             bool recordingHere = _recording && index == _sel;
             bool flowHere = IsFlowSession(slot) || ReferenceEquals(slot, _lastFlowSession);
@@ -3332,13 +3329,13 @@ namespace MacroTouch
             }
 
             key.Top = centerY - key.Height / 2;
-            key.Left = stop.Left - key.Width - Px(5);
+            key.Left = stop.Left - key.Width - Px(StripLayout.KeyGap);
             // Control.Visible answers for the whole ancestry, so reading it
             // back here would depend on the window being shown. The decision
             // is local: there is a key to draw, or there is not.
             bool showKey = key.Text.Length > 0;
             key.Visible = showKey;
-            int limit = (showKey ? key.Left : stop.Left) - Px(6);
+            int limit = (showKey ? key.Left : stop.Left) - Px(StripLayout.WordsGap);
             main.Top = centerY - main.Height / 2;
 
             // The headline is measured against the same limit as everything
@@ -3346,7 +3343,7 @@ namespace MacroTouch
             // ellipsis before the key, never under the buttons. The full text
             // stays reachable as a tooltip.
             string headline = main.Text ?? "";
-            int reserve = app != null ? Px(46) : 0;   // room for "· [logo] Roblox" after a name
+            int reserve = app != null ? Px(StripLayout.AppReserve) : 0;   // room for "· [logo] Roblox" after a name
             // 3.5.9: a flow's name is never cut: what its row's words take, for the strip's width
             // (CompactSize). Only then: a recording's row changes every second, and the strip must not.
             _rowNeed[index] = flowName ? RowNeed(slot, main, headline, sub, app, icon, limit) : 0;
@@ -3396,6 +3393,49 @@ namespace MacroTouch
             }
             _tips.SetToolTip(sub, sub.Text != fullSub ? fullSub : "");
             sub.Visible = sub.Text.Length > 0 && sub.Right < limit;
+        }
+
+        // 3.5.20: the strip as the Janela page pictures it: these slots as
+        // FillCompactLine says them, the first one mid-run (a flow with the
+        // line its run begins with), the second one waiting, and the keys
+        // that run them (bound: on a page the app's keys are let go).
+        internal StripSample StripPreviewSample()
+        {
+            var sample = new StripSample { Two = TwoSlots };
+            for (int i = 0; i < (sample.Two ? 2 : 1); i++)
+            {
+                var slot = _slots[i];
+                var row = sample.Rows[i];
+                var key = i == 1 ? _settings.PlayKey2 : _settings.PlayKey;
+                row.Key = key != null && key.IsBound ? key.Display() : "";
+                bool empty = slot.Macro == null || slot.Macro.IsEmpty;
+                if (i == 0)
+                {
+                    row.Running = true;
+                    FlowRunTrack track = slot.HasFlow ? new FlowRunTrack(slot.Flow, slot.FlowPath, slot.Macro.Name, 0) : null;
+                    string head = track != null ? track.FlowName : "12 ciclos";
+                    row.FlowName = track != null;
+                    if (sample.Two)
+                    {
+                        row.Main = head + " · 00:41";
+                        if (!empty) { row.App = slot.Macro.WhereLabel ?? ""; row.Icon = IconOf(slot.Macro); }
+                    }
+                    else
+                    {
+                        row.Main = head;
+                        row.Sub = "· 00:41";
+                    }
+                    if (track != null) sample.Line = track.Line(null, null, Environment.TickCount);
+                }
+                else
+                {
+                    row.Main = empty ? "Vaga vazia" : MacroName(slot);
+                    row.FlowName = !empty && slot.HasFlow;
+                    if (!empty) { row.App = slot.Macro.WhereLabel ?? ""; row.Icon = IconOf(slot.Macro); }
+                    row.Enabled = !empty && slot.Macro.HasContent;
+                }
+            }
+            return sample;
         }
 
         // A macro name quoted inside a sentence on the info line. Names can be
@@ -4421,6 +4461,8 @@ namespace MacroTouch
                 OrientEmptyOtherSlot(0, choice1.Macro);
                 OrientEmptyOtherSlot(1, choice2.Macro);
             }
+            string wasPath1 = _settings.Slot1Path, wasFlow1 = _settings.Slot1Flow;
+            string wasPath2 = _settings.Slot2Path, wasFlow2 = _settings.Slot2Flow;
             RememberSlotMacro(choice1);
             RememberSlotMacro(choice2);
             _settings.Slot1Path = choice1.Path;
@@ -4455,6 +4497,16 @@ namespace MacroTouch
                 }
                 if (!TwoSlots && loan.SettingsTarget.Length > 0) _settings.Target = loan.SettingsTarget;
             }
+            // 3.5.19: a slot saved with something else than before got it now
+            // (Trocar, the Biblioteca, a recording kept, a mode's memory): it
+            // goes first in Trocar, the chosen slot's last so it leads. A lent
+            // slot is saved as it was, so a rehearsal or a flow's take is not one.
+            int other = _settings.SelectedSlot == 1 ? 0 : 1;
+            foreach (int i in new[] { other, 1 - other })
+            {
+                if (i == 0) NoteSlotUse(wasPath1, wasFlow1, _settings.Slot1Path, _settings.Slot1Flow);
+                else if (_settings.TwoSlots) NoteSlotUse(wasPath2, wasFlow2, _settings.Slot2Path, _settings.Slot2Flow);
+            }
             bool written;
             try { written = _settings.Save(); }
             finally { _settings.Target = liveTarget; }   // the run keeps the one it has
@@ -4463,6 +4515,18 @@ namespace MacroTouch
             lblInfo.Text = (Settings.LastSaveError ?? "Falha ao gravar settings.json") +
                            ". Os macros continuam na biblioteca, mas esta seleção pode não voltar na próxima abertura.";
             return false;
+        }
+
+        // A flow counts by its file; a macro alone, by its path (the same
+        // macro that was the slot's flow's main is a new use, now alone).
+        private void NoteSlotUse(string wasPath, string wasFlow, string path, string flow)
+        {
+            if (!string.IsNullOrEmpty(flow))
+            {
+                if (!string.Equals(flow, wasFlow ?? "", StringComparison.OrdinalIgnoreCase)) _settings.NoteFlowUse(flow);
+            }
+            else if (!string.IsNullOrEmpty(path) && (!SamePath(path, wasPath) || !string.IsNullOrEmpty(wasFlow)))
+                _settings.NoteMacroUse(path);
         }
 
         private void OrientEmptyOtherSlot(int filledIndex, Macro content)

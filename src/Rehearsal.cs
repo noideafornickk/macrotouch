@@ -324,7 +324,13 @@ namespace MacroTouch
 
         protected override void OnMouseMove(MouseEventArgs e) { int h = At(e.Location); if (h != _hover) { _hover = h; Invalidate(); } base.OnMouseMove(e); }
         protected override void OnMouseLeave(EventArgs e) { _hover = -1; Invalidate(); base.OnMouseLeave(e); }
-        protected override void OnMouseDown(MouseEventArgs e) { int i = At(e.Location); if (i >= 0) SelectedIndex = i; base.OnMouseDown(e); }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) { base.OnMouseDown(e); return; }
+            int i = At(e.Location);
+            if (i >= 0) SelectedIndex = i;
+            base.OnMouseDown(e);
+        }
 
         protected override void OnPaint(PaintEventArgs e)
         {

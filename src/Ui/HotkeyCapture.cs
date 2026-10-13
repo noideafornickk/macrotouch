@@ -48,6 +48,7 @@ namespace MacroTouch.Ui
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
+            if (e.Button != MouseButtons.Left) { base.OnMouseDown(e); return; }
             Focus();
             StartCapture();
             base.OnMouseDown(e);

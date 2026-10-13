@@ -114,7 +114,7 @@ namespace MacroTouch.Tests
                     InvokeForm(form, "SyncKeysOverlay", new Type[0]);
                     Equal("live", FormField<string>(form, "_keysOverlayMode"), "você joga ficou no modo do macro");
                     var overlay = FormField<KeysOverlay>(form, "_keysOverlay");
-                    Assert(!overlay.Art.IsUsed(KeysArt.CapOf('D', 0x20)), "teclas do principal ganharam borda mesmo sem rodar");
+                    Equal(KeysArt.PlainEdge, overlay.Art.CapOutline(KeysArt.CapOf('D', 0x20)).Color, "teclas do principal ganharam borda mesmo sem rodar");
                     InvokeForm(form, "PollLiveKeys", new Type[0]);
                     Assert(overlay.Art.IsLit(KeysArt.CapOf('W', 0x11)) && overlay.Art.LeftLit, "W e mouse da pessoa não acenderam");
                     MainForm.LiveKeyStateForTests = delegate { return 0; };

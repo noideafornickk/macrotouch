@@ -15,6 +15,17 @@ namespace MacroTouch.Tests
             return count;
         }
 
+        // 3.5.19: the list over a flow opens with that flow on top, a row that
+        // only opens: the first row that is a macro (choosable).
+        private static int FirstMacroRow3511(MacroPicker picker)
+        {
+            var shown = picker.ShownForTests;
+            for (int i = 0; i < shown.Count; i++)
+                if (!shown[i].Contains(" ›") && !shown[i].Contains(" ⌄") && !shown[i].EndsWith(" (cinza)")) return i;
+            Assert(false, "a lista não tem macro para escolher: " + string.Join(" | ", shown.ToArray()));
+            return -1;
+        }
+
         private static MacroPicker[] OpenDraftPickers3511(MainForm form, ReactionEditor editor)
         {
             var macro = PageField<MacroField>(editor, "_macro");
@@ -83,12 +94,12 @@ namespace MacroTouch.Tests
                 PageField<Segmented>(editor, "_do").SelectedIndex = 1;
                 editor.Body.Reveal(macro); PumpFor(20);
                 macro.OpenList(); PumpFor(20);
-                CallHidden(macro.Picker, "Choose", 0); PumpFor(20);
+                CallHidden(macro.Picker, "Choose", FirstMacroRow3511(macro.Picker)); PumpFor(20);
                 Assert(macro.Chosen != null, "o picker deixou de selecionar o macro");
                 Equal(Path.GetFileName(macro.Chosen.Path), editor.Working.Macro, "a escolha de Ação não chegou ao rascunho");
                 Equal(1, closed, "fechar após escolher não notificou o campo uma vez");
                 CallHidden(editor, "OpenThenList"); PumpFor(20);
-                CallHidden(editor.ThenPicker, "Choose", 0); PumpFor(20);
+                CallHidden(editor.ThenPicker, "Choose", FirstMacroRow3511(editor.ThenPicker)); PumpFor(20);
                 Assert(editor.Working.Then == "switch" && editor.Working.Next != null && !string.IsNullOrEmpty(editor.Working.Next.Macro), "a escolha de Depois não chegou ao rascunho");
                 var before = new WorkspaceFiles3510();
                 var owned = new[] { macro.Picker, editor.ThenPicker };
@@ -114,7 +125,7 @@ namespace MacroTouch.Tests
                 PageField<Segmented>(editor, "_do").SelectedIndex = 1;
                 editor.Body.Reveal(macro); PumpFor(20);
                 macro.OpenList(); PumpFor(20);
-                CallHidden(macro.Picker, "Choose", 0); PumpFor(20);
+                CallHidden(macro.Picker, "Choose", FirstMacroRow3511(macro.Picker)); PumpFor(20);
                 Assert(macro.Chosen != null, "a fixture não selecionou o macro da Ação");
                 editor.WaitControl.Value = 7300;
                 var serializer = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = Flow.MaxFlowFileBytes, RecursionLimit = 100 };

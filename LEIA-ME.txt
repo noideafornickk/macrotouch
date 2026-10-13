@@ -1,4 +1,4 @@
-MacroTouch 3.5.16 - macros, fluxos e autoclique para BlueStacks e tela do PC
+MacroTouch 3.5.21 - macros, fluxos e autoclique para BlueStacks e tela do PC
 =========================================================================
 
 O QUE FAZ
@@ -17,7 +17,136 @@ O app é portátil, sem instalador. Mantenha MacroTouch.exe e
 MacroTouch.exe.config juntos; o zip também traz este manual e
 MacroTouch.sha256.txt para conferir se os arquivos chegaram inteiros.
 
-NOVIDADES DA 3.5.16: BIBLIOTECA EM ÁRVORE E JANELA MAXIMIZADA
+CORREÇÕES DA 3.5.21: INTERFACE E TECLADO NA TELA
+  - O teclado visual distingue as duas vagas. Soltar uma tecla numa vaga
+    não apaga o aperto da outra; desligar a opção, parar ou trocar uma
+    execução limpa somente a contribuição daquela vaga.
+  - Escolher macros, trocar opções, navegar pelas abas e capturar atalhos
+    usam o botão esquerdo. Direito e meio não disparam essas ações.
+    Os menus de contexto e a navegação pelo teclado continuam disponíveis.
+  - A lista de macros da captura respeita a área útil do monitor também
+    em escala de 200%, com rolagem para alcançar as opções restantes.
+  - No Controle ampliado, atalhos longos cedem espaço ao nome da vaga.
+    O resumo Como roda mede as teclas completas; se não couber, oferece
+    o acesso ao painel em vez de cortar a tecla de parada.
+  - A prévia da pílula diminui proporcionalmente em janelas estreitas;
+    a pílula real conserva seu tamanho configurado.
+  - Organizar, na Biblioteca, usa o mesmo menu visual do restante do app.
+  - Não há mudança no motor nem nos formatos de macros, fluxos e ajustes.
+
+RECURSOS DA 3.5.20: TECLADO NA TELA
+  - A borda verde agora é passageira. A tecla acende branca enquanto está
+    apertada; solta, fica com uma borda verde por meio segundo, que depois
+    some aos poucos (em 0,4 s a cor volta ao cinza e a borda afina). Uma
+    tecla que o macro repete não chega a perder a borda. O mouse ganha a
+    mesma borda no lado clicado. Antes, todas as teclas do macro ficavam
+    verdes do começo ao fim. Vale ao gravar, ao rodar e quando você joga
+    numa rodada, e também na prévia do teclado em Janela.
+  - Em Janela > TECLADO NA TELA, as escolhas ficaram separadas: "Ao gravar"
+    (como antes), "Ao rodar ou ensaiar um fluxo" (ligada, como antes) e a
+    nova "Ao rodar um macro", que vem desligada. Ligada, o teclado aparece
+    em qualquer macro do Controle, desde o começo, mesmo num macro só de
+    cliques (o mouse acende a cada clique ou toque). O autoclique não
+    mostra o teclado.
+  - Um fluxo com a sua chave ligada mostra o teclado desde o começo da
+    rodada (também no ensaio), e não só no primeiro aperto de tecla.
+  - Com duas vagas, cada uma acende o teclado pela sua escolha: com um
+    fluxo numa vaga e um macro na outra, as teclas e os cliques do macro
+    não aparecem se "Ao rodar um macro" estiver desligada.
+  - No Controle, o Como rodar tem a seção TECLADO NA TELA, logo abaixo das
+    teclas da vaga: "Mostrar teclado e mouse ao rodar macros" (ou "fluxos",
+    quando a vaga tem um fluxo) e o link "tamanho e lugar em Janela", que
+    abre a página Janela já no teclado. A página Fluxos tem a chave dos
+    fluxos no Como rodar, com o mesmo link. São as mesmas chaves da Janela:
+    mudou num lugar, mudou nos outros, e vale na hora, mesmo com um macro
+    rodando.
+  - A prévia da pílula em Janela agora é a pílula de verdade: as mesmas
+    medidas, a tecla ao lado do botão de parar, uma linha por vaga quando
+    há duas e a linha do fluxo quando a vaga tem um. A prévia cresce para
+    caber tudo. A faixa desenhada na prévia do teclado também ficou com o
+    tamanho real (mais alta com a 2ª vaga).
+  - Quem usava o teclado ao rodar um macro com teclas: ligue "Ao rodar um
+    macro" (em Janela ou no Como rodar do Controle). O motor, os macros, os
+    fluxos e o formato de arquivo não mudaram; o settings.json ganhou a
+    escolha nova, desligada quando o arquivo é de uma versão anterior.
+
+RECURSOS DA 3.5.19: TROCAR ORGANIZADO POR FLUXO
+  - No Trocar (e no "Escolher da Biblioteca" do Controle ampliado), os
+    macros que um fluxo usa ficam dentro dele, como na Biblioteca. O fluxo
+    aparece numa linha só, fechado, dizendo quantos macros guarda. O › no
+    fim da linha abre e fecha os macros dele, o principal primeiro (com a
+    marca "principal"); qualquer um deles pode ir para a vaga. Clicar no
+    nome do fluxo continua pondo o fluxo inteiro na vaga. Pelo teclado, →
+    abre o fluxo e ← fecha (de um macro dele, volta ao fluxo).
+  - A lista segue o que você pôs na vaga por último, e não mais a data do
+    arquivo: regravar os macros de um fluxo não empurra para baixo o macro
+    que você usa sempre. O que está na vaga vem primeiro, mesmo que um fluxo
+    também o use. Na primeira vez, a ordem começa pelo que as vagas já
+    lembravam (cada vaga e cada modo).
+  - Um macro fica dentro de um fluxo quando um fluxo fora da Lixeira o usa.
+    Um fluxo ainda sem macro principal também guarda os macros dele: a linha
+    diz "fluxo sem principal" e só abre (ele ainda não pode ir para a vaga).
+    Os macros de fluxos que foram para a Lixeira, ou que nenhum fluxo usa,
+    continuam soltos; se não servem mais, mande-os para a Lixeira pela
+    Biblioteca (Restaurar traz de volta). Um macro marcado na Biblioteca com
+    "Também mostrar em Macros" aparece solto e dentro do fluxo.
+  - Na página Fluxos (o macro principal, o que a reação roda, o de uma
+    ramificação) e nas janelas do Avançado, da gravação e da captura, a
+    lista é a mesma: o fluxo que você está editando abre em cima, já com os
+    macros dele, e os outros fluxos ficam fechados (ali eles só abrem). A
+    ordem dessas listas continua a do arquivo mais novo, que é o que se
+    procura ao montar um fluxo.
+  - O motor, os macros, os fluxos e o formato de arquivo não mudaram. O
+    settings.json ganhou a ordem de uso, que o "Trazer de outra versão"
+    leva junto com os nomes daqui.
+
+RECURSOS DA 3.5.18: CONTROLE AMPLIADO COM LAYOUT PRÓPRIO
+  - Maximizado (□ ou dois cliques na barra), o Controle usa a largura da
+    tela. As vagas ficam lado a lado, em metades iguais; com uma vaga só, a
+    outra metade é o "+ 2ª vaga". Remover e Fechar 2ª vaga ficam no cartão
+    da vaga escolhida, que também mostra a tecla dela.
+  - O cartão da automação tem o ícone do jogo esmaecido no canto de cima,
+    como na janela pequena. Rodar e os botões Passos · Regravar · Trocar
+    ficam embaixo dele; o estado, o jogo e "Gravado em" ficam numa linha só.
+  - Embaixo do cartão, "O que ele faz" mostra os passos do macro só para
+    ler: a mesma tabela de Passos. Para mudar, "Editar em Passos". A roda do
+    mouse rola a tabela; no começo e no fim dela, rola a página.
+  - Com o painel Como rodar recolhido, o resumo "Como roda" (modo,
+    velocidade, repetir e teclas) aparece dentro do cartão, com o botão
+    Mostrar Como rodar (numa tela menor, na linha ⚙ embaixo do cartão), e
+    os passos usam duas colunas quando há largura.
+  - No autoclique, no lugar dos passos: intervalo, botão, onde ele clica e
+    a janela. Numa vaga vazia: Escolher da Biblioteca, Gravar um macro e
+    Criar um autoclique (o mesmo que escolher Autoclique em Modo).
+  - Sem espaço ao lado (tela menor, escala de 125% ou 150%), o painel aberto
+    vai para baixo e a página rola até ele; numa área bem estreita, o
+    Controle volta à coluna da 3.5.17. O desenho da janela pequena é o
+    mesmo (só o espaço depois do "·" em "Tela do PC · Roblox", que sumia
+    a 125%, foi corrigido nas duas).
+  - O motor, os atalhos, os macros, os fluxos e o formato de arquivo não
+    mudaram nesta atualização.
+
+RECURSOS DA 3.5.17: CONTROLE RESPONSIVO E JANELA SEM DISPUTAR O FOCO
+  - Controle também pode ficar maximizado. Trocar de página não encolhe
+    mais a janela: □ ou dois cliques na barra alternam o tamanho em todas
+    as páginas, e a escolha continua guardada.
+  - Maximizado, o Controle ganhou na 3.5.18 um layout próprio (veja acima);
+    a coluna central da 3.5.17 continua para áreas estreitas. Recolher o
+    painel não muda o tamanho da janela, e o conteúdo pode rolar sem cortar
+    os botões. A janela pequena continua disponível, com os mesmos
+    componentes.
+    Se o menu lateral fixado apertar demais o Controle, ele abre sobre o
+    conteúdo temporariamente, sem alterar a sua preferência de menu.
+  - A janela principal não fica por cima de outros aplicativos por padrão.
+    Para escolher isso explicitamente, use Janela > Ficar por cima das
+    outras janelas. Configurações antigas mantêm a escolha já salva.
+    A pílula continua por cima do jogo, sem tirar o foco ao entrar OU sair.
+  - Janela > Painel do Controle ao abrir deixa claro que a escolha abre ou
+    recolhe Como rodar / Detalhes, sem alterar a maximização.
+  - O motor, os atalhos, os macros, os fluxos e o formato de arquivo não
+    mudaram nesta atualização.
+
+RECURSOS DA 3.5.16: BIBLIOTECA EM ÁRVORE E JANELA MAXIMIZADA
   - Biblioteca: ao escolher um fluxo, as partes dele abrem logo abaixo, na
     própria lista: o macro principal, cada reação (e o macro que ela roda)
     e as caixas, recuadas por nível e ligadas por uma linha fina. A seta no
@@ -30,10 +159,9 @@ NOVIDADES DA 3.5.16: BIBLIOTECA EM ÁRVORE E JANELA MAXIMIZADA
   - Importar e Abrir a pasta ficaram no alto da lista, ao lado dos filtros.
     Que "Para a Lixeira" não apaga de vez é dito na hora de mandar: na
     pergunta ou, quando não há pergunta, no aviso logo depois.
-  - □ na barra de título, entre _ e X, maximiza a janela em todas as
-    páginas, menos no Controle, que fica no tamanho dele. Clicar duas vezes
-    na barra faz o mesmo. É o mesmo ⤢ do mapa e a escolha fica guardada: ao
-    voltar do Controle para uma página, a janela amplia de novo. Ampliada,
+  - □ na barra de título, entre _ e X, maximiza a janela. Clicar duas vezes
+    na barra faz o mesmo. É o mesmo ⤢ do mapa e a escolha fica guardada.
+    Desde a 3.5.17, isso também vale para o Controle. Ampliada,
     ela não sai do lugar ao arrastar a barra, como uma janela maximizada.
   - Ampliadas, as configurações e a Ajuda ficam no centro, numa largura
     confortável; a Biblioteca ganha uma lista maior; Fluxos usa tudo.
@@ -59,7 +187,7 @@ RECURSOS DA 3.5.15: PÁGINA FLUXOS REORGANIZADA
     nomes legíveis mesmo de longe, e Completo, com o cartão de cada
     reação, como antes. A escolha fica guardada.
   - ⤢, no alto do mapa, amplia a janela para a área de trabalho (desde a
-    3.5.16, em todas as páginas menos o Controle, como o □ da barra). Para
+    3.5.17, em todas as páginas, como o □ da barra). Para
     desfazer: ⤢ ou □ de novo, ou ⋯ › Voltar ao tamanho normal.
   - O painel da direita tem um título só e as abas Detalhes e Como rodar.
     A largura dele muda arrastando a borda e fica guardada.
@@ -140,9 +268,10 @@ RECURSOS DA 3.5.12: CONFERIR O FLUXO SEM JOGAR
 
 
 COMO ABRIR (Windows 10 e Windows 11)
-1. Recebeu o zip pela internet? Antes de extrair: botão direito no zip >
-   Propriedades > marque "Desbloquear" (se aparecer) > OK. Assim o Windows
-   não pergunta de novo a cada vez que você abre o app.
+1. Recebeu o zip pela internet? Confirme primeiro a origem e a versão com o
+   publicador. Não desbloqueie o arquivo nem ignore alertas automaticamente.
+   Um hash obtido de uma fonte confiável ajuda a conferir se é a mesma cópia;
+   um hash recebido junto do arquivo não comprova quem o publicou.
 2. EXTRAIA o zip (botão direito > Extrair tudo...) para uma pasta sua FORA do
    OneDrive, como C:\MacroTouch. No Windows 11, Documentos e Área de Trabalho
    costumam ser sincronizados pelo OneDrive, que segura os arquivos enquanto
@@ -152,22 +281,22 @@ COMO ABRIR (Windows 10 e Windows 11)
    "Arquivos de Programas".
 3. Na primeira vez o Windows pode mostrar "O Windows protegeu o computador"
    porque esta versão não tem assinatura digital de uma autoridade pública.
-   Clique em "Mais informações" e depois em "Executar assim mesmo". Isso,
-   sozinho, não prova nem segurança nem perigo. Só execute uma cópia recebida
-   de uma fonte em que você confia. Para detectar arquivo corrompido/trocado,
+   Não prossiga automaticamente. Se decidir executar a beta depois de
+   confirmar sua procedência, o SmartScreen pode oferecer "Mais informações"
+   e "Executar assim mesmo"; políticas do computador podem impedir essa
+   opção. Não desative o antivírus. O aviso ou sua ausência, sozinhos, não
+   comprovam segurança. Para detectar arquivo corrompido/trocado,
    rode no PowerShell:
      Get-FileHash .\MacroTouch.exe -Algorithm SHA256
    O resultado deve ser igual ao texto em MacroTouch.sha256.txt. Como os dois
    arquivos vêm juntos, o hash confirma integridade, não quem foi o autor.
-4. Windows 11: se aparecer que o "Controle Inteligente de Aplicativos" bloqueou
-   o MacroTouch, não existe "executar assim mesmo". Ele primeiro consulta o
-   serviço da Microsoft; quando o serviço não reconhece o programa, ele
-   bloqueia o que não tem assinatura digital válida, como esta versão. Ele
-   fica em Segurança do Windows > Controle de aplicativos e do navegador >
-   Configurações do Controle Inteligente de Aplicativos. Desligar vale para o
-   PC inteiro. No Windows 11 atualizado dá para ligá-lo de novo sem
-   reinstalar; com os "dados de diagnóstico opcionais" desligados, ainda pode
-   ser preciso reinstalar. Decida com calma.
+4. Windows 11: o "Controle Inteligente de Aplicativos" pode bloquear esta
+   versão sem assinatura quando não consegue confirmar sua segurança. Ele
+   não oferece "Executar assim mesmo" para liberar apenas este aplicativo.
+   Não desligue essa proteção para usar a beta: peça ao desenvolvedor
+   orientação sobre uma distribuição compatível com a proteção do seu PC.
+   Assinatura digital e hashes não garantem ausência de malware ou que todos
+   os controles de segurança permitam a execução.
 5. O app usa o .NET Framework 4.8, normalmente já presente no Windows 10 e 11
    atualizados. Se o Windows disser que falta, habilite/atualize o componente.
 6. Atualizando de uma versão antiga: feche o MacroTouch antigo antes (inclusive
@@ -209,29 +338,36 @@ A JANELA (novidade da 3.0)
   uma), o cartão da escolhida (nome, onde roda, o ícone do jogo ao fundo, o
   estado, Rodar e os botões Passos · Regravar · Trocar) e, embaixo, a linha
   ⚙ com o resumo de como ela roda (ex.: "Tela do PC · 2x · Até parar").
+  Maximizada, a janela mostra o Controle num layout próprio: as vagas lado
+  a lado, Rodar embaixo do ícone do jogo, os passos do macro embaixo do
+  cartão e, com o painel recolhido, o "Como roda" dentro do cartão (veja
+  RECURSOS DA 3.5.18).
 - A linha ⚙ abre a GAVETA ao lado: "Como rodar" (Modo, Velocidade, Repetir;
   no autoclique, Intervalo e Botão; cada um numa linha, com a escolha ao
   lado do nome e uma frase curta embaixo; a explicação longa fica na dica do
   nome; embaixo, a tecla que roda e para aquela vaga, com o atalho para a
-  página Teclas) e "Detalhes" (jogo vinculado, coordenadas, arquivo, Salvar
-  cópia, Exportar, abrir a pasta). A janela cresce para a direita; a seta
-  fecha.
+  página Teclas, e o teclado na tela daquele tipo de automação, com o atalho
+  para o tamanho e o lugar em Janela) e "Detalhes" (jogo vinculado, coordenadas, arquivo, Salvar
+  cópia, Exportar, abrir a pasta). Na janela pequena, ela cresce para a
+  direita; maximizada, o painel abre dentro do espaço disponível. A seta
+  recolhe o painel sem restaurar a janela.
 - O trilho e a gaveta deslizam ao abrir e ao fechar, e a lista do Trocar
   desliza ao abrir. Com a opção "Mostrar animações no Windows" desligada
   (nas configurações de acessibilidade do Windows), tudo abre e fecha na
   hora; o MacroTouch confere essa opção quando abre.
-- As outras páginas do trilho ocupam o lugar do Controle e a janela cresce
-  para a direita. Como as janelas que elas substituíram, só abrem com nada
+- As outras páginas do trilho ocupam o lugar do Controle. Na janela pequena,
+  ela cresce para a direita; maximizada, conserva o tamanho. Como as janelas
+  que elas substituíram, só abrem com nada
   rodando, e enquanto uma delas está na tela as teclas globais ficam soltas.
 - AS CONFIGURAÇÕES NÃO TÊM MAIS "SALVAR": cada mudança vale na hora e fica
   gravada. Uma escolha que não pode valer (tecla repetida ou já usada por
   outro programa, Vigia sem nenhum detector, tecla que não pode ir ao jogo)
   é recusada ali mesmo, com o motivo, e a anterior continua valendo.
-- Janela > Ao abrir: "Como eu deixei" (a gaveta volta como estava), "Sempre
-  compacto" (sem a gaveta) ou "Sempre completo" (com a gaveta aberta).
+- Janela > Painel do Controle ao abrir: "Como deixei" (o painel volta como
+  estava), "Recolhido" ou "Aberto". Isso não muda o tamanho da janela.
 - A janela encolhida (enquanto roda ou grava) é a mesma de antes. Ela vai
   para o canto sem tirar a frente do jogo, também quando a janela grande
-  estava minimizada.
+  estava minimizada. Ampliar de volta também não tira o foco do jogo.
 - O Windows desligando ou reiniciando (uma atualização, por exemplo): o
   MacroTouch nunca segura o desligamento com uma pergunta. Uma gravação em
   andamento é salva na hora, com o nome padrão (troque depois na Biblioteca).
@@ -239,11 +375,12 @@ A JANELA (novidade da 3.0)
   pelos botões. No trilho, ↑ e ↓ andam pelos itens (a primeira seta abre os
   nomes) e Enter ou Espaço abre a página. Enter em Trocar abre a lista: ↑/↓,
   Home/End e PgUp/PgDn andam pelas automações que cabem na vaga (as apagadas
-  são puladas) e pelo rodapé; Enter escolhe, Esc ou Tab fecha, e o foco
-  volta para Trocar. Enter numa linha de vaga escolhe a vaga (vazia, já abre
-  a lista). Segurar Enter age uma vez só. Ao abrir uma página pelo teclado, o
-  foco vai para o primeiro controle dela. Num campo de número, Enter confirma
-  e Esc desfaz o que foi digitado; nos dois casos o teclado fica no campo.
+  são puladas) e pelo rodapé; → abre os macros de um fluxo e ← os fecha
+  (3.5.19); Enter escolhe, Esc ou Tab fecha, e o foco volta para Trocar.
+  Enter numa linha de vaga escolhe a vaga (vazia, já abre a lista). Segurar
+  Enter age uma vez só. Ao abrir uma página pelo teclado, o foco vai para o
+  primeiro controle dela. Num campo de número, Enter confirma e Esc desfaz o
+  que foi digitado; nos dois casos o teclado fica no campo.
   Voltando ao app depois de apertar uma tecla dele no jogo, o teclado está
   no que ficou na tela (nunca numa parte que sumiu).
 - Telas com escala (125%, 150%): o texto e as caixas acompanham a tela em que
@@ -1424,10 +1561,12 @@ NOVIDADES DA 3.4: TECLAS JUNTO COM OS CLIQUES
   ou é ensaiado, o teclado inteiro (ABNT2) e o mouse aparecem no canto da
   tela. A tecla apertada fica branca, com o tempo em cima ("W 3,2 s" ao
   gravar, "W 7,4 de 10,0 s" ao rodar), e as teclas que o macro usa ganham a
-  borda verde. Solicita ao Windows ficar fora das capturas compatíveis;
+  borda verde (desde a 3.5.20, só a tecla que acabou de ser solta, por
+  menos de um segundo). Solicita ao Windows ficar fora das capturas compatíveis;
   não é garantia sobre qualquer gravador externo ou driver. Não pega o
   foco nem o clique (o clique passa para o jogo). Em Janela > TECLADO NA
-  TELA: mostrar ao gravar, mostrar ao rodar e ao ensaiar, o tamanho (um só
+  TELA: mostrar ao gravar, mostrar ao rodar e ao ensaiar (desde a 3.5.20:
+  Ao gravar, Ao rodar ou ensaiar um fluxo e Ao rodar um macro), o tamanho (um só
   para os dois) e o lugar (os quatro cantos ou o meio, em cima ou embaixo;
   no canto da faixa, ele fica ao lado dela). A prévia ali acende com as
   teclas que você apertar e os cliques que der nela.
@@ -1657,10 +1796,13 @@ SE DER PROBLEMA
 "Fluxo parado: <nome>" -> a reação <nome>, com "Para o fluxo" em Depois,
                          apareceu. Era o combinado.
 "Tecla em uso"        -> outro programa tem essa tecla; troque na página Teclas.
-SmartScreen/antivírus -> não libere às cegas: confirme a origem e compare o
-                        SHA-256. Esta versão é local, mas ainda não é assinada.
+SmartScreen/antivírus -> não libere às cegas nem desative as proteções. Confirme
+                        a origem e compare o SHA-256 com uma referência confiável.
+                        Esta versão ainda não é assinada digitalmente.
 
 
 AVISO
-Macro em jogo online contraria os Termos de Uso da maioria deles, Roblox
-incluso. O risco de punição é seu.
+Macros podem ser proibidos em jogos online e resultar em punição. Confira os
+Termos de Uso e as regras da plataforma e da experiência em que pretende usar.
+O MacroTouch não garante permissão de uso nem ausência de banimento. Assinatura
+digital, publicação em uma loja ou variações de clique não eliminam esse risco.

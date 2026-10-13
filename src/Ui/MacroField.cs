@@ -21,6 +21,9 @@ namespace MacroTouch.Ui
         private List<LibraryEntry> _entries = new List<LibraryEntry>();
         private bool _record;
         public string Headline = "Macro que a reação roda";
+        // 3.5.19: the flow these windows are over: its macros open under it,
+        // on top, and every other flow holds its own (shut).
+        public string FlowPath;
         // A window shorter than the list (the bar over the game) grows while it
         // is open: it is asked for this height, and hears when it closes.
         public event Action<int> NeedsHeight;
@@ -85,7 +88,17 @@ namespace MacroTouch.Ui
         internal void OpenList()
         {
             var chosen = Chosen;
+            GroupUnder(_picker, FlowPath);
             Show(_picker, this, _entries, null, chosen != null ? chosen.Path : null, Headline, _record, NeedsHeight);
+        }
+
+        // 3.5.19: the lists over a flow group the macros under their flows,
+        // this one open; with no flow (none saved yet), as before.
+        internal static void GroupUnder(MacroPicker picker, string flowPath)
+        {
+            bool over = !string.IsNullOrEmpty(flowPath);
+            picker.GroupFlows = over ? FlowLibrary.AsGroups() : null;
+            picker.OpenFlow = over ? flowPath : null;
         }
 
         // `picker` opened under `anchor`, inside the anchor's window: under it,
@@ -99,17 +112,29 @@ namespace MacroTouch.Ui
             if (picker.Parent != form) form.Controls.Add(picker);
             var box = form.PointToClient(anchor.PointToScreen(Point.Empty));
             picker.Open(entries, kind, currentPath, null, headline, new Point(box.X + px(300), box.Y + anchor.Height + px(4)), offerNew, false);
-            int room = form.ClientSize.Height - px(8);
-            if (picker.Bottom > room)
+            int margin = px(8);
+            if (needsHeight != null && picker.Bottom + margin > form.ClientSize.Height)
             {
-                if (needsHeight != null) needsHeight(picker.Bottom + px(8));
-                else
-                {
-                    int above = box.Y - px(4) - picker.Height;
-                    picker.Top = above >= px(8) ? above : Math.Max(px(8), room - picker.Height);
-                }
+                // A short capture bar may grow, but never past its monitor.
+                // The owner can impose a tighter bound; use its actual client
+                // area again afterwards rather than trusting the request.
+                int nonClient = Math.Max(0, form.Height - form.ClientSize.Height);
+                int ceiling = Screen.FromControl(form).WorkingArea.Height - nonClient;
+                needsHeight(Math.Min(picker.Bottom + margin, Math.Max(1, ceiling)));
             }
-            if (picker.Right > form.ClientSize.Width - px(8)) picker.Left = Math.Max(px(8), form.ClientSize.Width - px(8) - picker.Width);
+            var room = Rectangle.Inflate(form.ClientRectangle, -margin, -margin);
+            room.Intersect(form.RectangleToClient(Screen.FromControl(form).WorkingArea));
+            if (room.Width < 1 || room.Height < 1) { picker.Close(); return; }
+            picker.Room = room;
+            picker.FitHeight(room.Height);
+            picker.Width = Math.Min(picker.Width, room.Width);
+            if (picker.Bottom > room.Bottom)
+            {
+                int above = box.Y - px(4) - picker.Height;
+                picker.Top = above >= room.Top ? above : room.Top;
+            }
+            picker.Top = Math.Max(room.Top, picker.Top);
+            picker.Left = Math.Max(room.Left, Math.Min(picker.Left, room.Right - picker.Width));
             picker.BringToFront();
         }
 

@@ -439,34 +439,28 @@ namespace MacroTouch
             var users = FlowLibrary.UsersOf(current.Path);
             if (users.Count == 0) return;
             if (_organizationMenu != null) { _organizationMenu.Close(); _organizationMenu.Dispose(); }
-            _organizationMenu = new ContextMenuStrip
-            {
-                Font = Fonts.Control, BackColor = Host.Theme.Surface, ForeColor = Host.Theme.Text,
-                Renderer = new ToolStripProfessionalRenderer(new MenuColors(Host.Theme)) { RoundedEdges = false }
-            };
+            _organizationMenu = AppMenu.Create(Host.Theme);
             if (!string.IsNullOrEmpty(current.OriginFlowPath))
             {
-                var show = new ToolStripMenuItem("Também mostrar em Macros") { Checked = current.VisibleInMacros, Name = "show" };
-                show.Click += delegate
+                var show = AppMenu.Add(_organizationMenu, "Também mostrar em Macros", "", delegate
                 {
                     if (!AutomationCatalog.SetVisibleInMacros(current.Path, true)) { Tell("Não consegui atualizar a organização: " + AutomationCatalog.LastError); return; }
                     Reload(current.Path);
-                };
-                _organizationMenu.Items.Add(show);
-                _organizationMenu.Items.Add(new ToolStripSeparator());
+                }, chosen: current.VisibleInMacros);
+                show.Name = "show";
+                AppMenu.Separator(_organizationMenu);
             }
             foreach (var user in users)
             {
                 var flow = user;
-                var group = new ToolStripMenuItem("Organizar no fluxo: " + flow.Name) { Name = "flow:" + Path.GetFileName(flow.Path) };
-                group.Click += delegate
+                var group = AppMenu.Add(_organizationMenu, "Organizar no fluxo: " + flow.Name, Icons.Flow, delegate
                 {
                     if (!AutomationCatalog.MarkCreatedForFlow(current.Path, flow.Path)) { Tell("Não consegui atualizar a organização: " + AutomationCatalog.LastError); return; }
                     Reload(current.Path);
-                };
-                _organizationMenu.Items.Add(group);
+                });
+                group.Name = "flow:" + Path.GetFileName(flow.Path);
             }
-            _organizationMenu.Show(_organize, new Point(0, _organize.Height));
+            AppMenu.Show(_organizationMenu, _organize, new Point(0, _organize.Height), Host.Theme);
         }
 
         public override void LeavePage() { if (_organizationMenu != null) _organizationMenu.Close(); }

@@ -608,7 +608,8 @@ namespace MacroTouch
         private readonly TextLabel _keysHead;
         private readonly RowCard _keysCard = new RowCard();
         private readonly ToggleSwitch _keysRecord = new ToggleSwitch();
-        private readonly ToggleSwitch _keysPlay = new ToggleSwitch();
+        private readonly ToggleSwitch _keysPlay = new ToggleSwitch();     // 3.5.20: flows (run or rehearsed)
+        private readonly ToggleSwitch _keysMacro = new ToggleSwitch();    // 3.5.20: a macro of the Controle
         private readonly SliderBox _keysSize = new SliderBox();
         private readonly SliderBox _keysOpacity = new SliderBox();
         private readonly Dropdown _keysPos = new Dropdown();
@@ -624,12 +625,12 @@ namespace MacroTouch
             Content.Controls.Add(_card);
             _rail.SetItems("Ao passar o mouse", "Sempre aberta", "Só ícones");
             _rail.FitWidth();
-            _open.SetItems("Como eu deixei", "Sempre compacto", "Sempre completo");
+            _open.SetItems("Como deixei", "Recolhido", "Aberto");
             _open.FitWidth();
             // Rows take design pixels; FitWidth measured screen pixels.
             _card.Add("Barra lateral", "Os nomes da barra da esquerda aparecem ao passar o mouse, ficam sempre à vista, ou nunca (só ícones, com dica)", _rail, Design(_rail), 30);
-            _card.Add("Ao abrir", "Compacto = só o essencial; completo = com a gaveta de configuração aberta", _open, Design(_open), 30);
-            _card.Add("Ficar por cima das outras janelas", "O MacroTouch nunca some atrás do jogo", _top, 40, 20);
+            _card.Add("Painel do Controle ao abrir", "Lembra, recolhe ou abre Como rodar / Detalhes; não muda o tamanho da janela", _open, Design(_open), 30);
+            _card.Add("Ficar por cima das outras janelas", "Opcional na janela principal; a pílula continua por cima do jogo", _top, 40, 20);
             _card.Add("Encolher enquanto roda ou grava", "Fica pequena no canto da tela, só com o essencial", _compact, 40, 20);
             _card.Add("Transparência", "Quanto dá pra ver do que está atrás da janela", _opacity, 206, 30);
             _card.Add("Transparência quando encolhida", "Volta ao normal quando o mouse passa por cima", _compactOpacity, 206, 30);
@@ -693,8 +694,9 @@ namespace MacroTouch
             _keysOpacity.Slider.Minimum = 0;
             _keysOpacity.Slider.Maximum = 70;
             _keysPos.SetItems(KeysPosNames);
-            _keysCard.Add("Mostrar ao gravar", "As teclas e os botões do mouse acendem enquanto você grava", _keysRecord, 40, 20);
-            _keysCard.Add("Mostrar ao rodar e ao ensaiar", "Acendem enquanto o macro ou o fluxo aperta", _keysPlay, 40, 20);
+            _keysCard.Add("Ao gravar", "As teclas e os botões do mouse acendem enquanto você grava (e quando você joga numa rodada)", _keysRecord, 40, 20);
+            _keysCard.Add("Ao rodar ou ensaiar um fluxo", "Acendem enquanto o fluxo e os macros das reações apertam e clicam", _keysPlay, 40, 20);
+            _keysCard.Add("Ao rodar um macro", "Acendem as teclas e os cliques do macro, mesmo num macro só de cliques", _keysMacro, 40, 20);
             _keysCard.Add("Tamanho", "Um só para o teclado e o mouse", _keysSize, 206, 30);
             _keysCard.Add("Transparência do teclado", "Só o teclado sobre o jogo; não altera a janela do app", _keysOpacity, 206, 30);
             _keysCard.Add("Lugar na tela", "Os dois ficam juntos. No canto da faixa, ficam ao lado dela", _keysPos, 166, 30);
@@ -710,6 +712,7 @@ namespace MacroTouch
             Content.Controls.Add(_keysAdjust);
             _keysRecord.CheckedChanged += delegate { if (Syncing) return; S.KeysOverlayRecord = _keysRecord.Checked; Changed(false); };
             _keysPlay.CheckedChanged += delegate { if (Syncing) return; S.KeysOverlayPlay = _keysPlay.Checked; Changed(false); };
+            _keysMacro.CheckedChanged += delegate { if (Syncing) return; S.KeysOverlayMacro = _keysMacro.Checked; Changed(false); };
             _keysSize.Slider.ValueChanged += delegate
             {
                 _keysSize.Value.Text = (_keysSize.Slider.Value * 10) + "%";
@@ -765,9 +768,11 @@ namespace MacroTouch
             _corner.SelectedIndex = Math.Max(0, Array.IndexOf(CornerKeys, S.Corner));
             _preview.WindowOpacity = (100 - _opacity.Slider.Value) / 100.0;
             _preview.CompactOpacity = (100 - _compactOpacity.Slider.Value) / 100.0;
+            _preview.Sample = Host.StripSample();   // 3.5.20: the person's slots and keys
             SyncImage();
             _keysRecord.Checked = S.KeysOverlayRecord;
             _keysPlay.Checked = S.KeysOverlayPlay;
+            _keysMacro.Checked = S.KeysOverlayMacro;
             _keysSize.Slider.Value = Math.Max(6, Math.Min(16, S.KeysOverlaySize / 10));
             _keysSize.Value.Text = (_keysSize.Slider.Value * 10) + "%";
             _keysPreview.SizePercent = _keysSize.Slider.Value * 10;
@@ -780,6 +785,7 @@ namespace MacroTouch
             _keysPreview.ManualY = S.KeysOverlayY;
             _keysAdjust.Caption = (Host.Window as MainForm) != null && ((MainForm)Host.Window).KeysOverlayAdjusting
                 ? "Concluir ajuste" : "Ajustar no jogo";
+            _keysPreview.TwoSlots = Host.TwoSlots;   // 3.5.20: the strip beside it as tall as the real one
             SyncKeysCorner();
         }
 
@@ -812,6 +818,17 @@ namespace MacroTouch
         {
             if (!IsDisposed) Say(message);
         }
+
+        // 3.5.20: opened from "tamanho e lugar em Janela" (Controle, Fluxos):
+        // the page scrolled to its keyboard, the section's title at the top.
+        internal void ShowKeyboard()
+        {
+            if (IsDisposed) return;
+            Relayout();
+            Offset = _keysHead.Top - P(10);
+        }
+
+        internal int KeyboardTopForTests { get { return _keysHead.Top; } }
 
         // The strip's corner, in the preview and in its line.
         private void SyncKeysCorner()
@@ -862,7 +879,7 @@ namespace MacroTouch
             _card.Location = new Point(PadX, y);
             y += _card.Arrange(CardWidth);
             y = PlaceNotice(y);
-            _preview.Bounds = new Rectangle(PadX, y + P(8), CardWidth, P(88));
+            _preview.Bounds = new Rectangle(PadX, y + P(8), CardWidth, _preview.PreferredHeight);
             y = _preview.Bottom + P(6);
             int bw = Math.Max(P(236), _pillImage.MinimumWidthForCaption + P(26));
             int rw = Math.Max(P(92), _pillRemove.MinimumWidthForCaption);
@@ -1241,13 +1258,16 @@ namespace MacroTouch
 
     // The Janela page's "how it will look": the window and the shrunk strip
     // drawn at their transparency over a stand-in for the game, with the
-    // same backdrop, veil and banner the real ones get.
+    // same backdrop, veil and banner the real ones get. 3.5.20: the strip is
+    // the person's (a line per slot, their keys, a flow's line), placed and
+    // drawn as the real one (StripScene); the picture grows to hold it.
     internal class WindowPreview : ThemedControl
     {
         public double WindowOpacity = 1, CompactOpacity = 0.7;
         private Settings _s;
         private Image _bg, _pill;
         private string _bgPath = "", _pillPath = "";
+        private StripSample _sample = DefaultSample();
 
         // The whole picture, rendered once and kept. Scaling the pictures (the
         // background and the strip's image, photos of 1–2 MP) took about
@@ -1261,6 +1281,42 @@ namespace MacroTouch
         internal int RendersForTests;
 
         public WindowPreview() { TabStop = false; Size = new Size(476, 88); }
+
+        // A strip of one slot, mid-run: before the page asks the window for its own.
+        private static StripSample DefaultSample()
+        {
+            var s = new StripSample();
+            s.Rows[0].Main = "12 ciclos";
+            s.Rows[0].Sub = "· 00:41";
+            s.Rows[0].Running = true;
+            return s;
+        }
+
+        // The slots the strip shows (null: the default).
+        public StripSample Sample
+        {
+            get { return _sample; }
+            set { _sample = value ?? DefaultSample(); _stamp++; Invalidate(); }
+        }
+
+        private int Px(int v) { return (int)Math.Round(v * DeviceDpi / 96.0); }
+
+        internal StripScene Scene() { return StripScene.Of(_sample, Px); }
+
+        // Fit only the picture, never the real strip. At narrow widths or
+        // high DPI a long flow name can make the strip wider than this card.
+        internal Rectangle PillBounds(Size sceneSize)
+        {
+            int pad = Math.Min(Px(14), Math.Max(0, (Width - 1) / 2));
+            int roomW = Math.Max(1, Width - pad * 2), roomH = Math.Max(1, Height - Px(12));
+            double scale = Math.Min(1.0, Math.Min(roomW / (double)Math.Max(1, sceneSize.Width), roomH / (double)Math.Max(1, sceneSize.Height)));
+            int w = Math.Max(1, (int)Math.Floor(sceneSize.Width * scale));
+            int h = Math.Max(1, (int)Math.Floor(sceneSize.Height * scale));
+            return new Rectangle(Width - pad - w, (Height - h) / 2, w, h);
+        }
+
+        // As tall as the strip needs, with the margin around it (88 at least, as before).
+        public int PreferredHeight { get { return Math.Max(Px(88), Scene().Size.Height + Px(22)); } }
 
         public void Sync(Settings s)
         {
@@ -1329,8 +1385,29 @@ namespace MacroTouch
             }
             Draw.StrokeRounded(g, r, 10, T.Border, 1f);
             if (_s == null) return;
-            using (var win = RenderWindow(76, 72)) Placeholder.DrawAlpha(g, win, 14, (Height - 72) / 2, WindowOpacity);
-            using (var pill = RenderPill(290, 44)) Placeholder.DrawAlpha(g, pill, Width - 14 - 290, (Height - 44) / 2, CompactOpacity);
+            var scene = Scene();
+            // The window beside the strip, where there is room for both (a
+            // flow's long line can take the strip to 560).
+            if (Width >= scene.Size.Width + Px(14) * 3 + Px(76))
+                using (var win = RenderWindow(76, 72))
+                using (var scaled = new Bitmap(win, Px(76), Px(72)))
+                    Placeholder.DrawAlpha(g, scaled, Px(14), (Height - scaled.Height) / 2, WindowOpacity);
+            var pillBounds = PillBounds(scene.Size);
+            using (var pill = RenderPill(scene))
+            {
+                if (pillBounds.Size == pill.Size)
+                    Placeholder.DrawAlpha(g, pill, pillBounds.X, pillBounds.Y, CompactOpacity);
+                else
+                    using (var scaled = new Bitmap(pillBounds.Width, pillBounds.Height, PixelFormat.Format32bppPArgb))
+                    {
+                        using (var sg = Graphics.FromImage(scaled))
+                        {
+                            sg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                            sg.DrawImage(pill, new Rectangle(Point.Empty, scaled.Size));
+                        }
+                        Placeholder.DrawAlpha(g, scaled, pillBounds.X, pillBounds.Y, CompactOpacity);
+                    }
+            }
         }
 
         private bool Art(Image img) { return img != null || _s.BackgroundMode == "gradient"; }
@@ -1380,31 +1457,23 @@ namespace MacroTouch
             return bmp;
         }
 
-        // The shrunk strip at its real size, mid-run.
-        private Bitmap RenderPill(int w, int h)
+        // The shrunk strip at its real size, mid-run: the window's corners,
+        // its picture and veil, then the strip's own pieces (StripScene).
+        private Bitmap RenderPill(StripScene scene)
         {
+            int w = Math.Max(1, scene.Size.Width), h = Math.Max(1, scene.Size.Height);
             var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
             using (var g = Graphics.FromImage(bmp))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 var all = new Rectangle(0, 0, w, h);
                 var r = new Rectangle(0, 0, w - 1, h - 1);
-                using (var shape = Draw.Rounded(r, 22))
+                using (var shape = Draw.Rounded(r, scene.Corner))
                 {
                     Backplate(g, all, shape, _pill);
-                    Draw.StrokeRounded(g, r, 22, T.Border, 1f);
+                    Draw.StrokeRounded(g, r, scene.Corner, T.Border, 1f);
                 }
-                using (var b = new SolidBrush(Color.FromArgb(120, T.Success))) g.FillEllipse(b, 12, 15, 14, 14);
-                using (var b = new SolidBrush(T.Success)) g.FillEllipse(b, 15, 18, 8, 8);
-                var main = "12 ciclos";
-                int mw = Draw.MeasureText(main, Fonts.Control, 0).Width;
-                Draw.Text(g, main, Fonts.Control, T.Text, new Rectangle(32, 0, mw + 4, h), ContentAlignment.MiddleLeft);
-                Draw.Text(g, "· 00:41", Fonts.Body, T.Muted, new Rectangle(32 + mw + 4, 0, 100, h), ContentAlignment.MiddleLeft);
-                Draw.FillRounded(g, new Rectangle(218, 7, 29, 29), 8, T.Danger);
-                Icons.Paint(g, Icons.Stop, new Rectangle(225, 14, 16, 16), Color.White);
-                Draw.FillRounded(g, new Rectangle(252, 7, 29, 29), 8, T.Surface);
-                Draw.StrokeRounded(g, new Rectangle(252, 7, 29, 29), 8, T.Border, 1f);
-                Icons.Paint(g, Icons.Expand, new Rectangle(259, 14, 16, 16), T.Text);
+                scene.Paint(g, T, Px);
             }
             return bmp;
         }

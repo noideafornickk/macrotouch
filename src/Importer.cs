@@ -438,7 +438,8 @@ namespace MacroTouch
                 if (other == null) return false;
                 var a = f.Clone();
                 a.Name = other.Name;
-                return a.ToJson() == other.ToJson();
+                var ser = Flow.NewSerializer();
+                return JsonCanon.OfText(ser, a.ToJson()) == JsonCanon.OfText(ser, other.ToJson());
             }
             catch { return false; }
         }
@@ -539,7 +540,7 @@ namespace MacroTouch
             var ser = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
             string kept = mine.Name;
             mine.Name = other.Name;
-            try { return ser.Serialize(mine) == ser.Serialize(other); }
+            try { return JsonCanon.Same(ser, mine, other); }
             finally { mine.Name = kept; }
         }
 
@@ -609,6 +610,8 @@ namespace MacroTouch
                 {
                     var value = data[key] as string;
                     if (!string.IsNullOrEmpty(value)) data[key] = Rebase(key, value, src, dst, r);
+                    else if ((key == "RecentMacros" || key == "RecentFlows") && data[key] is System.Collections.IEnumerable)
+                        data[key] = RebaseRecent(key, (System.Collections.IEnumerable)data[key], r);
                 }
                 string target = Path.Combine(dst, now ? "settings.json" : PendingName);
                 if (now && File.Exists(target)) { r.Failed.Add("settings.json: esta versão já tem configurações próprias"); return; }
@@ -616,6 +619,31 @@ namespace MacroTouch
                 if (now) r.Settings = true; else r.SettingsPending = true;
             }
             catch (Exception ex) { r.Failed.Add("settings.json: " + ex.Message); }
+        }
+
+        // 3.5.19: Trocar's order of use names what came along, as it is named
+        // here; what did not come is left out, quietly (it is only an order,
+        // and a file of the same name here may be another one).
+        private static List<string> RebaseRecent(string key, System.Collections.IEnumerable items, Result r)
+        {
+            var list = new List<string>();
+            foreach (var item in items)
+            {
+                var value = item as string;
+                if (string.IsNullOrEmpty(value)) continue;
+                string brought;
+                try
+                {
+                    if (key == "RecentFlows")
+                    {
+                        if (r.AvailableFlows.TryGetValue(Flow.CleanFileName(value), out brought)) list.Add(brought);
+                    }
+                    else if (r.AvailableMacros.TryGetValue(Path.GetFileName(value.Replace('/', '\\')), out brought))
+                        list.Add(Path.Combine("Macros", brought));
+                }
+                catch (ArgumentException) { }   // not a file name at all: left out like any other
+            }
+            return list;
         }
 
         private static readonly string[] PictureKeys = { "BackgroundImagePath", "CompactImagePath" };

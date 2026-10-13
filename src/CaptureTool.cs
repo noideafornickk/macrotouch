@@ -49,6 +49,8 @@ namespace MacroTouch
         public string Act = "clicks";
         public string ActMacro = "";
         public List<LibraryEntry> Macros;
+        // 3.5.19: the flow it is for: its macros open under it in the list.
+        public string FlowPath = "";
     }
 
     internal sealed class CaptureResult
@@ -229,6 +231,7 @@ namespace MacroTouch
                 _actSeg.SetItems("Clicar", "Rodar macro", "Só olhar");   // 3.5.15: the card's words (I4)
                 _actRecordOffered = req.OfferRecordNew;
                 _actDrop.SetMacros(_actMacros, _actRecordOffered);
+                _actDrop.FlowPath = req.FlowPath;
                 // The bar is shorter than the list: it grows while the list is open.
                 _actDrop.NeedsHeight += delegate(int h) { _listRoom = h; Relayout(); };
                 _actDrop.ListClosed += delegate { if (_listRoom > 0) { _listRoom = 0; Relayout(); } };
@@ -826,6 +829,10 @@ namespace MacroTouch
             foreach (var b in left) b.TabIndex = tab++;
             foreach (var b in right) b.TabIndex = tab++;
             int want = Math.Max(by + bh + Px(10), _listRoom);   // 3.5.4: the open list inside
+            // A picker request is not permission to grow under the taskbar.
+            // MacroField refits its rows to the resulting client area.
+            int nonClient = Math.Max(0, Height - ClientSize.Height);
+            want = Math.Min(want, Math.Max(1, Screen.FromControl(this).WorkingArea.Height - nonClient));
             if (ClientSize.Height != want) ClientSize = new Size(W, want);
             KeepOnScreen();
             Invalidate(true);

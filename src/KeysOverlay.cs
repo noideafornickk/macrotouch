@@ -16,7 +16,9 @@ namespace MacroTouch
     // it fades back in 200 ms, so a 50 ms tap still shows. Above the keyboard,
     // one chip per key held: "W 3,2 s" while recording, "W 7,4 de 10,0 s"
     // while a macro holds it, "W solta · faltam 2,6 s" while a pause let it
-    // go. The keys a running macro uses get a green border.
+    // go. 3.5.20: a key let go keeps a green border for a moment, which then
+    // fades and thins away (a key pressed again before that stays marked);
+    // up to 3.5.19 every key a running macro used was green the whole run.
     //
     // Drawn with crisp edges only: over the game the picture sits on a colour
     // key (see KeysOverlay), and an edge smoothed onto that colour would leave
@@ -108,7 +110,7 @@ namespace MacroTouch
 
         private class Held
         {
-            public int Id, Cap;
+            public int Id, Cap, Producer;
             public string Label;
             public long PressedAt, Before;   // this press, and what earlier presses (before a pause) held
             public int PlannedMs;
@@ -118,11 +120,14 @@ namespace MacroTouch
         private readonly Stopwatch _clock = Stopwatch.StartNew();
         private readonly bool[] _down = new bool[Caps.Length];
         private readonly long[] _upAt = new long[Caps.Length];
-        private readonly bool[] _used = new bool[Caps.Length];
         private readonly List<Held> _held = new List<Held>();
+        private readonly HashSet<int> _leftProducers = new HashSet<int>(), _rightProducers = new HashSet<int>();
         private bool _left, _right;
         private long _leftUp = long.MinValue / 2, _rightUp = long.MinValue / 2;
         internal const int FadeMs = 200, TapMs = 200;
+        // 3.5.20: the green border after a release: whole for TrailHoldMs, then
+        // fading back to the plain border (and thinning) over TrailOutMs.
+        internal const int TrailHoldMs = 450, TrailOutMs = 400, TrailMs = TrailHoldMs + TrailOutMs;
 
         // The size setting (1 = 100%), and the screen's DPI over 96.
         public float Size = 1f;
@@ -146,50 +151,76 @@ namespace MacroTouch
 
         public void KeyDown(int vk, int scan, string label, int plannedMs, bool again)
         {
+            KeyDown(-1, vk, scan, label, plannedMs, again);
+        }
+
+        // Recording/live input and the preview use producer -1. Playback
+        // uses the slot index: one slot letting go must not release another.
+        public void KeyDown(int producer, int vk, int scan, string label, int plannedMs, bool again)
+        {
             int cap = CapOf(vk, scan);
             if (cap >= 0) _down[cap] = true;
             int id = IdOf(vk, scan);
-            var h = _held.Find(delegate(Held x) { return x.Id == id; });
+            var h = _held.Find(delegate(Held x) { return x.Id == id && x.Producer == producer; });
             if (h != null && again && h.Off) { h.Off = false; h.PressedAt = Now; return; }
             if (h != null) _held.Remove(h);
-            _held.Add(new Held { Id = id, Cap = cap, Label = label, PressedAt = Now, PlannedMs = Math.Max(0, plannedMs) });
+            _held.Add(new Held { Id = id, Cap = cap, Producer = producer, Label = label, PressedAt = Now, PlannedMs = Math.Max(0, plannedMs) });
         }
 
         public void KeyUp(int vk, int scan, bool pause)
         {
-            int cap = CapOf(vk, scan);
-            if (cap >= 0 && _down[cap]) { _down[cap] = false; _upAt[cap] = Now; }
+            KeyUp(-1, vk, scan, pause);
+        }
+
+        public void KeyUp(int producer, int vk, int scan, bool pause)
+        {
             int id = IdOf(vk, scan);
-            var h = _held.Find(delegate(Held x) { return x.Id == id; });
+            var h = _held.Find(delegate(Held x) { return x.Id == id && x.Producer == producer; });
             if (h == null) return;
             if (pause && !h.Off && h.PlannedMs > 0) { h.Before += Now - h.PressedAt; h.Off = true; }
             else if (!pause || h.PlannedMs <= 0) _held.Remove(h);
+            SyncCap(h.Cap);
         }
 
         public void Button(bool right, bool down)
         {
-            if (right) { if (!down && _right) _rightUp = Now; _right = down; }
-            else { if (!down && _left) _leftUp = Now; _left = down; }
+            Button(-1, right, down);
         }
 
-        public void SetUsed(IEnumerable<Step> steps)
+        public void Button(int producer, bool right, bool down)
         {
-            for (int i = 0; i < _used.Length; i++) _used[i] = false;
-            if (steps == null) return;
-            foreach (var s in steps)
-            {
-                if (s == null || !s.IsKey) continue;
-                int cap = CapOf(s.KeyVk, s.KeyScan);
-                if (cap >= 0) _used[cap] = true;
-            }
+            var owners = right ? _rightProducers : _leftProducers;
+            if (down) owners.Add(producer); else owners.Remove(producer);
+            SyncButtons();
         }
 
-        // A key a running macro presses (a reaction's, in a flow).
-        public void MarkUsed(Step s)
+        private void SyncCap(int cap)
         {
-            if (s == null || !s.IsKey) return;
-            int cap = CapOf(s.KeyVk, s.KeyScan);
-            if (cap >= 0) _used[cap] = true;
+            if (cap < 0) return;
+            bool down = _held.Exists(delegate(Held h) { return h.Cap == cap && !h.Off; });
+            if (_down[cap] && !down) _upAt[cap] = Now;
+            _down[cap] = down;
+        }
+
+        private void SyncButtons()
+        {
+            bool left = _leftProducers.Count > 0, right = _rightProducers.Count > 0;
+            if (_left && !left) _leftUp = Now;
+            if (_right && !right) _rightUp = Now;
+            _left = left; _right = right;
+        }
+
+        // Disabling/stopping a slot removes only its contribution, including
+        // paused chips. Other slots keep their own held times and button state.
+        public bool ClearProducer(int producer)
+        {
+            bool changed = _held.RemoveAll(delegate(Held h) { return h.Producer == producer; }) > 0;
+            changed = _leftProducers.Remove(producer) || changed;
+            changed = _rightProducers.Remove(producer) || changed;
+            if (!changed) return false;
+            for (int i = 0; i < _down.Length; i++) if (_down[i]) SyncCap(i);
+            SyncButtons();
+            return true;
         }
 
         public void Clear()
@@ -199,26 +230,64 @@ namespace MacroTouch
             if (_left) _leftUp = now;
             if (_right) _rightUp = now;
             _left = _right = false;
+            _leftProducers.Clear(); _rightProducers.Clear();
             _held.Clear();
         }
 
-        // Something is moving: a fade, or a chip whose clock runs.
+        // Something is moving: a fade, a green border going, or a chip whose
+        // clock runs.
         public bool Animating
         {
             get
             {
                 long now = Now;
-                for (int i = 0; i < _upAt.Length; i++) if (now - _upAt[i] < FadeMs) return true;
-                if (now - _leftUp < FadeMs || now - _rightUp < FadeMs) return true;
+                for (int i = 0; i < _upAt.Length; i++) if (now - _upAt[i] < TrailMs) return true;
+                if (now - _leftUp < TrailMs || now - _rightUp < TrailMs) return true;
                 foreach (var h in _held) if (!h.Off) return true;
                 return false;
             }
         }
 
         internal bool IsLit(int cap) { return cap >= 0 && cap < _down.Length && _down[cap]; }
-        internal bool IsUsed(int cap) { return cap >= 0 && cap < _used.Length && _used[cap]; }
         internal bool LeftLit { get { return _left; } }
         internal bool RightLit { get { return _right; } }
+
+        // The border of a key or of a mouse button, as it is drawn now.
+        internal struct Outline
+        {
+            public Color Color;
+            public int Width;
+        }
+
+        // 3.5.20: white (and as wide as the green) while down; let go, green
+        // whole for TrailHoldMs (the white fading into it), then back to the
+        // plain border over TrailOutMs: the colour all the way, the width a
+        // pixel at a time. Whole pixels only: the picture has crisp edges.
+        private Outline Trail(long upAt, bool lit)
+        {
+            int full = Math.Max(2, (int)Math.Round(0.09f * U));
+            if (lit) return new Outline { Color = Color.White, Width = full };
+            long d = Now - upAt;
+            if (d < 0 || d >= TrailMs) return new Outline { Color = Edge, Width = 1 };
+            if (d < TrailHoldMs)
+            {
+                float t = Fade(upAt, false);
+                return new Outline { Color = t > 0 ? Mix(TrailEdge, Color.White, t) : TrailEdge, Width = full };
+            }
+            float k = (d - TrailHoldMs) / (float)TrailOutMs;
+            return new Outline { Color = Mix(TrailEdge, Edge, k), Width = Math.Max(1, full - (int)Math.Floor(k * full)) };
+        }
+
+        internal Outline CapOutline(int cap)
+        {
+            if (cap < 0 || cap >= _down.Length) return new Outline { Color = Edge, Width = 1 };
+            return Trail(_upAt[cap], _down[cap]);
+        }
+
+        internal Outline ButtonOutline(bool right) { return right ? Trail(_rightUp, _right) : Trail(_leftUp, _left); }
+
+        internal static Color PlainEdge { get { return Edge; } }
+        internal static Color GreenEdge { get { return TrailEdge; } }
 
         // The chips as they read now (for the tests and the painting).
         internal List<string[]> Chips()
@@ -304,7 +373,7 @@ namespace MacroTouch
         private static readonly Color Fill = Color.FromArgb(14, 19, 21);
         private static readonly Color Edge = Color.FromArgb(82, 85, 86);          // white at 28% over the fill
         private static readonly Color Label = Color.FromArgb(207, 208, 208);      // white at 80% over the fill
-        private static readonly Color UsedEdge = Color.FromArgb(95, 211, 155);
+        private static readonly Color TrailEdge = Color.FromArgb(95, 211, 155);
         private static readonly Color LitText = Color.FromArgb(11, 15, 16);
         private static readonly Color Wheel = Color.FromArgb(122, 125, 126);
         private static readonly Color ChipFill = Color.FromArgb(8, 11, 12);
@@ -356,9 +425,8 @@ namespace MacroTouch
             var c = Caps[i];
             float t = Fade(_upAt[i], _down[i]);
             var fill = Mix(Fill, Color.White, t);
-            var edge = t > 0 ? Mix(_used[i] ? UsedEdge : Edge, Color.White, t) : (_used[i] ? UsedEdge : Edge);
+            var rim = Trail(_upAt[i], _down[i]);
             var text = Mix(Label, LitText, t);
-            float stroke = _used[i] ? Math.Max(1f, 0.1f * u) : 1f;
             GraphicsPath path;
             if (i == EnterCap)
             {
@@ -379,7 +447,7 @@ namespace MacroTouch
             using (path)
             {
                 using (var b = new SolidBrush(fill)) g.FillPath(b, path);
-                using (var p = new Pen(edge, stroke)) g.DrawPath(p, path);
+                using (var p = new Pen(rim.Color, rim.Width)) g.DrawPath(p, path);
             }
             if (string.IsNullOrEmpty(c.Label)) return;
             float fs = c.Label.Length <= 1 ? 0.46f : c.Label.Length <= 2 ? 0.3f : c.Label.Length <= 3 ? 0.26f : 0.21f;
@@ -430,10 +498,32 @@ namespace MacroTouch
                 }
                 g.Restore(saved);
                 using (var p = new Pen(Edge, 1f)) g.DrawPath(p, path);
+                // 3.5.20: a button's half has the keys' border: white while
+                // down, then green for a moment.
+                PaintButtonRim(g, path, ButtonOutline(false), body, false, split, line);
+                PaintButtonRim(g, path, ButtonOutline(true), body, true, split, line);
             }
             var wheel = Rectangle.Round(new RectangleF(x + 1.2f * u, y + 0.42f * u, 0.3f * u, 0.7f * u));
             using (var wp = Draw.Rounded(wheel, Math.Max(1, (int)Math.Round(0.15f * u))))
             using (var b = new SolidBrush(Wheel)) g.FillPath(b, wp);
+        }
+
+        // The border of one button: the body's outline, the line under the
+        // buttons and the split between them, kept to that button's side.
+        private static void PaintButtonRim(Graphics g, GraphicsPath shape, Outline rim, Rectangle body, bool right, float split, float line)
+        {
+            if (rim.Width <= 1 && rim.Color == Edge) return;   // plain: drawn already
+            float reach = rim.Width + 1;
+            float left = right ? split : body.Left - reach, end = right ? body.Right + reach : split;
+            var saved = g.Save();
+            g.SetClip(new RectangleF(left, body.Top - reach, end - left, line - body.Top + reach + rim.Width / 2f), CombineMode.Intersect);
+            using (var p = new Pen(rim.Color, rim.Width))
+            {
+                g.DrawPath(p, shape);
+                g.DrawLine(p, right ? split : body.Left, line, right ? body.Right : split, line);
+                g.DrawLine(p, split, body.Top, split, line);
+            }
+            g.Restore(saved);
         }
 
         private void PaintChips(Graphics g, Point origin)
@@ -497,6 +587,7 @@ namespace MacroTouch
         public int ManualX, ManualY = 10000;
         public int OpacityPercent = 86;
         public string Corner = "tr";
+        public bool TwoSlots;   // 3.5.20: the strip has a line per slot (a taller strip)
         // The screen the preview stands for: a common working area.
         private static readonly Size ScreenRef = new Size(1920, 1040);
 
@@ -588,11 +679,13 @@ namespace MacroTouch
         }
 
         // The strip, mid-recording, in its corner (empty: it stays where the
-        // person left it, so it is not drawn).
-        private Rectangle StripRect(float k)
+        // person left it, so it is not drawn). 3.5.20: its real measures
+        // (StripLayout), two lines tall with two slots; it was one slot's.
+        internal Rectangle StripRect(float k)
         {
             if (Corner == "stay" || Corner == null || Corner.Length != 2) return Rectangle.Empty;
-            var s = new Size(Math.Max(8, (int)Math.Round(384 * k)), Math.Max(4, (int)Math.Round(84 * k)));
+            var real = StripLayout.Recording(TwoSlots);
+            var s = new Size(Math.Max(8, (int)Math.Round(real.Width * k)), Math.Max(4, (int)Math.Round(real.Height * k)));
             int m = (int)Math.Round(12 * k);
             int x = Corner[1] == 'l' ? m : Width - m - s.Width;
             int y = Corner[0] == 't' ? m : Height - m - s.Height;
@@ -611,8 +704,9 @@ namespace MacroTouch
                 g.DrawImage(Placeholder.Mesh(Width, Height), new Rectangle(0, 0, Width, Height));
                 if (!strip.IsEmpty)
                 {
-                    Draw.FillRounded(g, strip, Math.Max(2, (int)Math.Round(14 * k)), T.Surface);
-                    Draw.StrokeRounded(g, strip, Math.Max(2, (int)Math.Round(14 * k)), T.Border, 1f);
+                    int corner = Math.Max(2, (int)Math.Round(StripLayout.Corner(TwoSlots, true) * k));
+                    Draw.FillRounded(g, strip, corner, T.Surface);
+                    Draw.StrokeRounded(g, strip, corner, T.Border, 1f);
                     int d = Math.Max(3, (int)Math.Round(14 * k));
                     using (var b = new SolidBrush(T.Danger)) g.FillEllipse(b, strip.X + (int)Math.Round(12 * k), strip.Y + (int)Math.Round(15 * k), d, d);
                     Draw.FillRounded(g, new Rectangle(strip.X + (int)Math.Round(32 * k), strip.Y + (int)Math.Round(17 * k), (int)Math.Round(150 * k), Math.Max(2, (int)Math.Round(9 * k))), 1, T.Muted);
@@ -627,7 +721,7 @@ namespace MacroTouch
             if (Width <= 0 || Height <= 0) return;
             float k = Width / (float)ScreenRef.Width;
             var strip = StripRect(k);
-            string backdropKey = Width + "x" + Height + "|" + Corner + "|" + _themeStamp + "|" + DeviceDpi;
+            string backdropKey = Width + "x" + Height + "|" + Corner + "|" + TwoSlots + "|" + _themeStamp + "|" + DeviceDpi;
             if (_backdrop == null || _backdropKey != backdropKey)
             {
                 var fresh = new Bitmap(Width, Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);

@@ -30,6 +30,9 @@ namespace MacroTouch
         public bool IsFlow;
         public bool FlowReady;
         public string FlowMain = "";          // the main macro's path
+        // 3.5.19: the macro files a flow uses, the main first; Trocar lists
+        // them under the flow. Null for a macro.
+        public List<string> FlowMacros;
         public int Reactions;
         // Optional, local-only organization metadata; legacy files stay visible.
         public string OriginFlowPath = "";

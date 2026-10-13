@@ -9,8 +9,8 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("Macros e autoclique para BlueStacks e tela do PC")]
 [assembly: AssemblyCompany("Adriner")]
 [assembly: AssemblyCopyright("© 2026 Adriner")]
-[assembly: AssemblyVersion("3.5.16.0")]
-[assembly: AssemblyFileVersion("3.5.16.0")]
+[assembly: AssemblyVersion("3.5.21.0")]
+[assembly: AssemblyFileVersion("3.5.21.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 namespace MacroTouch

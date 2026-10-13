@@ -28,6 +28,16 @@ namespace MacroTouch.Ui
         public Image Icon;                       // the game's own icon, when known
         public bool TopLine;                     // a divider above (every row but the first)
 
+        // 3.5.18: the wide Controle shows each slot as a card of its own, side
+        // by side: the name over "Tela do PC · [logo] Roblox", the state and the
+        // slot's key on the right. `ReserveRight` leaves room at the right end
+        // for the action placed over the card (Remover, Fechar 2ª vaga).
+        private bool _card;
+        public bool CardStyle { get { return _card; } set { if (_card == value) return; _card = value; Invalidate(); } }
+        public string WherePrefix = "";          // "Tela do PC · ", before the icon (cards only)
+        public string KeyText = "";              // the slot's key (cards only)
+        public int ReserveRight;
+
         public SlotRow()
         {
             Height = 46;
@@ -67,6 +77,7 @@ namespace MacroTouch.Ui
         // name. The name keeps its room; the capsule shrinks and ends in "…".
         internal Rectangle CapsuleBounds(out bool nameCut)
         {
+            if (_card) return CardCapsuleBounds(out nameCut);
             nameCut = false;
             int right = Width - S(12) - S(10) - S(6);
             int nameX = S(12 + 22 + 10);
@@ -91,9 +102,136 @@ namespace MacroTouch.Ui
             return w + Draw.MeasureText(Where, Fonts.Where, 0f).Width;
         }
 
+        // ---- the card (wide Controle) -------------------------------------------
+
+        private int TextLeft { get { return S(16 + 24 + 12); } }
+
+        private int KeyBoxWidth
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(KeyText)) return 0;
+                int width = Draw.MeasureText(KeyText, Fonts.SmallBold, 0f).Width + S(16);
+                int state = string.IsNullOrEmpty(State) ? 0 : S(44 + 10);
+                // The optional shortcut badge yields before the name does.
+                // Its full text remains on Rodar and in Como roda/Detalhes.
+                int name = Math.Min(S(100), Math.Max(S(60), Draw.MeasureText(MacroName, Empty ? Fonts.Where : Fonts.SlotName, 0f).Width));
+                return Width - S(16) - ReserveRight - width - S(10) - TextLeft - state >= name ? width : 0;
+            }
+        }
+
+        internal bool CardKeyShown { get { return _card && KeyBoxWidth > 0; } }
+
+        // Right of the name: the state's capsule, then the key's box, then
+        // the reserved room. The name and the line under it keep their width;
+        // the capsule shrinks and ends in "…" first.
+        private int CardRight { get { return Width - S(16) - ReserveRight - (KeyBoxWidth > 0 ? KeyBoxWidth + S(10) : 0); } }
+
+        private string CardPrefix { get { return Draw.KeepTrailingSpace(WherePrefix ?? ""); } }
+        private int CardPrefixWidth { get { return Draw.MeasureText(CardPrefix, Fonts.Where, 0f).Width; } }
+
+        private int CardWhereWidth()
+        {
+            int w = CardPrefixWidth;
+            if (Icon != null) w += S(16 + 5);
+            return w + Draw.MeasureText(Where ?? "", Fonts.Where, 0f).Width;
+        }
+
+        private Rectangle CardCapsuleBounds(out bool nameCut)
+        {
+            int right = CardRight;
+            int textW = Math.Max(Draw.MeasureText(MacroName, Empty ? Fonts.Where : Fonts.SlotName, 0f).Width, CardWhereWidth());
+            int minCap = string.IsNullOrEmpty(State) ? 0 : S(44);
+            int room = right - TextLeft - (minCap > 0 ? minCap + S(10) : 0);
+            nameCut = textW > room;
+            if (string.IsNullOrEmpty(State)) return Rectangle.Empty;
+            int used = TextLeft + Math.Min(room, textW) + S(10);
+            int want = Draw.MeasureText(State, Fonts.Capsule, 0f).Width + S(7 + 8 + 6 + 9);
+            int w = Math.Max(minCap, Math.Min(want, right - used));
+            int h = S(24);
+            return new Rectangle(right - w, (Height - h) / 2, w, h);
+        }
+
+        private void PaintCard(Graphics g)
+        {
+            var r = new Rectangle(0, 0, Width - 1, Height - 1);
+            int radius = S(12);
+            Color back = _selected ? Theme.Blend(T.Surface, T.Accent, 0.10) : Hover ? T.SurfaceHover : T.Surface;
+            using (var fill = Draw.Rounded(r, radius)) Draw.FillCard(g, this, fill, back);
+            Color edge = _selected ? T.Accent : T.Border;
+            if (Empty)
+                using (var path = Draw.Rounded(r, radius))
+                using (var pen = new Pen(edge, 1f) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash })
+                    g.DrawPath(pen, path);
+            else Draw.StrokeRounded(g, r, radius, edge, 1f);
+            if (ShowsFocus) Draw.StrokeRounded(g, new Rectangle(S(3), S(3), Width - S(6) - 1, Height - S(6) - 1), Math.Max(2, radius - S(3)), Color.FromArgb(160, T.Accent), 1f);
+
+            int cy = Height / 2;
+            int n = S(24);
+            var ring = new Rectangle(S(16), cy - n / 2, n - 1, n - 1);
+            using (var p = new Pen(_selected ? T.Accent : T.Muted, 1.5f * DeviceDpi / 96f)) g.DrawEllipse(p, ring);
+            Draw.Text(g, Number.ToString(), Fonts.SmallBold, _selected ? T.Accent : T.TextSecondary, new Rectangle(ring.X, ring.Y, n, n), ContentAlignment.MiddleCenter);
+
+            bool cut;
+            var cap = CardCapsuleBounds(out cut);
+            int limit = (cap.IsEmpty ? CardRight : cap.X) - S(10);
+            int x = TextLeft, w = Math.Max(S(20), limit - x);
+            int nameH = S(20), whereH = S(17);
+            int top = cy - (nameH + whereH) / 2;
+            Draw.Text(g, MacroName, Empty ? Fonts.Where : Fonts.SlotName, Empty ? T.Muted : T.Text, new Rectangle(x, top, w, nameH), ContentAlignment.MiddleLeft);
+            int wy = top + nameH;
+            string prefix = CardPrefix;
+            int pw = CardPrefixWidth;
+            if (pw > 0) Draw.Text(g, prefix, Fonts.Where, T.Muted, new Rectangle(x, wy, Math.Min(pw + 4, w), whereH), ContentAlignment.MiddleLeft);
+            int wx = x + pw;
+            if (Icon != null && wx + S(16) < limit)
+            {
+                g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                int ic = S(16);
+                g.DrawImage(Icon, new Rectangle(wx, wy + (whereH - ic) / 2, ic, ic));
+                wx += ic + S(5);
+            }
+            if (!string.IsNullOrEmpty(Where) && wx < limit)
+                Draw.Text(g, Where, Fonts.Where, T.Muted, new Rectangle(wx, wy, Math.Max(4, limit - wx), whereH), ContentAlignment.MiddleLeft);
+
+            if (!cap.IsEmpty) PaintCapsule(g, cap, cy);
+
+            int kw = KeyBoxWidth;
+            if (kw > 0)
+            {
+                int kh = S(22);
+                var kb = new Rectangle(Width - S(16) - ReserveRight - kw, cy - kh / 2, kw, kh);
+                Draw.FillRounded(g, kb, S(6), T.Input);
+                Draw.StrokeRounded(g, kb, S(6), T.Border, 1f);
+                Draw.Text(g, KeyText, Fonts.SmallBold, T.Text, kb, ContentAlignment.MiddleCenter);
+            }
+        }
+
+        // The state in its capsule: the dot (breathing while it runs) and the words.
+        private void PaintCapsule(Graphics g, Rectangle cap, int cy)
+        {
+            var box = new Rectangle(cap.X, cap.Y, cap.Width - 1, cap.Height - 1);
+            Draw.FillRounded(g, box, cap.Height / 2, T.Input);
+            Draw.StrokeRounded(g, box, cap.Height / 2, T.Border, 1f);
+            int d = S(8);
+            int dx = cap.X + S(7), dy = cy - d / 2;
+            if (_pulsing)
+            {
+                double glow = 0.35 + 0.35 * (0.5 + 0.5 * Math.Sin(_phase));
+                int halo = S(3);
+                using (var b = new SolidBrush(Color.FromArgb((int)(255 * glow), DotColor)))
+                    g.FillEllipse(b, dx - halo, dy - halo, d + halo * 2, d + halo * 2);
+            }
+            using (var b = new SolidBrush(DotColor)) g.FillEllipse(b, dx, dy, d, d);
+            var c = StateColor == Color.Empty ? T.Muted : StateColor;
+            int tx = dx + d + S(6);
+            Draw.Text(g, State, Fonts.Capsule, c, new Rectangle(tx, cap.Y, Math.Max(4, cap.Right - S(9) - tx), cap.Height), ContentAlignment.MiddleLeft);
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = Prep(e);
+            if (_card) { PaintCard(g); base.OnPaint(e); return; }
             if (_selected)
             {
                 using (var b = new SolidBrush(T.SurfaceHover)) g.FillRectangle(b, 0, 0, Width, Height);
@@ -139,25 +277,7 @@ namespace MacroTouch.Ui
                 Draw.Text(g, Where, Fonts.Where, T.Muted, new Rectangle(x, 0, Math.Max(4, limit - x), Height), ContentAlignment.MiddleLeft);
             }
 
-            if (!cap.IsEmpty)
-            {
-                var box = new Rectangle(cap.X, cap.Y, cap.Width - 1, cap.Height - 1);
-                Draw.FillRounded(g, box, cap.Height / 2, T.Input);
-                Draw.StrokeRounded(g, box, cap.Height / 2, T.Border, 1f);
-                int d = S(8);
-                int dx = cap.X + S(7), dy = cy - d / 2;
-                if (_pulsing)
-                {
-                    double glow = 0.35 + 0.35 * (0.5 + 0.5 * Math.Sin(_phase));
-                    int halo = S(3);
-                    using (var b = new SolidBrush(Color.FromArgb((int)(255 * glow), DotColor)))
-                        g.FillEllipse(b, dx - halo, dy - halo, d + halo * 2, d + halo * 2);
-                }
-                using (var b = new SolidBrush(DotColor)) g.FillEllipse(b, dx, dy, d, d);
-                var c = StateColor == Color.Empty ? T.Muted : StateColor;
-                int tx = dx + d + S(6);
-                Draw.Text(g, State, Fonts.Capsule, c, new Rectangle(tx, cap.Y, Math.Max(4, cap.Right - S(9) - tx), cap.Height), ContentAlignment.MiddleLeft);
-            }
+            if (!cap.IsEmpty) PaintCapsule(g, cap, cy);
 
             // The "›" that says the line leads somewhere.
             Draw.Text(g, "›", Fonts.Nav, T.Muted, new Rectangle(Width - S(12) - S(10), 0, S(12), Height), ContentAlignment.MiddleCenter);

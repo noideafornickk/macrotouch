@@ -10,8 +10,8 @@ using MacroTouch.Ui;
 namespace MacroTouch.Tests
 {
     // 3.5.16: the Biblioteca as a tree (a flow's parts under it), □ in the
-    // title bar (one enlarged state with the map's ⤢; Controle keeps its
-    // size), the overview's boxes as wide as their names, the line into
+    // title bar (one enlarged state with the map's ⤢; since 3.5.17 Controle
+    // participates too), the overview's boxes as wide as their names, the line into
     // "fim", reaction names never saved empty, and "etapa" gone. Each test
     // at its boundary.
     internal static partial class RegressionTests
@@ -22,7 +22,7 @@ namespace MacroTouch.Tests
             Run("3.5.16 Biblioteca: uma parte escolhida mostra o que é e Abrir no fluxo (o clique duplo e o Enter também levam)", TestLibraryPart3516);
             Run("3.5.16 Biblioteca: a coluna da direita cabe sem rolar (fluxo, parte, macro usado, Lixeira)", TestLibraryNoScroll3516);
             Run("3.5.16 Biblioteca: Importar e Abrir pasta no alto da lista; a nota da Lixeira na hora de mandar", TestLibraryTopAndTrashNote3516);
-            Run("3.5.16 □: maximizar na barra (_ □ X), duplo clique, um estado só com o ⤢, o Controle no tamanho dele", TestMaximize3516);
+            Run("3.5.16 □ / 3.5.17: maximizar na barra (_ □ X), duplo clique, um estado só com o ⤢ inclusive no Controle", TestMaximize3516);
             Run("3.5.16 □: ampliada, configurações e Ajuda centradas na largura delas, a Biblioteca maior, Fluxos inteira", TestWidePages3516);
             Run("3.5.16 D5: a caixa do Geral tem a largura do nome mais comprido (176 a 300), sem cortar a 100, 75 e 50%", TestOverviewBoxNames3516);
             Run("3.5.16 D5: além de 300 o nome corta só onde não cabe, e aparece inteiro ao parar o mouse", TestOverviewBoxTip3516);
@@ -420,7 +420,7 @@ namespace MacroTouch.Tests
                     var min = PageField<IconButton>(bar, "_min");
                     var close = PageField<IconButton>(bar, "_close");
                     var area = Screen.FromControl(form).WorkingArea;
-                    Assert(!OwnVisibleState(max), "o □ apareceu no Controle");
+                    Assert(OwnVisibleState(max), "o □ não apareceu no Controle");
                     GoTo(form, "biblioteca"); PumpFor(60);
                     Assert(OwnVisibleState(max), "o □ não apareceu na Biblioteca");
                     Assert(min.Right <= max.Left && max.Right <= close.Left, "a ordem não é _ □ X");
@@ -443,8 +443,8 @@ namespace MacroTouch.Tests
                         Equal(area, form.Bounds, "a página " + key + " não ficou ampliada");
                     }
                     GoTo(form, "controle"); PumpFor(60);
-                    Assert(form.Width < area.Width, "o Controle ficou ampliado (" + form.Bounds + ")");
-                    Assert(!OwnVisibleState(max), "o □ apareceu no Controle ampliado");
+                    Equal(area, form.Bounds, "navegar para Controle desfez o maximizado");
+                    Assert(OwnVisibleState(max) && max.Icon == Icons.Restore, "o Controle ampliado não oferece restaurar");
                     GoTo(form, "biblioteca"); PumpFor(60);
                     Equal(area, form.Bounds, "de volta a uma página, a janela não voltou ampliada");
                     // A double click on the bar: back, then enlarged again; never a drag.
@@ -473,12 +473,15 @@ namespace MacroTouch.Tests
                            "o □ em Fluxos mudou a vista do mapa (centro " + Math.Round(view.CenterX) + "," + Math.Round(view.CenterY) + " → " + Math.Round(kept.CenterX) + "," + Math.Round(kept.CenterY) + ")");
                     ClickControl(max); PumpFor(60);
                     Assert(!bar.Maximized && expand.Icon == Icons.Expand, "o □ (voltar) em Fluxos não mudou o ⤢ do mapa");
-                    // On Controle the double click does nothing.
+                    // Since 3.5.17 Controle shares the same state and title action.
                     GoTo(form, "controle"); PumpFor(40);
                     var before = form.Bounds;
                     DoubleClickBar3516(bar); PumpFor(40);
-                    Equal(before, form.Bounds, "o duplo clique na barra mudou o Controle");
-                    Assert(!Settings.Load().FlowsWide, "o duplo clique no Controle ligou o ampliado");
+                    Equal(area, form.Bounds, "o duplo clique na barra não ampliou o Controle");
+                    Assert(Settings.Load().FlowsWide, "o duplo clique no Controle não lembrou o ampliado");
+                    DoubleClickBar3516(bar); PumpFor(40);
+                    Equal(before.Size, form.Size, "o duplo clique no Controle não devolveu seu tamanho normal");
+                    Assert(!Settings.Load().FlowsWide, "restaurar o Controle não desligou o ampliado");
                     form.Hide();
                 }
             }

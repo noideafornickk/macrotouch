@@ -1073,12 +1073,12 @@ namespace MacroTouch
                     macro.Camera.InvalidReason(macro) != null) return null;
                 try
                 {
-                    string stepsBefore = ser.Serialize(macro.Steps);
+                    string stepsBefore = JsonCanon.Of(ser, macro.Steps);
                     macro = keepSafeLocalAppExe ? macro.Sanitized() : macro.SanitizedForImport();
                     // A malformed received step must not silently become a
                     // different click/key while retaining its camera badge.
                     return macro.Camera.InvalidReason(macro) == null &&
-                           stepsBefore == ser.Serialize(macro.Steps) ? macro : null;
+                           stepsBefore == JsonCanon.Of(ser, macro.Steps) ? macro : null;
                 }
                 catch (InvalidDataException) { return null; }
             }
