@@ -3,8 +3,9 @@ param([string]$SourcePng = "", [string]$PreviewPath = "", [string]$OutputIco = "
       [ValidateRange(1.0, 1.25)][double]$IconScale = 1.12)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
-$brandPng = Join-Path $PSScriptRoot 'macrotouch-logo.png'
-$brandIco = if ($OutputIco) { [IO.Path]::GetFullPath($OutputIco) } else { Join-Path $PSScriptRoot 'macrotouch.ico' }
+$projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$brandPng = Join-Path $projectRoot 'macrotouch-logo.png'
+$brandIco = if ($OutputIco) { [IO.Path]::GetFullPath($OutputIco) } else { Join-Path $projectRoot 'macrotouch.ico' }
 if ($SourcePng) {
     $brandInput = [IO.Path]::GetFullPath($SourcePng)
     if ($brandInput -ne $brandPng) { Copy-Item -LiteralPath $brandInput -Destination $brandPng }

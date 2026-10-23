@@ -31,8 +31,6 @@
 /tests/evidence/
 /tests/manual/camera-vision-helper/lib/
 /camera-vision/
-/revisao-3.4/
-/revisao-3.4.1/
 
 # Credentials are never project content, including in a private repository.
 .env
