@@ -1,1808 +1,477 @@
-MacroTouch 3.5.21 - macros, fluxos e autoclique para BlueStacks e tela do PC
-=========================================================================
+MacroTouch 3.5.21 — macros, fluxos e autoclique para Windows
+=========================================================
 
 O QUE FAZ
-O app tem duas ferramentas diferentes:
-  - MACRO: grava uma sequência de cliques, teclas, pausas e arrastos e a
-    repete no Emulador ou na Tela do PC.
-  - AUTOCLIQUE: repete o botão escolhido onde o mouse estiver, no intervalo
-    configurado. Não grava uma sequência.
+O MacroTouch é portátil e reúne macros de mouse/teclado, autoclique e fluxos que
+reagem a imagens. Na Tela do PC, usa o mouse real e exige o jogo à frente. No
+BlueStacks, envia comandos ao Android por ADB; a janela pode ficar coberta ou
+minimizada, e o mouse do Windows continua livre. O processamento das imagens é
+local. Ajuste automático de câmera não está disponível na versão estável.
 
-No Emulador, os toques são enviados para DENTRO do Android (via ADB): a
-janela pode ficar minimizada ou coberta, o mouse do Windows continua livre e
-funciona com o monitor desligado (o PC não pode dormir — veja abaixo). Na Tela
-do PC e no Autoclique, o app usa o mouse real.
+ABRIR E ATUALIZAR
+1. Use Windows 10 ou 11 com .NET Framework 4.8. Se faltar o componente, habilite
+   ou atualize-o pelo Windows.
+2. Extraia o ZIP inteiro para uma pasta sua com permissão de escrita, como
+   C:\MacroTouch, fora do OneDrive e de Arquivos de Programas. Não execute
+   dentro do ZIP: macros e configurações são guardados ao lado do programa.
+   Mantenha MacroTouch.exe e MacroTouch.exe.config juntos. O pacote também
+   contém este manual e MacroTouch.sha256.txt.
+3. Confirme a procedência do arquivo antes de abrir. Esta distribuição não tem
+   assinatura digital de uma autoridade pública. O SmartScreen pode mostrar um
+   aviso; não prossiga automaticamente nem desative o antivírus. No PowerShell,
+   Get-FileHash .\MacroTouch.exe -Algorithm SHA256 permite comparar a cópia com
+   uma referência confiável. Um hash vindo no próprio ZIP confirma integridade,
+   mas não comprova quem publicou o programa.
+4. O Controle Inteligente de Aplicativos do Windows 11 pode impedir a execução
+   sem oferecer uma liberação individual. Não desligue essa proteção: peça
+   orientação ao publicador sobre uma distribuição compatível.
+5. Feche a cópia anterior antes de atualizar, inclusive a pílula no canto. Só
+   uma instância fica aberta. Se encontrar outra, o app mostra sua versão e
+   pasta e pergunta se a fecha. A versão aparece em Ajuda e no trilho.
+6. Ao abrir numa pasta nova, o app pode oferecer copiar dados encontrados em
+   outra instalação. Depois, use Ajuda > Trazer de outra versão... e escolha a
+   pasta. A origem continua intacta. Macros diferentes com o mesmo nome entram
+   numerados; dados iguais são reaproveitados. As configurações importadas
+   passam a valer ao reabrir, com cópia das anteriores em
+   settings-antes-de-importar.json. Fluxos e gravações também podem ser
+   trazidos.
+7. Em notebook sem Scroll Lock ou Pause, configure alternativas em Teclas antes
+   de gravar. As teclas exibidas no app refletem suas escolhas.
 
-O app é portátil, sem instalador. Mantenha MacroTouch.exe e
-MacroTouch.exe.config juntos; o zip também traz este manual e
-MacroTouch.sha256.txt para conferir se os arquivos chegaram inteiros.
+ENCONTRAR AS FERRAMENTAS
+- O trilho esquerdo abre Controle, Biblioteca, Fluxos, Teclas, Ao rodar, Se
+  travar, Janela, Aparência e Ajuda. Passe o mouse para ver os nomes, use Manter
+  aberta ou escolha Só ícones em Janela > Barra lateral.
+- Controle escolhe a automação de cada vaga. Trocar abre a lista do modo atual;
+  Remover esvazia a vaga sem apagar o arquivo. Numa vaga vazia, Gravar novo
+  macro cria outra sequência. Regravar substitui a atual, com confirmação e
+  envio da anterior à Lixeira.
+- Como rodar configura modo, velocidade, repetição e teclado na tela; no
+  autoclique, intervalo e botão. Detalhes mostra alvo, arquivo, coordenadas,
+  Salvar cópia, Exportar e acesso à pasta.
+- □ ou dois cliques na barra alternam a maximização em todas as páginas. Mudar
+  de página conserva essa escolha. Maximizado, Controle mostra vagas lado a
+  lado, os passos abaixo e o painel dentro do espaço disponível; em telas
+  estreitas, os painéis se reorganizam e o conteúdo pode rolar.
+- Em Janela > Painel do Controle ao abrir, escolha Como deixei, Recolhido ou
+  Aberto. Isso controla o painel, não a maximização.
+- Configurações valem na hora e são guardadas automaticamente. Escolhas
+  inválidas são recusadas com o motivo, conservando a configuração anterior.
+- Tab percorre controles; no trilho, setas escolhem e Enter/Espaço abre. Nas
+  listas, setas, Home/End e PgUp/PgDn navegam; Enter escolhe e Esc fecha. Em
+  números, Enter confirma e Esc desfaz a digitação.
+- Janela ajusta transparência, pílula, painel e Ficar por cima das outras
+  janelas. A janela principal segue a ordem normal do Windows por padrão; a
+  pílula permanece sobre o jogo. As prévias mostram as opções escolhidas.
+- Aparência escolhe tema, cor principal e fundo por cor, degradê ou imagem. As
+  animações acompanham a opção de acessibilidade do Windows ao abrir.
 
-CORREÇÕES DA 3.5.21: INTERFACE E TECLADO NA TELA
-  - O teclado visual distingue as duas vagas. Soltar uma tecla numa vaga
-    não apaga o aperto da outra; desligar a opção, parar ou trocar uma
-    execução limpa somente a contribuição daquela vaga.
-  - Escolher macros, trocar opções, navegar pelas abas e capturar atalhos
-    usam o botão esquerdo. Direito e meio não disparam essas ações.
-    Os menus de contexto e a navegação pelo teclado continuam disponíveis.
-  - A lista de macros da captura respeita a área útil do monitor também
-    em escala de 200%, com rolagem para alcançar as opções restantes.
-  - No Controle ampliado, atalhos longos cedem espaço ao nome da vaga.
-    O resumo Como roda mede as teclas completas; se não couber, oferece
-    o acesso ao painel em vez de cortar a tecla de parada.
-  - A prévia da pílula diminui proporcionalmente em janelas estreitas;
-    a pílula real conserva seu tamanho configurado.
-  - Organizar, na Biblioteca, usa o mesmo menu visual do restante do app.
-  - Não há mudança no motor nem nos formatos de macros, fluxos e ajustes.
+PREPARAR O BLUESTACKS
+1. Instale BlueStacks 5 e o jogo. Em Configurações > Avançado, ligue Android
+   Debug Bridge (ADB); sem isso, o modo Emulador não funciona.
+2. Traga para a frente a instância desejada antes de gravar ou rodar. O
+   MacroTouch usa a última instância utilizada e permanece nela durante a
+   execução. Se houver nomes ambíguos, renomeie as instâncias ou deixe apenas a
+   desejada aberta. A linha de estado informa qual está usando.
+3. O app identifica a porta do Android e só aceita o HD-Adb.exe oficial junto do
+   HD-Player.exe assinado pela BlueStacks/Now.gg. Não usa um adb encontrado
+   solto no PATH nem escolhe outro emulador pela porta.
+4. Ao conectar ou enviar os primeiros comandos, pode haver uma espera. Rodar
+   novamente ou a tecla de gravar cancela a conexão pendente. Para gravar, deixe
+   o BlueStacks visível; para rodar, pode minimizá-lo. Sem BlueStacks instalado,
+   o app começa em Tela do PC.
 
-RECURSOS DA 3.5.20: TECLADO NA TELA
-  - A borda verde agora é passageira. A tecla acende branca enquanto está
-    apertada; solta, fica com uma borda verde por meio segundo, que depois
-    some aos poucos (em 0,4 s a cor volta ao cinza e a borda afina). Uma
-    tecla que o macro repete não chega a perder a borda. O mouse ganha a
-    mesma borda no lado clicado. Antes, todas as teclas do macro ficavam
-    verdes do começo ao fim. Vale ao gravar, ao rodar e quando você joga
-    numa rodada, e também na prévia do teclado em Janela.
-  - Em Janela > TECLADO NA TELA, as escolhas ficaram separadas: "Ao gravar"
-    (como antes), "Ao rodar ou ensaiar um fluxo" (ligada, como antes) e a
-    nova "Ao rodar um macro", que vem desligada. Ligada, o teclado aparece
-    em qualquer macro do Controle, desde o começo, mesmo num macro só de
-    cliques (o mouse acende a cada clique ou toque). O autoclique não
-    mostra o teclado.
-  - Um fluxo com a sua chave ligada mostra o teclado desde o começo da
-    rodada (também no ensaio), e não só no primeiro aperto de tecla.
-  - Com duas vagas, cada uma acende o teclado pela sua escolha: com um
-    fluxo numa vaga e um macro na outra, as teclas e os cliques do macro
-    não aparecem se "Ao rodar um macro" estiver desligada.
-  - No Controle, o Como rodar tem a seção TECLADO NA TELA, logo abaixo das
-    teclas da vaga: "Mostrar teclado e mouse ao rodar macros" (ou "fluxos",
-    quando a vaga tem um fluxo) e o link "tamanho e lugar em Janela", que
-    abre a página Janela já no teclado. A página Fluxos tem a chave dos
-    fluxos no Como rodar, com o mesmo link. São as mesmas chaves da Janela:
-    mudou num lugar, mudou nos outros, e vale na hora, mesmo com um macro
-    rodando.
-  - A prévia da pílula em Janela agora é a pílula de verdade: as mesmas
-    medidas, a tecla ao lado do botão de parar, uma linha por vaga quando
-    há duas e a linha do fluxo quando a vaga tem um. A prévia cresce para
-    caber tudo. A faixa desenhada na prévia do teclado também ficou com o
-    tamanho real (mais alta com a 2ª vaga).
-  - Quem usava o teclado ao rodar um macro com teclas: ligue "Ao rodar um
-    macro" (em Janela ou no Como rodar do Controle). O motor, os macros, os
-    fluxos e o formato de arquivo não mudaram; o settings.json ganhou a
-    escolha nova, desligada quando o arquivo é de uma versão anterior.
+GRAVAR E RODAR UM MACRO
+1. No Controle > Como rodar > Modo, escolha Tela do PC ou Emulador. Deixe o alvo
+   na tela em que a sequência deve começar.
+2. Aperte sua tecla de gravar com o jogo à frente: ela já escolhe o alvo. Pelo
+   botão Gravar, o primeiro clique no jogo só o escolhe e não entra na
+   sequência. Grave cliques, pausas, teclas, segurar e arrastar. Botão direito é
+   aceito no PC; arrastar com ele para girar a câmera não é gravado. No Android
+   não há botão direito.
+3. Aperte a tecla de gravar novamente para encerrar. O app salva com um nome
+   sugerido; aceite ou altere. Se houver falha de escrita, ele avisa em vez de
+   afirmar que salvou. A seta da pílula volta à janela completa.
+4. Rodar ou a tecla da vaga inicia; apertar a mesma tecla para. De fábrica,
+   Scroll Lock grava, Pause roda/para a primeira vaga e F8 roda/para a segunda.
+   Confirme as teclas atuais em Teclas.
+5. Escolha velocidade de 0,5x a 10x e repetição Até parar ou Por tempo. A
+   velocidade ajusta pausas e trajetos; não encurta tecla segurada nem os
+   acontecimentos durante ela. No emulador, o custo dos comandos limita o ganho;
+   o app avisa quando a velocidade excede o útil.
+6. Ao rodar ou gravar, a janela pode encolher para a pílula, mostrando estado,
+   tempo, ciclos e botão de parar. O retorno à janela completa não precisa tirar
+   o foco do jogo.
 
-RECURSOS DA 3.5.19: TROCAR ORGANIZADO POR FLUXO
-  - No Trocar (e no "Escolher da Biblioteca" do Controle ampliado), os
-    macros que um fluxo usa ficam dentro dele, como na Biblioteca. O fluxo
-    aparece numa linha só, fechado, dizendo quantos macros guarda. O › no
-    fim da linha abre e fecha os macros dele, o principal primeiro (com a
-    marca "principal"); qualquer um deles pode ir para a vaga. Clicar no
-    nome do fluxo continua pondo o fluxo inteiro na vaga. Pelo teclado, →
-    abre o fluxo e ← fecha (de um macro dele, volta ao fluxo).
-  - A lista segue o que você pôs na vaga por último, e não mais a data do
-    arquivo: regravar os macros de um fluxo não empurra para baixo o macro
-    que você usa sempre. O que está na vaga vem primeiro, mesmo que um fluxo
-    também o use. Na primeira vez, a ordem começa pelo que as vagas já
-    lembravam (cada vaga e cada modo).
-  - Um macro fica dentro de um fluxo quando um fluxo fora da Lixeira o usa.
-    Um fluxo ainda sem macro principal também guarda os macros dele: a linha
-    diz "fluxo sem principal" e só abre (ele ainda não pode ir para a vaga).
-    Os macros de fluxos que foram para a Lixeira, ou que nenhum fluxo usa,
-    continuam soltos; se não servem mais, mande-os para a Lixeira pela
-    Biblioteca (Restaurar traz de volta). Um macro marcado na Biblioteca com
-    "Também mostrar em Macros" aparece solto e dentro do fluxo.
-  - Na página Fluxos (o macro principal, o que a reação roda, o de uma
-    ramificação) e nas janelas do Avançado, da gravação e da captura, a
-    lista é a mesma: o fluxo que você está editando abre em cima, já com os
-    macros dele, e os outros fluxos ficam fechados (ali eles só abrem). A
-    ordem dessas listas continua a do arquivo mais novo, que é o que se
-    procura ao montar um fluxo.
-  - O motor, os macros, os fluxos e o formato de arquivo não mudaram. O
-    settings.json ganhou a ordem de uso, que o "Trazer de outra versão"
-    leva junto com os nomes daqui.
+TECLAS GRAVADAS E SEGURANÇA
+Só entram teclas e cliques com o jogo escolhido à frente. Um clique fora, em
+outra janela do mesmo programa ou na barra de título é ignorado; o app informa
+isso. Ao perder foco, a gravação solta as teclas que estava acompanhando e
+pausa; o tempo fora e o clique de retorno não entram. Uma tecla rápida e isolada
+(menos de 0,2 s) vira um toque de 50 ms. Com outra ação enquanto ela está
+apertada, mesmo por pouco tempo, o macro usa Segura/Solta para conservar a
+combinação e o tempo. Não entram teclas do MacroTouch, Windows ou combinações do
+sistema como Alt+Tab, Alt+Esc, Alt+F4 e Ctrl+Esc, incluindo modificadores
+envolvidos.
 
-RECURSOS DA 3.5.18: CONTROLE AMPLIADO COM LAYOUT PRÓPRIO
-  - Maximizado (□ ou dois cliques na barra), o Controle usa a largura da
-    tela. As vagas ficam lado a lado, em metades iguais; com uma vaga só, a
-    outra metade é o "+ 2ª vaga". Remover e Fechar 2ª vaga ficam no cartão
-    da vaga escolhida, que também mostra a tecla dela.
-  - O cartão da automação tem o ícone do jogo esmaecido no canto de cima,
-    como na janela pequena. Rodar e os botões Passos · Regravar · Trocar
-    ficam embaixo dele; o estado, o jogo e "Gravado em" ficam numa linha só.
-  - Embaixo do cartão, "O que ele faz" mostra os passos do macro só para
-    ler: a mesma tabela de Passos. Para mudar, "Editar em Passos". A roda do
-    mouse rola a tabela; no começo e no fim dela, rola a página.
-  - Com o painel Como rodar recolhido, o resumo "Como roda" (modo,
-    velocidade, repetir e teclas) aparece dentro do cartão, com o botão
-    Mostrar Como rodar (numa tela menor, na linha ⚙ embaixo do cartão), e
-    os passos usam duas colunas quando há largura.
-  - No autoclique, no lugar dos passos: intervalo, botão, onde ele clica e
-    a janela. Numa vaga vazia: Escolher da Biblioteca, Gravar um macro e
-    Criar um autoclique (o mesmo que escolher Autoclique em Modo).
-  - Sem espaço ao lado (tela menor, escala de 125% ou 150%), o painel aberto
-    vai para baixo e a página rola até ele; numa área bem estreita, o
-    Controle volta à coluna da 3.5.17. O desenho da janela pequena é o
-    mesmo (só o espaço depois do "·" em "Tela do PC · Roblox", que sumia
-    a 125%, foi corrigido nas duas).
-  - O motor, os atalhos, os macros, os fluxos e o formato de arquivo não
-    mudaram nesta atualização.
+Teclas no PC exigem um macro vinculado ao jogo. Outra janela na frente não
+autoriza sua execução. Na perda de foco, o motor tenta soltar as teclas antes de
+pausar e, ao retomar, aperta pelo tempo que faltava; reações do fluxo
+interrompem e retomam teclas da mesma maneira.
+Se o Windows ou Android recusarem a soltura, o app avisa; confira o estado das
+teclas antes de voltar a jogar. Parar impede novos passos e tenta limpar as
+entradas do próprio macro. Uma tecla do MacroTouch presente num arquivo
+importado é pulada, com aviso.
 
-RECURSOS DA 3.5.17: CONTROLE RESPONSIVO E JANELA SEM DISPUTAR O FOCO
-  - Controle também pode ficar maximizado. Trocar de página não encolhe
-    mais a janela: □ ou dois cliques na barra alternam o tamanho em todas
-    as páginas, e a escolha continua guardada.
-  - Maximizado, o Controle ganhou na 3.5.18 um layout próprio (veja acima);
-    a coluna central da 3.5.17 continua para áreas estreitas. Recolher o
-    painel não muda o tamanho da janela, e o conteúdo pode rolar sem cortar
-    os botões. A janela pequena continua disponível, com os mesmos
-    componentes.
-    Se o menu lateral fixado apertar demais o Controle, ele abre sobre o
-    conteúdo temporariamente, sem alterar a sua preferência de menu.
-  - A janela principal não fica por cima de outros aplicativos por padrão.
-    Para escolher isso explicitamente, use Janela > Ficar por cima das
-    outras janelas. Configurações antigas mantêm a escolha já salva.
-    A pílula continua por cima do jogo, sem tirar o foco ao entrar OU sair.
-  - Janela > Painel do Controle ao abrir deixa claro que a escolha abre ou
-    recolhe Como rodar / Detalhes, sem alterar a maximização.
-  - O motor, os atalhos, os macros, os fluxos e o formato de arquivo não
-    mudaram nesta atualização.
+Mouse segurado/arrastado é uma ação indivisível no formato de gravação. Se uma
+tecla precisar ser solta no meio dele sem representação fiel, a
+gravação NÃO substitui o macro anterior e explica o motivo. Regrave separando os
+gestos. Os eventos brutos ficam apenas na memória até outra gravação ou até
+fechar o app.
 
-RECURSOS DA 3.5.16: BIBLIOTECA EM ÁRVORE E JANELA MAXIMIZADA
-  - Biblioteca: ao escolher um fluxo, as partes dele abrem logo abaixo, na
-    própria lista: o macro principal, cada reação (e o macro que ela roda)
-    e as caixas, recuadas por nível e ligadas por uma linha fina. A seta no
-    fim da linha do fluxo mostra se ele está aberto (⌄) ou fechado (›);
-    clicar de novo no fluxo escolhido fecha. No teclado, ↑ e ↓ passam pelas
-    partes, → abre e ← fecha.
-  - Clicando numa parte, a direita mostra o que ela é e "Abrir no fluxo",
-    que leva à página Fluxos já nela (o clique duplo e o Enter também
-    levam). A coluna da direita cabe na janela sem rolar.
-  - Importar e Abrir a pasta ficaram no alto da lista, ao lado dos filtros.
-    Que "Para a Lixeira" não apaga de vez é dito na hora de mandar: na
-    pergunta ou, quando não há pergunta, no aviso logo depois.
-  - □ na barra de título, entre _ e X, maximiza a janela. Clicar duas vezes
-    na barra faz o mesmo. É o mesmo ⤢ do mapa e a escolha fica guardada.
-    Desde a 3.5.17, isso também vale para o Controle. Ampliada,
-    ela não sai do lugar ao arrastar a barra, como uma janela maximizada.
-  - Ampliadas, as configurações e a Ajuda ficam no centro, numa largura
-    confortável; a Biblioteca ganha uma lista maior; Fluxos usa tudo.
-  - Mapa Geral: a caixa tem a largura do nome mais comprido do fluxo (de
-    176 a 300) e o nome não é mais cortado em zoom nenhum; um nome maior
-    que isso aparece inteiro ao parar o mouse em cima. O fluxo novo diz
-    "Escolher o principal", e a caixa sem nada depois liga ao "fim" por
-    uma linha tracejada.
-  - Textos: "etapa" virou "caixa" onde ainda aparecia. Uma reação nunca é
-    salva sem nome: apagar o nome mantém o que ela tinha, e uma nova fica
-    com o nome padrão. Uma reação sem nome de um arquivo antigo aparece
-    como "Reação sem nome N", o mesmo nome em todas as telas.
-  - Importar tem ícone próprio (dividia o de "Usar este macro"). Com foto
-    de fundo, os ícones sem legenda direto sobre a foto (o + e o
-    Desfazer/Refazer de Fluxos) ganharam fundo próprio.
-  - Esta atualização não muda o motor de execução nem o formato dos dados.
+Para emergência, use a TECLA DE GRAVAR: numa execução comum, ela interrompe
+todas as vagas sem depender do mouse nem da vaga selecionada. Também interrompe
+um teste longo de mouse no editor. No ensaio de fluxo, há uma função especial
+Deixou passar, explicada na seção ENSAIAR NO JOGO. Em Teclas, clique no campo e
+pressione a alternativa. Uma tecla ocupada ou repetida é recusada. Prefira
+F1–F12, Pause ou Scroll Lock: letras, Espaço, setas e atalhos como Ctrl+C podem
+ficar reservados ao MacroTouch enquanto ele estiver aberto. Durante edição de
+páginas, os atalhos globais descansam; a tecla da segunda vaga só fica ativa
+quando essa vaga existe.
 
-RECURSOS DA 3.5.15: PÁGINA FLUXOS REORGANIZADA
-  - O alto da página cabe numa linha: o nome do fluxo (clique para trocar
-    de fluxo), +, Desfazer e Refazer, Prévia, Ensaiar, Rodar fluxo e ⋯.
-    No ⋯ ficam Renomear, Novo fluxo, Importar, Exportar e a Lixeira.
-  - O mapa tem duas vistas: Geral, com as caixas de cima para baixo e os
-    nomes legíveis mesmo de longe, e Completo, com o cartão de cada
-    reação, como antes. A escolha fica guardada.
-  - ⤢, no alto do mapa, amplia a janela para a área de trabalho (desde a
-    3.5.17, em todas as páginas, como o □ da barra). Para
-    desfazer: ⤢ ou □ de novo, ou ⋯ › Voltar ao tamanho normal.
-  - O painel da direita tem um título só e as abas Detalhes e Como rodar.
-    A largura dele muda arrastando a borda e fica guardada.
-  - Os cartões ficam numa coluna: Quando aparecer (a foto da gravação com
-    o recorte), Faz (Clicar, Rodar macro ou Só olhar) e Depois. O que se
-    usa menos foi para menus: Trocar a imagem, Precisão, Nova reação e ⋯.
-  - O Avançado abre mais largo, em duas colunas, quando há espaço.
-  - A Prévia foi refeita: cada imagem da caixa num cartão com a foto da
-    gravação, o caminho percorrido no alto (clique numa caixa para voltar
-    a ela) e, da imagem escolhida, Quando → Faz → Depois com Seguir.
-    Com a gravação guardada, ela avisa quando a imagem de cima também
-    reconhece a tela de outra da mesma caixa (e venceria lá). Um caminho
-    que termina numa caixa sem reações aparece como fim, com Nova reação
-    aqui. Continua sem enviar nada ao jogo.
-  - Textos revistos: uma palavra para cada coisa (caixa, passa para, Só
-    olhar), singular quando é um e nomes padrão de reação que não se
-    repetem no fluxo.
-  - Com uma foto de fundo: a nota da Lixeira e os detalhes da automação
-    escolhida, na Biblioteca, ganharam fundo próprio; os textos cinza e os
-    botões sem fundo que ficam direto sobre a foto, em todas as páginas,
-    ganharam uma sombra suave, para continuar legíveis.
-  - Esta atualização não muda o motor de execução nem o formato dos dados.
+ALVO, MOUSE E POSIÇÕES
+- No PC, o mouse fica ocupado e o jogo precisa estar à frente. Outra janela,
+  inclusive MacroTouch, pausa; voltar ao alvo permite continuar. Essa
+  verificação é obrigatória, mesmo com o Vigia desligado.
+- O vínculo é pelo nome do programa. A janela escolhida não é substituída
+  automaticamente por outra do mesmo programa se fechar: o macro para. Remover a
+  proteção pela Biblioteca é uma opção avançada com confirmação.
+- Gravações vinculadas usam posições relativas à área interna do alvo: mover a
+  janela acompanha os pontos após estabilizar; redimensionar exige manter a
+  proporção. Uma forma incompatível mantém o macro pausado. Coordenadas antigas
+  permanecem como foram gravadas.
+- Cada clique confere o alvo. Mover o ponteiro durante mouse segurado ou
+  arrastado pode interromper a execução para evitar redirecionar o gesto. Não há
+  correção automática de câmera, zoom ou posição do personagem.
+- Ao rodar > Mover o mouse pelo caminho gravado controla os trajetos entre
+  cliques. Sem trajetória gravada, o cursor pula de ponto em ponto. Variação de
+  posição e de tempo também fica em Ao rodar: deixe margem ao redor do clique e
+  ensaie com os valores que pretende usar.
 
-RECURSOS DA 3.5.14: CONFIGURAÇÃO MAIS CLARA
-  - Configurar fluxo abre as opções gerais. Selecionar uma reação ou macro
-    no mapa mostra seus Detalhes, sem reabrir um painel recolhido nem sair
-    do mapa ampliado. Rascunhos continuam protegidos antes da troca de item.
-  - As opções de FAZER ocupam toda a largura disponível. No editor, Ligada
-    e Vale no fluxo todo se alinham às extremidades do espaço disponível.
-  - Os ícones de lixeira usam vermelho, mantendo o texto e as confirmações.
-    Botões desativados ficam atenuados; em botão vermelho preenchido, o
-    ícone continua branco para não perder o contraste.
-  - O executável também incorpora o ícone M um pouco maior, já aprovado.
-  - Esta atualização não muda o motor de execução nem o formato dos dados.
+EDITAR PASSOS E VER NA TELA
+Abra Passos para mudar posições, pausas, ordem, tipo ou botão; adicionar cliques
+e teclas; remover; testar quando disponível; e salvar ou cancelar. Fechar com
+alterações pendentes pergunta antes de descartá-las. A linha do tempo mostra
+mouse e teclas. Trocar uma tecla altera seu par; Segura por move o Solta sem
+deslocar as ações do meio. Remover Segura remove o par. O editor recusa
+combinações inválidas e passos fora do alvo. + Tecla captura a tecla e
+modificadores; Esc duas vezes fecha esse diálogo. Testar tecla funciona no
+emulador. No PC fica indisponível com o editor à frente, pois a entrada iria
+para ele.
 
-RECURSOS DA 3.5.13: PRÉVIA GUIADA E IDENTIDADE
-  - A prévia mostra o macro atual e as imagens das reações lado a lado.
-    Selecione uma possibilidade para ver RECONHECE, FAZ e DEPOIS juntos.
-    Seguir este caminho explora um destino; não executa nem detecta nada.
-  - Editar reação leva ao editor já existente. Depois, Voltar à prévia
-    resolve alterações pendentes e relê a configuração salva. Se o trecho
-    tiver sido removido ou impedido, a prévia explica onde pôde retornar.
-  - Fechar prévia e Esc encerram a janela; ela não tem minimização separada.
-    O fundo fica ofuscado, seguindo as outras janelas sobrepostas do app.
-  - Diagnóstico em cards: configuração salva, execução atual e registros
-    anteriores separados, com recorte da reação e detalhes recolhíveis.
-  - Novo ícone M nas janelas, no trilho e no executável. Ícones dos jogos
-    e indicadores de estado continuam com suas funções originais.
-  - Esta atualização não muda o motor de execução nem o formato dos dados.
+Mostrar permite escolher quais passos aparecem sobre o jogo; Esconder retira o
+mapa. Editar na tela reduz o editor a uma paleta: arraste pontos, adicione,
+escolha anterior/seguinte, mostre um ou todos e use Desfazer, Salvar ou
+Cancelar. Setas movem um pixel; Shift+seta move dez. Cliques no espaço vazio
+desse editor não são enviados ao jogo. Se o alvo sumir, mover ou redimensionar,
+a edição visual é interrompida; abra de novo quando estabilizar. Sem alvo
+disponível, a edição numérica continua possível. Se o mapa não puder abrir, siga
+o motivo mostrado.
 
-RECURSOS DA 3.5.12: CONFERIR O FLUXO SEM JOGAR
-  - Prévia do fluxo, ao lado de Ensaiar: percorre macros, imagens ensinadas,
-    ações e destinos. Escolha a ocorrência que quer explorar e use Seguir
-    e Anterior. Não envia cliques, teclas nem captura a tela. Tempos são
-    abreviados, e macros sem foto mostram seus passos, não uma cena inventada.
-    A prévia explica a configuração; não prova reconhecimento, foco, câmera,
-    simultaneidade, tolerância dos cliques ou tempos reais. Ensaie no jogo.
-  - Desfazer/Refazer: ícones junto ao cabeçalho do mapa. Ctrl+Z e Ctrl+Y
-    funcionam com o mapa em foco; campos de texto mantêm seus próprios atalhos.
-    O histórico vale para a edição do fluxo nesta sessão, até 40 edições e
-    32 MiB. Não desfaz o jogo nem edita os arquivos dos macros compartilhados.
-    Trocar/renomear o fluxo ou uma alteração externa inicia outro histórico.
-    Falha ao salvar conserva o histórico para tentar novamente. Para restaurar
-    uma edição, pare a execução antes. Não é histórico de versões persistente.
-  - Diagnóstico: ícone de informação junto ao mapa para explicar a configuração.
-    Enquanto um fluxo roda, amplie a pílula e use Diagnóstico no Controle para
-    ver as observações da execução atual. Ler o painel pode pausar o fluxo de
-    PC porque o jogo perde o foco; ao terminar, volte ao jogo. O painel não
-    devolve o foco automaticamente, e a tecla de emergência continua disponível.
-    Não foi comparada, está aguardando rearme e perdeu prioridade são estados
-    diferentes. Sem captura medida, não exibe score; uma execução encerrada
-    não aparece como observação atual. Não autoriza ações nem confirma que o
-    jogo aceitou o clique. A configuração é uma cópia do momento de abertura.
-  - Importação guiada, versões persistentes, parâmetros, novas condições de
-    imagem, OCR e ajuste de câmera não fazem parte desta entrega. O estudo da
-    câmera permanece pausado. Os formatos e arquivos pessoais foram mantidos.
+PROCURAR UM BOTÃO ANTES DE CLICAR
+Em Passos, escolha um clique e use Procurar este botão. Capture no jogo, espere
+a tela certa e use Congelar agora ou a tecla de gravar; recorte o botão, avance
+e marque onde clicar. O recorte não pode ser uma área lisa sem desenho. Um passo
+de arrastar não usa essa busca. Escolha onde procurar, o mínimo de semelhança e
+o prazo. Se não achar, escolha Pular o clique, Clicar onde gravei ou Parar o
+macro; a segunda opção permite clicar sem reconhecimento, então use-a
+conscientemente. Testar agora consulta a tela atual. Cancelar, Esc, X ou a tecla
+de gravar com a imagem congelada encerra a captura sem salvar. A busca respeita
+interrupções: após reação ou pausa, recomeça com foto nova e prazo completo. As
+janelas do app são excluídas das fotos compatíveis usadas pelo fluxo ou pela
+busca.
 
+AUTOCLIQUE E DUAS VAGAS
+Em Modo > Autoclique, configure intervalo em ms ou s e botão esquerdo ou
+direito. Não precisa gravar passos e roda até você parar. Escolher a janela é
+opcional; sem vínculo salvo, adota a janela da frente ao iniciar, ou a primeira
+após o botão Rodar. Para escolher sem mouse, ative a escolha, vá ao jogo e
+aperte a tecla de gravar; no app ela cancela. Mova o cursor para mirar. Fora do
+alvo ou com outra janela à frente, o autoclique pausa e retoma quando a condição
+voltar. Cada modo lembra o último item e configurações da vaga; trocar não
+apaga.
 
++ 2ª vaga permite um item do emulador e um que usa o mouse do PC (macro, fluxo
+ou autoclique). Dois usando o mouse não executam juntos. Cada vaga tem ajustes e
+tecla próprios. Selecionar outra vaga não para quem já roda; pode ajustar a
+livre, mas gravar exige nenhuma execução. A pílula mostra um botão de parada por
+vaga. Fechar 2ª vaga não apaga os arquivos da Biblioteca.
 
-COMO ABRIR (Windows 10 e Windows 11)
-1. Recebeu o zip pela internet? Confirme primeiro a origem e a versão com o
-   publicador. Não desbloqueie o arquivo nem ignore alertas automaticamente.
-   Um hash obtido de uma fonte confiável ajuda a conferir se é a mesma cópia;
-   um hash recebido junto do arquivo não comprova quem o publicou.
-2. EXTRAIA o zip (botão direito > Extrair tudo...) para uma pasta sua FORA do
-   OneDrive, como C:\MacroTouch. No Windows 11, Documentos e Área de Trabalho
-   costumam ser sincronizados pelo OneDrive, que segura os arquivos enquanto
-   sincroniza. Não rode o programa de dentro do zip: ele guarda suas
-   configurações e os macros em arquivos ao lado do .exe, e de dentro do zip
-   isso se perde (o app avisa e não abre). Pelo mesmo motivo, não coloque em
-   "Arquivos de Programas".
-3. Na primeira vez o Windows pode mostrar "O Windows protegeu o computador"
-   porque esta versão não tem assinatura digital de uma autoridade pública.
-   Não prossiga automaticamente. Se decidir executar a beta depois de
-   confirmar sua procedência, o SmartScreen pode oferecer "Mais informações"
-   e "Executar assim mesmo"; políticas do computador podem impedir essa
-   opção. Não desative o antivírus. O aviso ou sua ausência, sozinhos, não
-   comprovam segurança. Para detectar arquivo corrompido/trocado,
-   rode no PowerShell:
-     Get-FileHash .\MacroTouch.exe -Algorithm SHA256
-   O resultado deve ser igual ao texto em MacroTouch.sha256.txt. Como os dois
-   arquivos vêm juntos, o hash confirma integridade, não quem foi o autor.
-4. Windows 11: o "Controle Inteligente de Aplicativos" pode bloquear esta
-   versão sem assinatura quando não consegue confirmar sua segurança. Ele
-   não oferece "Executar assim mesmo" para liberar apenas este aplicativo.
-   Não desligue essa proteção para usar a beta: peça ao desenvolvedor
-   orientação sobre uma distribuição compatível com a proteção do seu PC.
-   Assinatura digital e hashes não garantem ausência de malware ou que todos
-   os controles de segurança permitam a execução.
-5. O app usa o .NET Framework 4.8, normalmente já presente no Windows 10 e 11
-   atualizados. Se o Windows disser que falta, habilite/atualize o componente.
-6. Atualizando de uma versão antiga: feche o MacroTouch antigo antes (inclusive
-   a janela encolhida no canto). Se você abrir este com outro ainda aberto,
-   ele mostra qual versão está aberta e em que pasta, e pergunta se fecha o
-   outro. Só um MacroTouch fica aberto por vez. A versão aparece na página
-   Ajuda (último item do trilho, à esquerda), no pé do trilho aberto e no
-   nome da janela na barra de tarefas.
-   Seus macros e configurações ficam na pasta da versão antiga. Na primeira
-   vez que esta versão abrir (ainda sem nada seu), ela procura a versão antiga
-   (nos atalhos do MacroTouch, em Documentos\MacroTouch, nas pastas ao lado
-   desta e na cópia que você acabou de fechar) e pergunta se copia os macros e
-   as configurações. É uma CÓPIA: a pasta antiga continua como está, nada é
-   movido nem apagado. Os arquivos da 2.9 servem como estão.
-   Depois, a qualquer momento: Ajuda > "Trazer de outra versão...", que também
-   deixa escolher a pasta na mão. Por ali, as configurações entram na próxima
-   vez que o MacroTouch abrir (as de agora ficam guardadas em
-   settings-antes-de-importar.json). Um macro diferente com o mesmo nome de
-   um que já está aqui entra numerado ("Farm 2"), e trazer de novo não
-   duplica nada (nem um macro que você rodou aqui depois de trazido, nem um
-   de nome longo). Funciona também com o MacroTouch na raiz de um pendrive.
-7. Notebook sem Scroll Lock ou Pause? Antes de gravar, escolha outras teclas na
-   página Teclas (no trilho), como F6 e F7: são elas que gravam, rodam e param
-   tudo numa emergência.
+BIBLIOTECA E ARQUIVOS COMPARTILHADOS
+Filtre Todos, Macros, Autocliques ou Fluxos. Renomear, duplicar, importar,
+exportar e abrir a pasta ficam nessa página. As mudanças chegam às vagas.
+Expandir um fluxo revela principal, reações e macros; Abrir no fluxo, Enter ou
+clique duplo leva ao item no editor. Os macros de um fluxo ficam agrupados nele;
+Também mostrar em Macros permite encontrá-los soltos. Isso organiza a lista, sem
+mover o arquivo. No Trocar, fluxos abrem com a seta e a ordem segue o uso
+recente da vaga. As listas de edição do fluxo priorizam o fluxo que está sendo
+editado.
 
-Se o BlueStacks não estiver instalado, o app já abre em "Tela do PC".
+Remover da vaga não apaga. Para a Lixeira permite Restaurar; Apagar de vez e
+Esvaziar a lixeira removem os arquivos com confirmação. Macros usados por fluxos
+são compartilhados: alterar seus passos ou regravar pede Salvar nos dois ou
+Salvar como cópia. A cópia preserva os outros usos. Renomear atualiza as
+referências; mandar à Lixeira, apagar ou remover vínculo informa quais fluxos
+podem ser afetados. Detalhes > Salvar cópia guarda outra sequência sem mudar a
+escolhida.
 
+MONTAR E RODAR UM FLUXO
+Fluxos combina um macro principal com reações visuais e ramificações. Crie pelo
++ ou pela lista de fluxos e escolha PC/Emulador e o principal. O principal do PC
+deve estar vinculado ao jogo; macros usados nas reações devem ser compatíveis.
+Um fluxo sem principal pode ser editado, mas não roda. No cabeçalho ficam
+Prévia, Ensaiar, Rodar fluxo e o menu ⋯ para renomear, importar, exportar ou
+mandar à Lixeira.
 
-A JANELA (novidade da 3.0)
-- À esquerda fica o TRILHO, com um ícone por lugar: Controle (a tela
-  principal), Biblioteca, Fluxos, as configurações (Teclas, Ao
-  rodar, Se travar, Janela, Aparência) e Ajuda. Pare o mouse em cima dele e
-  os nomes aparecem por cima da janela; tire o mouse e ele fecha. Ele nunca
-  sai da janela (não cobre o jogo) e não abre enquanto um macro usa o mouse.
-  "Manter aberta", no pé do trilho, deixa os nomes sempre à vista: a janela
-  cresce para a esquerda e o resto fica no mesmo lugar da tela. Em Janela >
-  Barra lateral dá para escolher também "Só ícones" (os nomes vêm na dica).
-- CONTROLE mostra as AUTOMAÇÕES (uma linha por vaga, com o estado de cada
-  uma), o cartão da escolhida (nome, onde roda, o ícone do jogo ao fundo, o
-  estado, Rodar e os botões Passos · Regravar · Trocar) e, embaixo, a linha
-  ⚙ com o resumo de como ela roda (ex.: "Tela do PC · 2x · Até parar").
-  Maximizada, a janela mostra o Controle num layout próprio: as vagas lado
-  a lado, Rodar embaixo do ícone do jogo, os passos do macro embaixo do
-  cartão e, com o painel recolhido, o "Como roda" dentro do cartão (veja
-  RECURSOS DA 3.5.18).
-- A linha ⚙ abre a GAVETA ao lado: "Como rodar" (Modo, Velocidade, Repetir;
-  no autoclique, Intervalo e Botão; cada um numa linha, com a escolha ao
-  lado do nome e uma frase curta embaixo; a explicação longa fica na dica do
-  nome; embaixo, a tecla que roda e para aquela vaga, com o atalho para a
-  página Teclas, e o teclado na tela daquele tipo de automação, com o atalho
-  para o tamanho e o lugar em Janela) e "Detalhes" (jogo vinculado, coordenadas, arquivo, Salvar
-  cópia, Exportar, abrir a pasta). Na janela pequena, ela cresce para a
-  direita; maximizada, o painel abre dentro do espaço disponível. A seta
-  recolhe o painel sem restaurar a janela.
-- O trilho e a gaveta deslizam ao abrir e ao fechar, e a lista do Trocar
-  desliza ao abrir. Com a opção "Mostrar animações no Windows" desligada
-  (nas configurações de acessibilidade do Windows), tudo abre e fecha na
-  hora; o MacroTouch confere essa opção quando abre.
-- As outras páginas do trilho ocupam o lugar do Controle. Na janela pequena,
-  ela cresce para a direita; maximizada, conserva o tamanho. Como as janelas
-  que elas substituíram, só abrem com nada
-  rodando, e enquanto uma delas está na tela as teclas globais ficam soltas.
-- AS CONFIGURAÇÕES NÃO TÊM MAIS "SALVAR": cada mudança vale na hora e fica
-  gravada. Uma escolha que não pode valer (tecla repetida ou já usada por
-  outro programa, Vigia sem nenhum detector, tecla que não pode ir ao jogo)
-  é recusada ali mesmo, com o motivo, e a anterior continua valendo.
-- Janela > Painel do Controle ao abrir: "Como deixei" (o painel volta como
-  estava), "Recolhido" ou "Aberto". Isso não muda o tamanho da janela.
-- A janela encolhida (enquanto roda ou grava) é a mesma de antes. Ela vai
-  para o canto sem tirar a frente do jogo, também quando a janela grande
-  estava minimizada. Ampliar de volta também não tira o foco do jogo.
-- O Windows desligando ou reiniciando (uma atualização, por exemplo): o
-  MacroTouch nunca segura o desligamento com uma pergunta. Uma gravação em
-  andamento é salva na hora, com o nome padrão (troque depois na Biblioteca).
-- TUDO PELO TECLADO (novidade da 3.1): Tab passa pelo trilho, pelas vagas e
-  pelos botões. No trilho, ↑ e ↓ andam pelos itens (a primeira seta abre os
-  nomes) e Enter ou Espaço abre a página. Enter em Trocar abre a lista: ↑/↓,
-  Home/End e PgUp/PgDn andam pelas automações que cabem na vaga (as apagadas
-  são puladas) e pelo rodapé; → abre os macros de um fluxo e ← os fecha
-  (3.5.19); Enter escolhe, Esc ou Tab fecha, e o foco volta para Trocar.
-  Enter numa linha de vaga escolhe a vaga (vazia, já abre a lista). Segurar
-  Enter age uma vez só. Ao abrir uma página pelo teclado, o foco vai para o
-  primeiro controle dela. Num campo de número, Enter confirma e Esc desfaz o
-  que foi digitado; nos dois casos o teclado fica no campo.
-  Voltando ao app depois de apertar uma tecla dele no jogo, o teclado está
-  no que ficou na tela (nunca numa parte que sumiu).
-- Telas com escala (125%, 150%): o texto e as caixas acompanham a tela em que
-  a janela está, também se você mudar a escala com o app aberto (a janela
-  principal na hora, e as que abrirem depois, como os Passos e as perguntas,
-  já na escala nova). No Windows 11, a janela usa os cantos arredondados e a
-  borda do próprio Windows, na cor do tema.
+Rodar fluxo inicia uma sessão própria, preservando macro e autoclique do
+Controle. O atalho mostrado segue o contexto preparado: Fluxos inicia o fluxo
+selecionado; Controle inicia o item da vaga. Durante execução, o atalho para o
+canal ativo. O emulador pode continuar independente. A pílula mostra macro
+atual, espera, reação, pausa ou recuperação. Ao terminar, a página mostra
+duração, caminho, ações e ponto de parada.
 
+O mapa tem Geral, com visão das caixas e caminhos, e Completo, com cartões e
+imagens. Arraste para deslocar, rode o mouse para zoom e use Ajustar para
+enquadrar. Setas escolhem; Enter abre; +/− aproximam/afastam e 0 ajusta. ⤢
+alterna a maximização da janela. Detalhes pode ser recolhido e sua borda
+arrastada para mudar largura, conservando seleção, zoom e edição. Detalhes
+configura o item escolhido; Como rodar configura o fluxo inteiro, incluindo
+repetição, atalhos, teclado, gravação e limite de recuperações. Ajustes simples
+são imediatos. Avançado abre um rascunho: Aplicar salva, Cancelar descarta;
+trocar item ou sair pergunta como tratar pendências.
 
-ANTES DE USAR O EMULADOR (uma vez só)
-1. Instale o BlueStacks 5 e o jogo.
-2. No BlueStacks: engrenagem (Configurações) > Avançado > ligue
-   "Android Debug Bridge (ADB)".
-   >>> SEM ISSO O MODO EMULADOR NÃO FUNCIONA. <<<
-   Com ele desligado, o BlueStacks 5 não aceita comando nenhum de fora,
-   em nenhuma versão do MacroTouch. O MacroTouch lê essa opção direto da
-   configuração do BlueStacks e avisa "ADB desligado no BlueStacks" só
-   quando ela está mesmo desligada.
-   O chip ao lado do estado, no cartão da automação, mostra se o ADB está ok. Se o BlueStacks
-   abrir o ADB numa porta diferente da de costume (5556 em vez de 5555, por
-   exemplo), o MacroTouch se conecta sozinho a ela. Outro emulador aberto ao
-   mesmo tempo (Android Studio, LDPlayer) não é confundido com o BlueStacks:
-   o app confere qual programa está de fato naquela porta.
-   Por segurança, o MacroTouch só aceita o HD-Adb.exe oficial ao lado de um
-   HD-Player.exe assinado pela BlueStacks/Now.gg; ele não executa um adb solto
-   encontrado no PATH.
-3. VÁRIAS INSTÂNCIAS ABERTAS (Android 9, 11, 13...): o MacroTouch usa a que
-   você usou por último (a última em que clicou) — a janela e o Android dela,
-   sempre da mesma instância. Uma instância fixada "sempre no topo" não passa
-   na frente da que você usou. Traga para a frente a que você quer antes de
-   apertar Rodar ou Gravar. Enquanto um macro roda, ele fica na instância em
-   que começou, mesmo que você troque de janela. A linha do macro diz onde
-   roda ("em BlueStacks App Player 1"), e a dica do chip também. Se o nome da
-   janela não bater com nenhuma instância (duas com o mesmo nome, por
-   exemplo), ele recusa com "Mais de uma instância aberta" em vez de chutar.
-   Com uma janela só na tela e outra instância aberta por trás (escondida),
-   ele usa a da janela, pelo nome dela.
-4. BlueStacks com Android 9 ou 11 recém-aberto: os primeiros toques podem
-   levar alguns segundos (o próprio Android "aquece" o comando de toque). O
-   MacroTouch espera por eles em vez de pular o passo. No Android 13 o toque
-   é imediato.
-   Enquanto o app espera o BlueStacks responder, a vaga diz "Conectando ao
-   BlueStacks" e a janela continua respondendo; apertar Rodar de novo, ou a
-   tecla de gravar, cancela a espera. Até a resposta chegar (ou você
-   cancelar), nada mais começa: nem Gravar, nem Passos, nem páginas.
+CONFIGURAR REAÇÕES E CAMINHOS
+Cada reação define QUANDO aparecer uma imagem, FAZ e DEPOIS.
+- Imagem: escolha uma foto de rodada ou capture no jogo. Marque o recorte e os
+  pontos, quando houver cliques. Precisão define semelhança mínima; Avançado
+  permite onde procurar, ligar/desligar e esperar antes de agir. Mais uma imagem
+  aceita variantes; trocar/remover altera a imagem selecionada, conservando as
+  demais.
+- Faz: Clicar nos pontos marcados, Rodar macro uma vez ou Só olhar (sem entrada;
+  Depois ainda vale). A ordem dos pontos é a ordem de clique.
+- Depois: continuar de onde parou, recomeçar/voltar ao principal, parar, passar
+  a outro macro ou Espera a próxima reação, conforme o contexto. Uma espera não
+  executa passos: observa as reações dela.
+- Caixa de macro: Repete até sair ou Uma vez e espera; nesta última, roda uma
+  vez e observa a tela até uma reação mudar o caminho. Espera ao chegar vale ao
+  entrar por reação, não entre ciclos nem no primeiro início do fluxo. A
+  contagem inicial é a de Ao rodar.
+- + Próximo passo oferece Por uma tela ou, onde couber, Logo depois do passo
+  anterior: cria uma caixa que roda uma vez, com espera inicial ajustável, e
+  permite escolher/gravar seu macro. A sequência só procura o passo seguinte no
+  contexto correspondente.
+- No menu da reação, Pôr no fim da linha permite copiar ou levar para lá; a
+  pergunta explica as mudanças. Remover uma caixa não apaga seu macro.
 
+Reações são avaliadas na ordem mostrada; uma de prioridade maior pode
+interromper outra. Vale no fluxo todo observa também outras caixas, antes das
+reações locais, exceto a ramificação aberta pela própria reação. Em Também olha,
+desligue uma global apenas na caixa que não deve observá-la. O limite é 12
+reações por contexto, contando globais, 200 no fluxo e 20 níveis, com até 60
+caixas de ramificação. Mudanças além dos limites são recusadas. No fluxo comum,
+uma reação pode rearmar quando a imagem some OU após 10 segundos; esse prazo não
+comprova que o jogo aceitou um clique. A recuperação por progresso usa
+verificações adicionais descritas adiante.
 
-MODOS (gaveta "Como rodar", aberta pela linha ⚙ embaixo do cartão)
-- EMULADOR: grava e repete uma sequência dentro do BlueStacks. A janela pode ficar
-  coberta ou minimizada e o mouse continua livre.
-- TELA DO PC: grava e repete uma sequência usando o mouse real, como o TinyTask.
-  O app move o mouse de verdade e
-  clica onde você gravou. Serve para o Roblox de PC e qualquer programa.
-  Nesse modo o mouse fica ocupado enquanto o macro roda e o jogo precisa
-  estar na frente. Se você der alt-tab, o macro PAUSA sozinho e retoma
-  quando o alvo puder ser confirmado de novo. Essa proteção é sempre ligada
-  no PC, independentemente do interruptor da página Se travar.
-- AUTOCLIQUE: é um modo próprio, não uma sequência. Repete o botão escolhido
-  no ponto atual do mouse e não tem passos para gravar. Veja AUTOCLIQUE abaixo.
-  Cada macro lembra em qual modo foi gravado.
-- Na Tela do PC o app grava também o CAMINHO do mouse entre um clique e
-  outro, e ao rodar o cursor percorre esse caminho em vez de pular de ponto
-  em ponto. Arrastar segue a curva que você desenhou. A velocidade acelera
-  o movimento junto com as pausas, como no TinyTask. Macros gravados antes
-  desta versão não têm caminho e continuam pulando; é só regravar.
-  Para voltar ao pulo: página Ao rodar > "Mover o mouse pelo
-  caminho gravado". No Editor, "Mostrar" desenha a trilha sobre o jogo.
-- O macro de Tela do PC fica AMARRADO ao jogo em que foi gravado: o app
-  anota sozinho em qual programa os cliques caíram (Roblox, Palworld...) e
-  mostra a logo dele na lista. Esse macro só roda com aquele jogo na frente;
-  qualquer outra janela pausa, inclusive o próprio MacroTouch. Se o jogo
-  nem estiver aberto, ele avisa em vez de clicar no vazio. Remover essa
-  proteção é uma opção avançada na Biblioteca e pede confirmação.
-  O vínculo é pelo NOME do programa: atualizações do jogo (o Roblox, por
-  exemplo, instala cada versão numa pasta nova) não desfazem o vínculo.
-- Gravações novas amarradas guardam os pontos em relação à área interna da
-  janela do jogo. Se a janela apenas se mover durante a execução, os pontos
-  acompanham depois que a posição estabilizar. Um redimensionamento só é
-  aceito depois de estabilizar e se mantiver a proporção; se for incompatível,
-  o macro permanece pausado. Nada é espremido ou limitado silenciosamente.
-  Macros antigos mantêm suas coordenadas anteriores para não mudar o que já
-  funciona; regrave um antigo se quiser o modo relativo à área interna.
-- A gravação guarda só o que caiu no jogo. Um clique na barra de tarefas,
-  em outro programa, em outra janela do mesmo jogo ou na barra de título
-  (arrastando a janela) é IGNORADO, e o app diz quantos: "2 cliques fora da
-  área do Roblox foram ignorados". O tempo deles fica na pausa, então o
-  ritmo do macro não muda. O nome nessa frase é o jogo ao qual o macro
-  ficou preso: se não for o seu, regrave clicando só nele.
-  Uma gravação feita quase toda na área de trabalho (ícones, pastas) não
-  fica presa a programa nenhum: é salva inteira, como antes.
-- Se a janela do jogo mudar de lugar (ou de tamanho, mantendo a proporção)
-  no meio da gravação, cada clique é ajustado à janela, e todos caem no
-  mesmo ponto do jogo. Um toque continua toque e um arrasto continua
-  arrasto, mesmo com a janela noutro tamanho.
-- Se a janela do jogo fechar com o macro rodando (o Roblox caiu, por
-  exemplo), o macro PARA e diz "Parado: janela do jogo fechou". Abra o jogo
-  e rode de novo. Ele não passa sozinho para outra janela do mesmo programa,
-  porque não tem como saber se é o mesmo jogo (poderia ser um segundo Roblox
-  que você está jogando na mão).
+GRAVAR UMA RODADA E CAPTURAR IMAGENS
+Gravar uma rodada registra fotos do jogo para montar reações depois; não
+substitui gravar os passos de um macro. Na folha, escolha O principal joga
+(executa os macros de verdade) ou Eu jogo (você joga, sem entradas automáticas).
+Ir para o jogo prepara a faixa: com a tecla de gravar configurada, nada começa
+até apertá-la no jogo. Sem essa tecla, vale a contagem de Ao rodar. Depois de
+iniciar, Parar ou a tecla de gravar encerra a rodada.
 
+São até uma foto por segundo; no emulador a captura pode ser mais lenta. Fotos
+iguais não são repetidas, e disco lento pode deixar lacunas indicadas na faixa.
+No PC só captura com o jogo à frente. O limite é 20 minutos, ou antes se faltar
+espaço; uma janela de 1366×728 pode ocupar cerca de 180 MB. Arraste a faixa se
+ela cobrir um clique; não clique nela para jogar. No final, escolha fotos pela
+tira ou pelos Momentos; setas andam uma foto e Tocar reproduz. Momentos indicam
+mudanças visuais, não eventos entendidos pelo app. Criar reação com esta tela
+inicia recorte, ação e destino. Confira ONDE A REAÇÃO NOVA ENTRA: próximo passo,
+extra no fluxo todo ou extra apenas no contexto escolhido. Após salvar, pode
+criar a próxima sem fechar; Voltar ao fluxo/Concluir encerra a edição.
 
-COMO USAR UM MACRO
-1. Abra o MacroTouch.exe. Na gaveta Como rodar (linha ⚙), em Modo, escolha
-   Emulador ou Tela do PC.
-   Deixe o jogo na tela certa.
-2. Com o jogo na frente, Scroll Lock -> começa a gravar NELE (a janela
-   encolhe e vai pro canto). Começou pelo botão Gravar? O primeiro clique no
-   jogo só escolhe o jogo e não entra no macro.
-   Clique no jogo onde o macro deve clicar e use as teclas do jogo, no ritmo
-   que quiser. Segurar e arrastar também são gravados, e o botão direito
-   clica e segura como o esquerdo (arrastar com o direito, que gira a câmera
-   em muitos jogos, ainda não entra).
-   Scroll Lock  -> para de gravar (a janela CONTINUA encolhida, mostrando o
-   que foi gravado; a seta ao lado volta para a janela grande).
-   Veja NOVIDADES DA 3.4 para o que entra e o que não entra.
-3. Pause        -> roda em loop.   Pause -> para.
-4. No Emulador, pode minimizar o BlueStacks e usar o PC à vontade. Na Tela
-   do PC, mantenha o alvo na frente e deixe o mouse para o macro.
+Testar as reações na gravação mostra onde cada imagem seria reconhecida e seus
+quase acertos. Isso não prova tempos, cliques ou foco reais. Capturar no jogo é
+a alternativa sem rodada: espere, congele, recorte, avance, marque a ação e
+salve. O jogo continua atrás da imagem congelada. Cada fluxo guarda a última
+rodada. Ao encerrar normalmente, a nova toma o lugar da anterior. Se parar por
+problema e existir uma anterior, ela fica até você escolher Ficar com esta ou
+criar uma reação na nova. Sem nenhuma foto, a anterior permanece. Ao rodar >
+Gravações dos fluxos configura retenção de 7 dias, 30 dias ou nunca desde a
+última abertura, mostra espaço, abre a pasta e permite apagar gravações.
+Apagá-las não apaga as imagens já salvas nas reações.
 
-PAROU DE OBEDECER? A TECLA DE GRAVAR PARA TUDO.
-Enquanto um macro da tela do PC roda, o mouse é dele: o cursor vai para os
-pontos gravados e você não consegue acertar o botão de parar. Se outro mouse
-ou dispositivo deslocar o ponteiro com o botão PRESSIONADO (no meio de um
-segurar ou arrastar), o MacroTouch solta o botão e para em vez de
-redirecionar a ação. Um tremidinho de 1 ou 2 pixels não conta. No caminho
-entre um clique e outro, com o botão solto, o cursor pode passar por cima
-de qualquer coisa (da janela encolhida do MacroTouch, por exemplo); cada
-clique confere o próprio ponto antes de apertar.
-Com duas vagas, cada uma tem a SUA tecla (a de sempre roda/para a 1ª, a
-terceira tecla roda/para a 2ª), e apertar a tecla da vaga errada NÃO
-para a outra — ela começa o macro daquela vaga.
-Por isso a tecla de gravar, que não serve para mais nada enquanto algo
-está rodando, para TODOS os macros na hora. É a saída de emergência:
-não precisa acertar qual vaga, nem usar o mouse.
-Ela também interrompe imediatamente um teste longo de Segurar/Arrastar aberto
-no Editor e garante a soltura do botão do mouse.
+CONFERIR SEM JOGAR: PRÉVIA, HISTÓRICO E DIAGNÓSTICO
+Prévia percorre caixas, fotos, reações, ações e destinos sem enviar entradas nem
+capturar o jogo. Escolha uma possibilidade para ver Quando → Faz → Depois e
+Seguir. Anterior ou o caminho no alto retorna a caixas visitadas. Sem foto,
+mostra passos; sem reação, explica o fim. Pode avisar se duas imagens
+reconheceriam a mesma foto e qual teria prioridade. Editar reação abre o editor
+existente; Voltar à prévia resolve pendências e relê o que foi salvo. Fechar
+prévia ou Esc encerra. É uma explicação da configuração, não uma prova de
+reconhecimento, foco, câmera, precisão dos cliques, simultaneidade ou tempos.
+Ensaie no jogo.
 
-As teclas funcionam com qualquer janela em foco. Dá pra trocar na página
-Teclas (no trilho): clique no campo e pressione a tecla que quiser,
-inclusive combinações como Ctrl + F8 (bom contra gato no teclado). Depois da
-primeira tecla o segundo campo já fica pronto; clique em qualquer outro lugar
-para sair sem trocar nada. A tecla nova vale assim que você a escolhe: o app
-confere com o Windows na hora e, se outro programa já usa, ou se ela repete
-outra ação, o aviso aparece ali mesmo e a anterior continua valendo, em vez
-de ficar com uma tecla que não responde. A terceira tecla (2ª vaga) só é
-comparada com as outras quando a 2ª vaga existe.
-Uma letra, um número, Espaço ou uma seta como tecla, SOZINHOS ou só com
-Shift, pedem confirmação: enquanto o MacroTouch estiver aberto, essa tecla
-deixa de funcionar em todos os programas, inclusive no chat e nos controles
-do jogo.
-Combinações que o Windows ou os programas já usam também pedem: Ctrl + C
-(copiar), Ctrl + V (colar), Alt + Espaço, Alt com uma letra (os menus) e
-Ctrl + Alt, que em muitos teclados é o AltGr (no ABNT2, AltGr + Q digita "/").
-Presas ao MacroTouch, elas param de funcionar em todos os programas.
-Prefira F1 a F12, Pause ou Scroll Lock.
-Com uma página do trilho na frente (Teclas, Ajuda...), as teclas descansam,
-para você poder digitar e escolher teclas. No jogo elas funcionam, e a tecla
-apertada traz o app de volta ao Controle.
+Desfazer/Refazer no mapa, ou Ctrl+Z/Ctrl+Y com ele focado, atua na edição do
+fluxo nesta sessão, até 40 edições e 32 MiB. Campos de texto conservam seus
+atalhos. Não desfaz ações do jogo nem arquivos de macros compartilhados.
+Trocar/renomear fluxo ou alteração externa reinicia o histórico. Para restaurar
+uma edição, pare a execução. Falha de gravação preserva o histórico.
 
+Diagnóstico explica configuração salva, observações da execução atual e
+registros anteriores em blocos separados. Durante execução, amplie a pílula e
+abra Diagnóstico no Controle. No PC isso pode pausar o fluxo porque o jogo perde
+foco; volte ao jogo quando terminar. Não devolve foco automaticamente nem
+confirma que uma ação foi aceita. Só há score se houve captura medida, e
+execução encerrada não é observação atual.
 
-O QUE MAIS TEM
-- Passos (botão embaixo de Rodar): lista de tudo que foi gravado. Dá pra
-  corrigir posição e pausa, remover e reordenar sem regravar tudo. Fechar no
-  X ou com Esc havendo alteração pendente pergunta antes de descartar.
-  MOSTRAR liga e desliga o mapa. Ligado, cada passo que você clicar na lista
-  aparece sobre o jogo com o caminho dele, ou some, se já estava lá: dá pra
-  ver o 1, o 2 e o 3 juntos, ou só o 4 e o 5. Os passos na tela ganham um
-  olho no fim da linha. "Esconder" desliga. Para ver e mexer em todos de uma
-  vez, use o Editar na tela.
-  Um passo novo nasce dentro da janela do jogo. Se algum número deixar um
-  passo fora dela, o Salvar mostra qual é e o editor continua aberto.
-  Abre também com o jogo fechado, ou com a janela noutro tamanho ou lugar:
-  aí a edição é pelos números, e o mapa sobre a tela espera o jogo aberto
-  como estava na gravação. Se Mostrar ou Editar na tela não puderem mostrar
-  os pontos, um aviso diz o motivo e o que fazer (em geral: deixe o jogo como
-  na gravação e clique de novo). Se o jogo estava minimizado quando os Passos
-  abriram, Mostrar e Editar na tela procuram de novo na hora do clique: não
-  precisa fechar e abrir os Passos.
-- EDITAR NA TELA (botão dentro de Passos) mostra o mapa numerado dos cliques sobre o alvo ao vivo e
-  reduz o editor a uma paleta pequena. A janela principal sai da frente
-  enquanto o mapa está aberto e volta junto com a lista. Na paleta você
-  escolhe o passo anterior ou seguinte, adiciona um clique (ele nasce no meio
-  do jogo, logo depois do passo escolhido, pronto para arrastar), mostra só
-  ele ou todos, arrasta o ponto, desfaz e decide entre Salvar e Cancelar.
-  As SETAS movem o ponto escolhido 1 pixel por vez (Shift + seta: 10 pixels),
-  para acertar onde o arrasto não tem precisão; uma sequência de setas no
-  mesmo ponto é um Desfazer só. Os números do mapa acompanham a escala da
-  tela (a 150%, maiores).
-  Clique vazio é absorvido pelo editor: não vai para o jogo.
-  Se a janela-alvo sumir, mover ou mudar de tamanho durante a edição, a edição
-  visual é interrompida em segurança; abra de novo quando ela estabilizar.
-- Velocidade: 0,5x a 10x. Só encurta as pausas — o toque em si custa ~200 ms
-  no emulador; um aviso aparece quando a velocidade passa do útil.
-- Repetir: Até parar ou por tempo (ex.: 6 horas).
-- Ao rodar ou gravar, a janela encolhe para o canto com a contagem de ciclos
-  (um fluxo mostra o nome dele e uma linha com o que está fazendo; veja a
-  3.5.8). O botão vermelho para (e vira "rodar de novo"); a seta volta para
-  a janela grande. Passa o mouse e ela fica visível por inteiro.
-SE O MACRO TRAVAR (página Se travar)
-São DOIS OLHOS diferentes, e uma só ação. Um vê se ALGUMA coisa muda na
-tela; o outro vê se o que o macro mira continua lá. Quem perceber
-primeiro manda. No modo padrão eles só param o macro e dizem o motivo.
-Se você escolher "Tentar a tecla, depois parar", podem antes enviar somente
-a tecla que você configurou. Cada um dos dois detectores faz no máximo duas
-tentativas e só repete depois de uma nova observação completa.
-- Pausar se o alvo ficar indisponível: pausa se o BlueStacks travar ou, na
-  Tela do PC, se a janela-alvo fechar, sair da frente ou não puder ser
-  confirmada. No PC essa proteção é SEMPRE FORÇADA e não depende do
-  interruptor do Vigia abaixo.
-- Perceber que o macro travou: o INTERRUPTOR GERAL dos dois olhos, e ele
-  VEM DESLIGADO. Assim o app nunca para o seu macro por palpite sem você
-  ter pedido. Desligado, some tudo o que vem depois e o macro roda até
-  você mandar parar, aconteça o que acontecer na tela.
-  Ligue se quiser a proteção contra "macro clicando a noite toda numa
-  tela de erro". Não ligue se o seu jogo fica parado de propósito
-  (AFK, idle): ali a tela não muda mesmo, e ele acabaria parando o macro.
-  O Vigia ligado nunca fica sem detector: desligar o último é recusado ali
-  mesmo, e religar o Vigia com os dois desligados traz "a tela parou" de
-  volta em 10 minutos (o aviso diz).
-- Perceber que a tela parou (padrão 10 min): de tempos em tempos o app
-  compara a tela com ela mesma. Se NADA mudar por tantos minutos, ele
-  age. É o caso do macro clicando atrás de uma janela de erro a
-  madrugada inteira. Coisa pequena (relógio, cursor, uma partícula) não
-  conta como movimento; abrir um diálogo ou mudar de cena conta. No
-  emulador a foto vem de dentro do Android, então funciona com o
-  BlueStacks minimizado. 0 desliga.
-  O número é um PISO: se o seu macro tem ciclo longo (ele mesmo espera
-  minutos parado), o app dá pelo menos três ciclos inteiros antes de
-  acusar. E enquanto o macro está pausado, a conta nem corre.
-  Alguns jogos deixam a captura da tela PARADA num quadro velho enquanto
-  continuam andando: antes de parar, o Vigia confere a própria janela do
-  jogo e, se ela anda, passa a olhar por ela (a linha diz "Vigia olhando a
-  janela do jogo"). Se a captura vier toda PRETA (jogo que recusa ser
-  fotografado), ele não acusa nada e avisa "Vigia sem imagem do jogo";
-  foto preta também não conta como ponto sumido (e pontos pretos de
-  verdade, num jogo escuro, não viram esse aviso). Um jogo que o Windows
-  dá como "Não está respondendo" é olhado pela tela, onde ele está parado.
-- Perceber que os pontos sumiram (só na tela do PC): a tela parada não
-  pega o jogo VIVO com um inventário ou pop-up cobrindo os botões. Para
-  isso o app olha o pedacinho de tela embaixo de cada clique e APRENDE
-  SOZINHO como aquele ponto costuma ficar. Ponto que fica sempre igual
-  (ou alterna entre duas ou três caras) vira referência; ponto que nunca
-  se repete - clique sobre água, fogo, VFX, cenário mexendo - é marcado
-  como instável e o app NUNCA acusa nada nele. Você não precisa saber
-  que o seu macro é assim: ele descobre nos primeiros ciclos.
-  Só reclama quando TODOS os pontos de referência somem ao mesmo tempo,
-  por vários ciclos - a assinatura de "abriu algo por cima".
-- Quando isso acontecer: "Parar o macro" (o padrão, e nunca está errado)
-  ou "Tentar a tecla, depois parar". A tecla é ENVIADA PARA DENTRO DO
-  JOGO, por isso é escolha sua e dá pra trocar na linha de baixo: em
-  muitos jogos quem fecha o inventário é Tab, B ou a mesma tecla que
-  abriu, e no Roblox o Esc ABRE o menu em vez de fechar. Escolha a que
-  serve no seu jogo. No emulador a ação é sempre parar.
-  Não serve uma tecla do próprio MacroTouch (as de gravar e rodar; a da
-  2ª vaga só quando ela existe): enviada ao jogo, ela acionaria o app. A
-  página recusa, e se uma antiga ficou assim, o Vigia não a envia e a
-  mensagem da parada diz por quê.
-Nada disso usa internet nem manda nada pra lugar nenhum: são fotos
-comparadas aqui mesmo. São palpites, não certezas: podem errar e parar
-um macro que estava bem. Se acontecer com você, aumente os minutos,
-desligue o que sobrou ou ponha 0.
-O aprendizado dos pontos existe só na memória durante aquela execução. A pasta
-Macros\.observacao guarda apenas relatórios de diagnóstico (sem capturas de
-tela) para ajudar a entender uma parada; eles se apagam depois de 7 dias.
-- AJUDA (o "?" no fim do trilho): uma página com o essencial em seis
-  cartões — Macro, Autoclique, destinos, Biblioteca, duas vagas e o Vigia. As teclas
-  mostradas ali são as SUAS, não as de fábrica. Embaixo, "Trazer de outra
-  versão..." copia macros e configurações de um MacroTouch antigo.
-- Enquanto roda, a linha do macro mostra os ciclos e o tempo, que anda a
-  cada segundo ("Ciclos: 3 · 01:42").
-- TROCAR (botão embaixo de Rodar): a lista das suas automações, flutuando
-  por cima da janela, sem mudar o tamanho dela. Cada linha mostra onde o
-  macro roda, quantos passos tem e quando foi gravado.
-  A lista segue o MODO escolhido: no Emulador aparecem macros do emulador,
-  na Tela do PC os da tela, e em Autoclique os autocliques.
-  Trocar o Modo não apaga o item que estava na vaga; ele continua
-  na Biblioteca, e cada modo lembra o último item daquela vaga: voltou ao
-  modo, ele reaparece.
-  Todo macro gravado já entra nessa lista com um nome, sozinho. Os arquivos
-  ficam na pasta "Macros", ao lado do MacroTouch.exe.
-- TODO MACRO É SALVO ASSIM QUE VOCÊ GRAVA OU ALTERA. Ele aparece na
-  Biblioteca com nome (Enter aceita o sugerido). Se o disco estiver cheio, a pasta
-  for somente leitura ou o antivírus bloquear a escrita, o app mostra a falha
-  em vez de dizer "salvo" e tenta novamente antes de fechar.
-- REMOVER: deixa a vaga sem automação, sem apagar o arquivo da Biblioteca.
-  A partir da vaga vazia, "Gravar novo macro" cria outro automaticamente.
-  A ação fica no cabeçalho de Automações; uma segunda vaga já vazia também
-  pode ser fechada por "Fechar 2ª vaga" (não apaga nada).
-- REGRAVAR grava por cima do macro atual, e por isso confirma antes; o que
-  ele tinha vai pra Lixeira. Nada é perdido em silêncio.
-- SALVAR CÓPIA (gaveta > Detalhes): guarda uma cópia do macro atual com
-  outro nome, sem mexer no que está na vaga. Bom pra congelar uma versão
-  antes de mexer nos passos.
-- BIBLIOTECA (pasta no trilho): a página com todas as suas automações, com
-  filtro (Todos, Macros, Autocliques, Fluxos); a que está numa vaga aparece marcada
-  "na vaga 1". Ali dá pra renomear, duplicar, mandar para a Lixeira, e
-  importar ou exportar um macro que alguém te mandou. O que muda ali chega
-  na hora à vaga (renomeado continua nela; mandado para a Lixeira sai).
-  "Para a Lixeira" não apaga: o arquivo fica na LIXEIRA, ali embaixo, com
-  Restaurar. A barra à direita da lista arrasta e o clique nela passa uma
-  página; PgUp/PgDn também. Um arquivo preso por um instante (antivírus,
-  OneDrive) é tentado de novo antes de o app dizer que falhou.
-  "Apagar de vez" e "Esvaziar a lixeira" são as únicas coisas que apagam
-  mesmo, e pedem confirmação.
+ENSAIAR NO JOGO
+Ensaiar usa a tela real: O principal joga executa o macro; Eu jogo observa você
+e mostra o que faria. Prepare no jogo pela tecla indicada na faixa. A primeira
+ocorrência de cada reação pergunta: Enter aceita, Esc recusa e a desliga até
+acabar o ensaio; Ajustar o clique permite corrigir pontos. Depois de aceita, ela
+age sozinha no restante do ensaio com o principal. A faixa mostra placar e
+execução; os contornos mostram recortes e cliques. O clique atravessa contornos,
+mas não a faixa: arraste-a se cobrir o jogo.
 
-NOVIDADES DA 3.2: O MACRO QUE OLHA A TELA
-- PROCURAR ESTE BOTÃO (em Passos, escolha um passo de clique): antes de
-  clicar, o passo procura a imagem do botão no jogo e clica onde ela estiver.
-  Serve para o botão que muda de lugar: grave o clique uma vez e capture o
-  botão. "Capturar no jogo" esconde o MacroTouch e mostra uma faixa por cima
-  do jogo; deixe o botão aparecer e aperte a SUA TECLA DE GRAVAR (a mesma de
-  gravar e regravar) ou "Congelar agora": a imagem congela (o jogo segue por
-  trás), você arrasta em volta do botão e, em "Próximo", o número 1 marca
-  onde clicar, no meio do botão (clique dentro do recorte para mudar).
-  Salvar guarda.
-  Para sair da captura sem salvar: Cancelar ou o X da faixa, Esc, Alt+F4, ou
-  a tecla de gravar de novo com a imagem congelada (esta funciona até com o
-  jogo na frente). A faixa fica sempre por cima da imagem congelada, mesmo
-  com o jogo em tela cheia.
-  Onde procurar: "Na tela toda" ou "Perto de onde recortei". Se não achar:
-  "Pular o clique" (o passo não clica às cegas; a pausa dele acontece
-  normal), "Clicar onde gravei" ou "Parar o macro". "Procurar por até" é
-  quanto tempo ele espera o botão aparecer; "Parecido no mínimo" é o quanto
-  a tela precisa se parecer com a captura (85% é o padrão). "Testar agora"
-  procura na tela de agora e diz quanto achou parecido; as janelas do próprio
-  MacroTouch por cima do jogo não entram nessa foto.
-  Na lista de Passos, o passo que procura mostra "procura o botão".
-  Um pedaço liso (sem texto nem desenho) é recusado: ele se parece com
-  qualquer lugar. Um passo de arrastar não procura.
-- FLUXOS (no trilho, embaixo da Biblioteca): um macro principal que roda em
-  ciclo (o farm) e REAÇÕES ao que aparece na tela: "quando a Derrota
-  aparecer, clicar em Tentar de novo"; "quando o boss chegar, rodar o macro
-  da luta"; "quando a energia acabar, parar". Cada reação tem:
-    · a imagem que dispara (escolhida na gravação de uma rodada, ou
-      capturada no jogo, como no Procurar este botão);
-    · o que faz: Clicar (os pontos são marcados na própria captura, na
-      ordem), Rodar macro (um da Biblioteca, uma vez) ou Só olhar;
-    · o que vem depois: "Continua de onde parou" (o principal termina a
-      pausa em que estava e segue do passo seguinte), "Do começo" (o
-      principal recomeça) ou "Para o fluxo".
-  As reações são olhadas de cima para baixo: a de cima vence e pode
-  interromper uma de baixo que esteja agindo; a de baixo espera. Depois de
-  agir, cada reação espera a tela dela sumir (ou 10 s) antes de agir de novo.
-  No alto, numa linha só: o nome do fluxo (clique para abrir a lista dos
-  fluxos; no pé dela, "Novo fluxo" e "Importar um .mtfluxo..."), "+" (novo
-  fluxo), Desfazer e Refazer, "Prévia", "Ensaiar" e "Rodar fluxo", com o
-  atalho contextual ao lado quando cabe, e "⋯": Renomear, Novo fluxo,
-  Importar, Exportar e Mandar para a Lixeira (que sempre pede confirmação).
-  Embaixo do nome, o que é o fluxo aberto (onde roda, quantas reações, o
-  último ensaio). O painel da direita tem duas abas: Detalhes vale para o
-  ITEM escolhido no mapa; Como rodar vale para o FLUXO (jogo, atalho,
-  repetição, limite de recuperação e gravação). A largura do painel muda
-  arrastando a borda dele e fica guardada. A gravação fica no alto do
-  mapa, quando há espaço ("Gravação 2:31": abrir, ou gravar outra rodada).
-  O MAPA fica sobre uma grade quadriculada, como a de um quadro, que
-  acompanha o zoom e o arraste. Ele tem duas vistas, no alto dele: GERAL
-  (as caixas de cima para baixo, o principal no topo; o nome da reação que
-  leva a uma caixa fica na linha até ela, e as que ficam na caixa, em
-  pílulas ao lado; os nomes continuam legíveis de longe) e COMPLETO (o
-  principal à esquerda, no meio das reações, e cada reação num cartão com
-  a tela inteira de onde ela veio, o recorte marcado e o que vem depois).
-  A vista escolhida fica guardada. ✓ é a reação conferida no ensaio e ⚠ a
-  que viu errado. A roda do mouse aproxima e afasta onde o mouse está
-  (até 200%; afastando, até 50% no Geral e 20% no Completo, ou menos se
-  o mapa inteiro só couber assim), arrastar move o mapa e "Ajustar" o
-  centraliza de novo. Pelo teclado: ↑ e ↓ escolhem a
-  reação, Enter abre, + e − aproximam e afastam, 0 é "Ajustar". ⤢, no
-  alto do mapa, amplia a janela para a área de trabalho enquanto a página
-  Fluxos está aberta (nas outras ela volta ao tamanho de antes); ⤢ de
-  novo, ou ⋯ › "Voltar ao tamanho normal", desfaz. Zoom e lugar ficam.
-  Clicar numa caixa abre o cartão dela: o macro (clique para trocar),
-  Editar passos, como roda (Repete ou Uma vez), a espera ao entrar, as
-  reações do fluxo todo que ela também olha, "Nova reação" (da gravação
-  ou capturada no jogo) e, no ⋯, Gravar um macro novo, Esperar a próxima
-  reação e Remover a caixa. Sem principal, a lista para escolher ou gravar
-  um. Clicar numa reação abre o CARTÃO dela, numa coluna: Quando aparecer
-  (a foto da gravação com o recorte e os cliques numerados), "Trocar a
-  imagem" (escolher na gravação, capturar no jogo, mais uma imagem),
-  "Precisão", Faz e Depois (mudam ali mesmo), "Avançado" (onde procurar,
-  desligar, a espera antes de agir) e, no ⋯, Pôr no fim da linha e
-  Remover. A ordem (↑ ↓, "1ª de 2") fica no alto do painel. Os detalhes
-  ficam ao LADO do mapa; Recolher mantém a seleção. Detalhes longos rolam
-  dentro do painel; Tab revela o controle focado. Em telas muito baixas, a
-  página também pode rolar. São até 12 reações por contexto e 200 no fluxo.
-  Os ajustes simples valem na hora. O Avançado abre um RASCUNHO no painel:
-  Aplicar salva; Cancelar descarta. Recolher ou trocar de aba conserva o
-  rascunho. Sair do item ou da página pergunta o que fazer. Se outra janela
-  tiver alterado a reação, o rascunho não sobrescreve essa alteração.
-  O fluxo usa os PRÓPRIOS macros da Biblioteca, não cópias: consertar um
-  macro conserta todos os fluxos que o usam. Renomear o macro na Biblioteca
-  leva o nome novo para os fluxos; mandá-lo para a Lixeira avisa quais
-  fluxos o usam (eles param de rodar até você restaurar ou escolher outro),
-  e "Remover proteção da janela" também diz quais fluxos passam a rodá-lo
-  sem a proteção. Na Lixeira, "Apagar de vez" e "Esvaziar a lixeira" dizem
-  quais fluxos ainda esperam por aquele macro (sem ele, só escolhendo outro
-  na página Fluxos).
-  Para rodar: "Rodar fluxo" na página Fluxos. A seleção preparada é
-  própria: NÃO troca o macro nem o autoclique do Controle. O atalho
-  mostrado inicia o fluxo quando Fluxos é o contexto preparado; ao
-  preparar o Controle, volta a iniciar o macro do Controle. Durante uma
-  execução, a tecla para/cancela o canal ativo, mesmo em outra página.
-  Na Tela do PC, macro e fluxo não usam o mouse ao mesmo tempo. O emulador
-  continua independente. A pílula e o relatório mostram as reações.
-  O principal do PC precisa estar preso ao jogo; macros de reação devem
-  ser do mesmo jogo. Fluxos antigos já selecionados no Controle continuam
-  compatíveis, mas não é mais necessário "pôr na vaga" para começar.
-  No emulador, o fluxo olha a tela pelo ADB (funciona com o BlueStacks
-  coberto), um pouco mais devagar (perto de uma vez por segundo).
-- MACRO USADO POR FLUXO: salvar os Passos ou regravar um macro que algum
-  fluxo usa SEMPRE pergunta: "Salvar nos dois" (o macro e os fluxos ficam com
-  a versão nova) ou "Salvar como cópia" (a versão nova vira "Nome 2"; os
-  fluxos continuam com a de antes). Com um fluxo na vaga, a cópia passa a ser
-  o principal só daquele fluxo. Fechar a pergunta sem escolher fica com a
-  cópia: nada compartilhado muda e nada do que você fez se perde.
-- ENSAIAR NO JOGO (botão na página do fluxo): um ensaio antes de deixar o
-  fluxo sozinho. Primeiro abre a folha do ensaio (como pergunta, que teclas
-  usa) e você escolhe quem joga:
-    · "O <principal> joga" (recomendado): o macro principal roda de verdade.
-      Cada reação, na PRIMEIRA vez que aparecer, pausa tudo e pergunta:
-      Enter = "Certo, pode fazer"; Esc = "Não é isso" (ela fica desligada
-      até o fim do ensaio e a imagem em que se confundiu fica guardada);
-      "Ajustar o clique" abre a imagem congelada para mudar os pontos.
-      Depois de conferida, ela age sozinha no resto do ensaio.
-    · "Eu jogo": nada é clicado. Você joga com a mão e o ensaio pergunta se
-      cada tela é a certa, mostrando o que faria.
-  Uma faixa fica por cima do jogo, na borda que não tem cliques (ou fora do
-  jogo, se não couber), com o placar do ensaio e o que roda agora; contornos
-  mostram onde cada reação olha e onde ela vai clicar. A faixa e os
-  contornos ficam FORA das imagens que o fluxo compara, e o clique atravessa
-  os contornos. A faixa não deixa o clique passar: se ela cobrir um clique do
-  fluxo, arraste-a pela barra de cima (ela avisa); arrastada, fica onde você
-  a pôs.
-  DEIXOU PASSAR? Viu uma tela que devia ter disparado uma reação e nada
-  aconteceu: aperte a TECLA DE GRAVAR. O mouse para, a imagem congela e a
-  faixa mostra o quanto cada reação achou parecido (a marca na barra é o
-  mínimo). Escolha a reação e "Esta também é ..." (ela passa a valer para as
-  duas imagens) ou "Capturar de novo" (recorte à mão); "Foi engano" só
-  continua. A tecla de gravar apertada DE NOVO (ou durante uma pergunta)
-  para tudo, como sempre. Com a OUTRA VAGA rodando ao mesmo tempo, a tecla de
-  gravar continua sendo só a de parar tudo (a outra vaga pode estar usando o
-  mouse): use o botão "Deixou passar" da faixa. A tecla de rodar da vaga, ou
-  Parar na faixa, termina o ensaio.
-  No fim vem o resultado: o que viu errado primeiro (com Ajustar), o que não
-  apareceu e o que foi conferido, e dá para ensaiar de novo, voltar ao fluxo
-  ou rodar de verdade. O ensaio usa a vaga do Controle só enquanto dura: no
-  fim ela volta a ter o que tinha. "Rodar de verdade" inicia uma sessão
-  do fluxo sem substituir a escolha do Controle. Na página, o mapa marca cada reação
-  (✓ conferida, ⚠ viu errado) e o cartão da que viu errado diz com o que
-  ela se confundiu e mostra essa imagem. Mudar a imagem, onde procurar ou o
-  que ela faz tira a marca: pede um ensaio novo.
-- EXPORTAR E IMPORTAR FLUXOS: o ícone Exportar na página Fluxos gera um
-  arquivo .mtfluxo com o fluxo e uma cópia de cada macro que ele usa; a
-  gravação fica neste PC. "Importar um .mtfluxo..." (no pé da lista dos
-  fluxos, no alto da página) traz tudo: um macro igual a um que você já tem
-  é reaproveitado; um diferente com o mesmo nome entra numerado ("Farm 2")
-  e o fluxo aponta para ele. As marcas de ensaio não vêm junto (as imagens
-  foram de outro computador): ensaie antes de deixar sozinho. "Trazer de
-  outra versão" traz os fluxos e a gravação de cada um.
-  Se faltar um macro no arquivo (ou ele vier vazio, ilegível, ou for um
-  autoclique), o fluxo vem assim mesmo, com aquela parte vazia: o app diz o
-  que faltou e oferece "Resolver agora", que abre a lista para escolher um
-  macro seu. Ele nunca usa sozinho um macro seu só porque tem o mesmo nome.
-  "Trazer de outra versão" faz o mesmo e avisa no resumo.
-- Enquanto um fluxo (ou um passo que procura o botão) roda na Tela do PC, a
-  janela do MacroTouch (também a encolhida) fica fora das fotos da tela: por
-  cima do jogo, ela atrapalharia a busca. Nesse tempo ela também não aparece
-  num print ou numa gravação da tela. Quando o fluxo para, ela volta a
-  aparecer.
+Se uma tela deveria agir e não agiu, aperte a tecla de gravar para Deixou
+passar: o app pausa, congela a foto e compara as reações. Esta também é...
+adiciona a variante; Capturar de novo refaz o recorte; Foi engano continua.
+Apertar a tecla de gravar de novo, ou durante uma pergunta, para tudo. Com outra
+vaga rodando, a tecla de gravar permanece somente parada de emergência: use
+Deixou passar na faixa. A tecla de rodar ou Parar encerra o ensaio. O resultado
+separa o que foi conferido, confundido ou não apareceu e permite ajustar/ensaiar
+novamente. A vaga usada temporariamente volta ao que tinha; Rodar de verdade
+inicia a sessão de fluxo. Alterar uma reação pode invalidar a marca de ensaio.
 
-NOVIDADES DA 3.3.5 (fluxo incompleto entra, e avisa)
-- Importar um fluxo sem algum dos macros que ele usa (faltou no arquivo,
-  veio vazio, ilegível, com ações inválidas ou é um autoclique) não é mais
-  recusado: o fluxo entra com aquela parte vazia, o app lista o que faltou
-  e o motivo, e "Resolver agora" abre a lista para escolher um macro seu
-  (o principal primeiro). A parte vazia nunca aponta sozinha para um macro
-  seu com o mesmo nome, e uma reação sem macro fica de fora ao rodar, com
-  aviso. Um arquivo danificado (não é de fluxo, versão desconhecida, fluxo
-  ilegível) continua recusado inteiro.
-- "Trazer de outra versão" faz o mesmo com os fluxos: vêm com a parte que
-  não veio vazia, e o resumo diz qual.
-- Exportar um fluxo com um macro que não está mais na Biblioteca avisa que
-  quem importar recebe o resto e o aviso do que faltou.
+RECUPERAR UM FLUXO SEM PROGRESSO
+Opcional e só no PC. No Avançado de uma reação local, Se travar define o prazo
+ativo sem nova reação visual. Escolha Faz: Só olhar e Depois: Passa para uma
+espera. Ensine nessa espera imagens próprias de recuperação; cada uma pode ter
+no máximo um ponto de clique. Uma imagem distinta, sem clique, deve reconhecer o
+lobby/início e voltar ao principal. Configure o limite de recuperações no Como
+rodar do fluxo e o prazo para concluir cada recuperação. Zero em Se travar
+desliga o gatilho.
 
-NOVIDADES DA 3.3.4 (correções de fluxos e de arquivos)
-- As reações continuam sendo avaliadas enquanto um passo procura seu botão.
-  Uma reação de parada pode interromper essa busca antes do clique de
-  fallback. Ao retomar um passo ainda não executado depois de uma reação,
-  pausa ou perda de foco, a busca recomeça com uma foto nova e o tempo de
-  espera completo. Não é usado um resultado anterior à interrupção.
-- No PC, confirmar que o jogo continua na frente não força outra foto a
-  cada passagem pelo laço: a observação respeita a cadência visual.
-- Um macro usado como reação respeita sua própria velocidade nos arrastos.
-  Fluxos também reproduzem os trajetos entre cliques quando a opção de
-  seguir o caminho gravado está ligada.
-- A busca visual diferencia candidatos com o mesmo desenho e cores
-  distintas. Na gravação, mudar o recorte ou a foto invalida imediatamente
-  a contagem anterior: Próximo só libera depois da análise atual.
-- Importar um fluxo não troca mais um macro que faltou no arquivo por um
-  seu com o mesmo nome (na 3.3.4 o arquivo incompleto era recusado; desde a
-  3.3.5 ele entra com a parte vazia, veja acima).
-- Renomear um macro também atualiza seus fluxos dependentes. Se houver
-  falha, a operação preserva os arquivos necessários e informa o problema;
-  não conclui silenciosamente deixando referências ao nome que sumiu.
+O motor exige a imagem ensinada e duas observações antes de agir na recuperação;
+antes do clique, captura de novo e exige o local ensinado. Não inventa ações nem
+executa um macro de recuperação. O clique não tem variação aleatória. Duas
+tentativas sem avanço, prazo ou limite esgotado, captura falha, perda de foco
+durante clique incerto ou tela não reconhecida param o fluxo. Pausas/foco
+perdido não consomem o prazo ativo da etapa. Ensine outra imagem para um popup
+em posição diferente. Isso não valida a cena antes de todo clique comum: um
+lobby inesperado ainda pode receber cliques antes do prazo. Evite ações
+perigosas sem supervisão. A tecla genérica da página Se travar não é enviada
+durante um fluxo com esta proteção.
 
-IMPORTANTE: fluxos são automações por reconhecimento de imagens, não uma
-garantia contra qualquer clique indevido. Uma falha de captura pode impedir
-que uma reação seja reconhecida. Ensaie depois de alterar o fluxo e não
-trate uma rodada de testes como garantia de funcionamento sem supervisão.
+VIGIA DO MACRO: PÁGINA SE TRAVAR
+Perceber que o macro travou vem desligado. Ligado, exige ao menos um detector:
+- Tela parou: compara imagens ao longo do prazo; pequenas partículas não contam
+  como progresso. O prazo tem piso de três ciclos do macro e não corre durante
+  pausa. No emulador funciona com a janela minimizada.
+- Pontos sumiram (PC): aprende pontos visuais estáveis nos primeiros ciclos e só
+  reclama se todas as referências somem por vários ciclos. Pontos instáveis não
+  são usados como prova.
 
-NOVIDADES DA 3.3.3 (trocar a imagem de uma reação, a captura e as perguntas)
-- A janela "Avançado" da reação tem as duas maneiras de trocar a imagem,
-  as mesmas do cartão: "Escolher na gravação" (abre a gravação na foto de
-  onde a imagem veio, com o recorte e o clique de antes; no fim, "Usar esta
-  imagem" volta para a reação) e "Capturar no jogo". Nada é gravado até o
-  OK da janela; Cancelar desfaz. A janela ficou em blocos (Imagem, Onde
-  procurar, O que faz) e mostra a imagem como o cartão: a foto em volta do
-  recorte, com o clique e o momento da gravação.
-- Corrigido: "Capturar de novo" no Avançado trocava a imagem, mas a reação
-  continuava dizendo "foto de 1:14", e o cartão mostrava a foto antiga da
-  gravação com o recorte novo desenhado nela.
-- A captura pelo jogo diz de quem é, mostra os passos (Congelar, Recortar,
-  Clicar), a imagem de agora (a tela que você está esperando) e o que fazer
-  em letra grande. "Capturar agora" virou "Congelar agora" (ou a sua tecla
-  de gravar), e o "Capturar de novo" da barra virou "Congelar de novo".
-- Recorte e cliques em dois passos, como na janela da gravação: primeiro
-  só o recorte (um clique solto na imagem não marca ponto), com um aviso de
-  se ele serve; "Próximo" leva aos cliques, e aí o recorte não mexe mais.
-  O recorte de antes vem marcado; se você fizer outro, ele fica tracejado,
-  de referência. No botão de um passo, o clique já vem no meio do botão.
-  No passo dos cliques, Desfazer também tira os cliques que já vinham de
-  antes, do último para o primeiro.
-- O aviso "Imagem congelada" e a etiqueta da foto, na janela da gravação,
-  saem de perto do mouse: não cobrem o canto do jogo que você quer recortar.
-- As perguntas do app ganharam uma caixa nova: a pergunta como título, o
-  nome do que muda à parte, o que acontece em palavras e a ação sempre à
-  direita, com o Cancelar ao lado. Na Biblioteca, o botão vermelho vinha
-  primeiro; agora vem por último, como no resto do app.
-- A janela "Procurar este botão" também ficou em blocos (Botão, Onde
-  procurar, Se não achar).
+Se a captura vier preta ou indisponível, o app avisa e não a interpreta como
+prova de travamento ou desaparecimento. Quando possível, verifica a própria
+janela do jogo para evitar usar uma captura parada. Escolha Parar o macro ou, no
+PC, Tentar a tecla, depois parar. Configure uma tecla adequada ao jogo; Esc pode
+abrir um menu em vez de fechá-lo. Teclas do próprio MacroTouch são recusadas. As
+tentativas são limitadas e dependem de novas observações. No emulador, a ação é
+parar. Esse Vigia é diferente da recuperação por etapa. Pode errar; jogos AFK ou
+telas estáticas legítimas exigem prazo maior ou detector desligado. O
+aprendizado fica na memória; relatórios sem fotos em Macros\.observacao são
+removidos após sete dias.
 
-NOVIDADES DA 3.3.2 (correções do primeiro teste da 3.3.1)
-- Corrigido de vez: depois de uma gravação, a janela do MacroTouch ficava
-  fora dos prints da tela (saía preta) até o app ser fechado. A correção da
-  3.3.1 não bastava: com a janela escondida, o Windows recusa a mudança.
-  Agora ela volta aos prints assim que reaparece, e confere de novo sempre
-  que você volta ao app.
-- Na janela da gravação, ao criar uma reação (ou em "Escolher na
-  gravação"), o passo dos cliques também tem "Cancelar": antes, só havia
-  "Salvar".
-- "Ficar com esta" diz que a gravação de antes "saiu do fluxo" (ela só é
-  apagada quando nenhum outro fluxo a usa).
+TECLADO NA TELA
+Em Janela, escolha Ao gravar, Ao rodar ou ensaiar um fluxo e Ao rodar um macro.
+A última opção vem desligada; autoclique não mostra teclado. Os atalhos em Como
+rodar do Controle/Fluxos alteram as mesmas opções. Escolha tamanho,
+transparência, posição ou Onde eu deixar; Ajustar no jogo permite
+arrastar/redimensionar antes de gravar. Durante a rodada, fica passivo: não tira
+foco nem bloqueia cliques. As teclas acendem brancas enquanto pressionadas e
+deixam uma borda verde passageira ao soltar; o mouse indica seu botão. Duas
+vagas contribuem independentemente, conforme suas opções. Solicita ao Windows
+exclusão das capturas compatíveis; isso não é garantia sobre qualquer gravador
+externo ou driver. Se não puder excluí-lo, fica oculto durante a captura da
+rodada.
 
-NOVIDADES DA 3.3.1 (correções do primeiro teste da 3.3)
-- "Gravar uma rodada" e "Ensaiar no jogo" abrem uma FOLHA do fluxo: de qual
-  fluxo é, quem joga (dois cartões: o principal joga, ou "Eu jogo") e, na
-  gravação, o que ela ocupa (até 1 foto por segundo, só a janela do jogo,
-  até 20 minutos, cerca de 180 MB) e como para. O convite "Comece gravando
-  uma rodada" da página ficou curto: esses números estão só na folha.
-- A gravação não passa mais pelo Controle: a janela some da página Fluxos e
-  volta para ela, do mesmo tamanho (sem virar a tira), e a VAGA do Controle
-  volta a ter o que tinha antes. O Ensaiar também devolve a vaga no fim.
-- A contagem regressiva de Configurações › Ao rodar vale para a gravação:
-  acima de 0, a faixa conta os segundos (no PC, com o principal jogando, ela
-  diz "Solte o mouse"). Em 0, o principal começa no clique: solte o mouse
-  logo depois (uma mão mexendo o mouse faz o primeiro clique não chegar ao
-  jogo, e a gravação para sozinha).
-- A FAIXA da gravação diz de qual fluxo ela é e mostra a última foto tirada
-  e quanto falta para os 20 minutos.
-- A janela da gravação tem "Gravar de novo" (abre a folha com a mesma
-  escolha). Se a gravação PAROU SOZINHA (um clique que não chegou ao jogo, o
-  jogo fechou, o disco encheu), a janela diz o motivo, e a gravação de antes
-  continua no fluxo até você escolher "Ficar com esta" (ou criar uma reação
-  nela). Fechando sem escolher, fica a de antes.
-- Com a janela da gravação aberta, as teclas de rodar e de gravar não fazem
-  nada (nada começa por trás dela), mas agora avisam: apertadas no jogo, a
-  janela vem para a frente e diz o que fazer.
-- O MAPA ganhou a grade e cartões maiores, separados e do mesmo tamanho, com
-  a tela inteira de onde cada reação veio (veja FLUXOS).
-- Tentativa de corrigir a janela fora dos prints depois de uma gravação
-  (ela saía preta): não bastava; corrigido de vez na 3.3.2.
+COMPARTILHAR E GUARDAR DADOS
+Exportar um macro gera um arquivo para importar pela Biblioteca. Exportar um
+fluxo gera .mtfluxo com imagens e cópias dos macros usados; a gravação da rodada
+fica neste PC. Dados iguais são reaproveitados e nomes diferentes/conflitantes
+são resolvidos sem trocar arquivos existentes. Se faltar um macro, o fluxo pode
+entrar incompleto, com aviso e Resolver agora; o app não escolhe outro apenas
+por ter o mesmo nome. Arquivo danificado ou de formato desconhecido é recusado.
+Marcas de ensaio não vêm de outro computador: confira janela, tamanho, câmera e
+pontos e ensaie após importar. Compartilhe só o exportado ou o ZIP de
+distribuição; a pasta de uso contém dados pessoais. Mantenha backup de Macros,
+Fluxos, Gravações, Lixeira e settings.json. Não edite arquivos enquanto o
+programa grava. Versões antigas podem recusar formatos novos ou perder passos ao
+salvá-los; para compartilhar, prefira a mesma versão do aplicativo.
 
-NOVIDADES DA 3.5.11: FLUXOS INDEPENDENTES E PAINEL RECOLHÍVEL
-- O mapa mantém grade, imagens e forks, com menos espaço vazio. Detalhes
-  ficam ao lado (ou abaixo em tela estreita), nunca sobre o mapa.
-- Como rodar configura o fluxo inteiro; Detalhes configura só o item
-  selecionado. Avançado usa o mesmo editor das janelas, com Aplicar e
-  Cancelar, rascunho preservado ao recolher e escolha explícita ao sair.
-- Rodar, Ensaiar e Gravar rodada preservam o macro/autoclique do Controle
-  e reutilizam o motor existente. O atalho mostrado na página é contextual;
-  durante uma execução, para/cancela o canal, independentemente da página.
-- Exportar e Lixeira são ícones próprios. Não é preciso pôr fluxo na vaga.
-- Biblioteca ganhou Fluxos e abre cada macro/reação no ponto do editor.
-  Macros novos gravados dentro do fluxo são organizados com origem
-  explícita. "Mostrar também em Macros" é reversível e não move arquivo.
-  Macros antigos não são ocultados por inferência. Usar em mais de um
-  fluxo continua compartilhando o mesmo arquivo e as confirmações atuais.
-- O catálogo de organização é local e separado dos macros/fluxos. Nenhum
-  formato existente mudou. O estudo da câmera permanece pausado.
-
-As novidades abaixo descrevem o histórico de versões. Para a interface
-atual e a forma de iniciar fluxos, valem as instruções da 3.5.11 acima.
-
-NOVIDADES DA 3.5.10: MAPA CENTRAL E DETALHES RECOLHÍVEIS
-- O mapa, com seus caminhos, imagens e ramificações, continua sendo a base
-  do editor. O painel de detalhes passa a ter um único lugar acima dele;
-  não existe mais um segundo cartão cobrindo a grade.
-- Recolher/Mostrar detalhes conserva a seleção e a edição. Ampliar mapa /
-  Voltar ao editor conserva o zoom, a posição observada e o painel aberto
-  ou fechado. Clicar no mapa não força um painel recolhido a abrir.
-- Detalhes longos rolam dentro do painel, com indicação visível; Tab traz
-  o controle focado para a vista. Exportar, pôr na vaga sem rodar e Lixeira
-  ficam em Opções. Rodar e Ensaiar continuam separados e visíveis.
-- As reações mostram Quando / Fazer / Depois. As setas explicam a
-  prioridade. No principal, "Espera ao voltar ou reiniciar" não altera a
-  contagem inicial; nas ramificações, a espera é ao entrar por reação.
-- A área interna das páginas respeita o tamanho realmente dado pelo
-  Windows em escala alta. Mostrar no mapa localiza também uma reação fora
-  da vista; um arquivo ilegível não prende o usuário no mapa ampliado.
-- Sem alteração de motor, formato dos arquivos ou estudo da câmera.
-
-NOVIDADES DA 3.5.9: UM PASSO LOGO DEPOIS DO OUTRO, O QUE CADA PASSO OLHA E
-A PÍLULA NUMA LINHA
-- "+ PRÓXIMO PASSO" PERGUNTA COMO O PASSO COMEÇA: "Por uma tela" (como
-  antes: o fluxo espera uma tela aparecer e age nela; você a recorta na
-  gravação) ou "Logo depois do passo N" (sem tela nenhuma: um macro roda
-  sozinho depois do passo N). "Cancelar" não muda nada.
-  Com "Logo depois", o passo N passa para uma caixa nova (a espera vazia
-  do fim da linha vira essa caixa), que nasce "roda 1 vez e espera" e com
-  3 s de "espera ao chegar" (mude no cartão dela, até 60 s). A lista dos
-  macros abre na hora: escolha um ou grave um novo. No mapa, a caixa diz
-  "depois do passo N · K passos". Exemplo: o passo 2 clica na carta e,
-  3 s depois, o macro do lobby roda sozinho; o fluxo segue esperando o
-  próximo passo.
-  A pergunta só aparece onde o passo novo pode vir logo depois: quando a
-  linha acaba num macro (que já roda logo depois do passo) ou ainda não
-  tem passo, o "+" vai direto para a tela, como antes.
-- O QUE CADA PASSO TAMBÉM OLHA: debaixo de cada caixa do mapa (e do
-  principal), "também olha: Carta, Desconectou" diz as reações de todo o
-  fluxo olhadas ali (com nomes demais, "também olha: 3 de todo o fluxo").
-  De longe (zoom baixo), a frase termina em "…" na coluna da caixa; de
-  perto, aparece inteira.
-- NÃO OLHAR NESTE PASSO: no cartão da caixa (clique nela no mapa),
-  "Também olha:" tem uma chave para cada reação de todo o fluxo.
-  Desligada, ela não é olhada naquela caixa ("Carta · não olha aqui"; no
-  mapa, "· sem Carta"); as outras caixas continuam olhando. Não existe
-  "vincular a todos": ligada é o padrão, e você só desliga onde não quer.
-  Dentro da própria ramificação ela já não era olhada, e não aparece ali;
-  a desligada no fluxo inteiro e a que ainda não tem imagem (que a rodada
-  deixa de fora) também não. O ensaio segue a mesma regra.
-  Um fluxo com alguma reação desligada numa caixa é gravado de um jeito
-  que a 3.5.8 e as anteriores não abrem (dizem "arquivo ilegível"), em vez
-  de olharem a reação onde você desligou. Sem nada desligado, ele continua
-  abrindo nelas.
-- A LINHA DA PÍLULA NUMA LINHA SÓ: "Parou rodando o inicio · rodou 00:00"
-  (antes, o "rodou 00:00" descia para uma segunda linha e a pílula
-  crescia). A pílula fica do tamanho de sempre enquanto a linha cabe, e
-  alarga só o que precisa para uma linha mais comprida; passando de
-  560 px, a frase quebra (nada é cortado). Vale para todas as linhas do
-  fluxo: rodando, esperando, recusado, pausado e parado. Para o nome do
-  fluxo, a pílula também alarga, até os mesmos 560 px; um nome maior que
-  isso termina em "…" (o nome inteiro aparece parando o mouse em cima).
-- A ESPERA AO CHEGAR NA PÍLULA: chegando numa caixa com espera, a pílula
-  diz "Esperando 3 s · depois roda o lobby" e vai contando, em vez de
-  parecer parada. No começo do fluxo a espera do principal não vale (como
-  antes) e não é dita.
-- A LINHA "REAÇÃO EXTRA" DO MAPA diz onde a reação vale: "só aqui, com o
-  passo N" na caixa e "só no começo, com o passo 1" no principal (antes,
-  "olhada junto do passo N", que parecia valer no fluxo todo).
-- "PAROU AQUI" com uma caixa logo acima: a caixa onde o fluxo parou ganha
-  espaço em cima, e a etiqueta não cobre mais a caixa de cima nem o
-  "também olha" dela.
-
-NOVIDADES DA 3.5.8: RODAR O FLUXO PELA PÁGINA E SABER ONDE ELE PAROU
-- "RODAR FLUXO" NA PÁGINA FLUXOS, à direita de "Ensaiar no jogo": o fluxo
-  vai para a vaga em que já está (ou para a vaga selecionada), a janela
-  volta ao Controle e ele começa como o Rodar de lá. A página fecha antes de
-  rodar de propósito: é no Controle que a tecla de emergência fica armada.
-  Quando o fluxo está numa vaga, a faixa diz "na vaga" (com duas vagas, "na
-  vaga 2") e o botão mostra a tecla dessa vaga. Sem o macro principal, ele
-  fica desligado.
-- "USAR NA VAGA" VIROU "SÓ PÔR NA VAGA", com o ícone de uma bandeja: ele não
-  roda nada (o ▶ fazia parecer que rodava); a dica do mouse diz o que faz.
-  Pelo mesmo motivo, "Usar este macro", na Biblioteca, perdeu o ▶.
-- SE O FLUXO NÃO PUDER RODAR depois que a página fechou (o jogo fechado, um
-  macro que sumiu, uma reação com problema, o BlueStacks fechado), a página
-  volta e diz por quê; quando o problema é de uma reação, "Mostrar no mapa"
-  a escolhe. Antes, o aviso ficava no Controle, longe do fluxo.
-- A PÍLULA (a janela pequena do canto) mostra o nome do fluxo e, embaixo,
-  uma linha com o que ele está fazendo: "Rodando o posicionamento 1 ·
-  repete até o passo 2", "Esperando o passo 2 · o inicio terminou", "Passo
-  1 apareceu · 1 clique, passa para o posicionamento 1", "Carta (extra)
-  apareceu", "Pausado · Roblox saiu da frente · estava esperando o passo
-  2", "Recuperando · tentativa 1 de 2". A pílula cresce o quanto precisar:
-  nada é cortado. Com duas vagas, a linha diz de qual vaga é.
-- QUANDO O FLUXO PARA, a pílula fica com o que aconteceu ("Parou rodando o
-  posicionamento 1 · rodou 03:41", "A reação Morte parou o fluxo",
-  "Parado: janela do jogo fechou · estava esperando o passo 2", este em
-  amarelo) e o botão roda de novo. Se você rodar de novo e o app recusar,
-  a linha diz a recusa inteira e o que fazer. A seta de voltar à janela
-  abre a página do fluxo; rodado pela página sem a pílula, ela volta sozinha
-  no fim.
-- NA PÁGINA, UM RESUMO DE COMO TERMINOU, abaixo da faixa: o título, quanto
-  tempo rodou, os passos feitos, quantas vezes cada reação extra agiu e
-  quem parou ("você parou", ou o problema), e o caminho pela linha
-  (inicio ✓ → Passo 1 ✓ → posicionamento 1 ■ → Passo 2 …). O mapa abre
-  perto de onde parou, com "parou aqui" na caixa, "esperava este" no passo
-  que ele esperava, ✓ nos passos feitos e "agiu N×" nas reações extras.
-  O ✕ do resumo tira o resumo e as marcas. O resumo acompanha o fluxo
-  renomeado e some quando ele vai para a Lixeira ou roda de novo.
-- O CONTROLE COM UM FLUXO NA VAGA: a marca FLUXO ao lado de "Selecionada ·
-  vaga 1", "começa pelo <principal> · N reações", o botão "Rodar fluxo" e
-  os blocos "Ver no mapa" (abre o fluxo na página Fluxos), "Ensaiar" e
-  "Trocar". Um macro comum continua com "Passos", "Regravar" e "Trocar".
-  A frase do Controle e a do alto do mapa dizem "roda uma vez" quando o
-  principal roda uma vez (diziam "roda em ciclo").
-- A CÂMERA BETA (3.6.0) não é oferecida nesta versão: o estudo está pausado.
-  Um macro que já tenha câmera ensinada na 3.6.0 continua pedindo o ajuste
-  da câmera antes de rodar (rodá-lo sem a câmera clicaria fora do lugar).
-
-NOVIDADES E CORREÇÕES DA 3.5.7
-- VIGIA POR ETAPA, OPCIONAL E SÓ NA TELA DO PC: no Avançado de uma reação
-  visual da etapa, "Se travar" define quantos minutos ativos ela pode ficar
-  sem uma nova reação visual (10 sugeridos). Essa reação deve ter Ação:
-  Não clicar e Depois: Passa para uma espera. Ensine nessa espera, com
-  capturas próprias, cada tela de recuperação e no máximo um clique para
-  cada carta. Uma carta distinta, sem clique, reconhece o lobby/início e
-  volta ao principal. O botão Limites do fluxo ajusta quantas recuperações
-  podem ocorrer na rodada; cada gatilho tem um prazo para terminar.
-- A recuperação não inventa cliques nem roda outro macro. Ela só age depois
-  de duas observações da imagem ensinada; antes de clicar, fotografa de
-  novo e exige que a imagem permaneça no lugar em que foi ensinada. O
-  clique usa exatamente o ponto marcado, sem variação aleatória. Duas
-  tentativas sem avanço, prazo vencido, captura falha, perda de foco durante
-  um clique incerto, ou tela não reconhecida fazem o fluxo PARAR. O tempo
-  de uma pausa ou de foco perdido não consome o prazo da etapa. Para outra
-  posição ou variante de popup, ensine outra carta; um clique de recuperação
-  usa uma imagem só e procura perto do local marcado. "0" desliga o gatilho
-  sem apagar o ramo em edição.
-- IMPORTANTE: isto observa progresso de etapas e limita uma recuperação
-  ensinada. Não é uma garantia de que cada clique normal do macro está na
-  cena certa. Um lobby inesperado ainda pode receber cliques antes de o
-  prazo expirar; ensaie o fluxo e não use ações perigosas sem supervisão.
-  O Vigia antigo em Configurações > Se travar continua separado; sua tecla
-  genérica de recuperação não é enviada durante este fluxo protegido.
-- FLUXOS: um fluxo sem principal deixa escolher PC ou Emulador antes de
-  gravar. A faixa da gravação ficou menor. "Eu jogo" põe a faixa no topo e
-  acende no teclado na tela as teclas e botões que você realmente aperta.
-  No Depois, "Nada" mantém a etapa; "Passa para uma espera" muda de etapa.
-  Ação sem clique agora diz "Não clicar"; espera vazia avisa que ficará
-  parada. Depois de salvar reações, "Concluir" confirma a saída da janela.
-  Uma reação global ainda vale em todas as etapas: desligá-la só em algumas
-  caixas não foi implementado. Para regras diferentes por etapa, crie
-  reações locais, mesmo que usem a mesma imagem. (Na 3.5.9 dá: veja
-  "Não olhar neste passo".)
-- TECLADO NA TELA: em Janela, escolha lugar, transparência ou "Onde eu
-  deixar". "Ajustar no jogo" permite arrastar e redimensionar antes de
-  gravar; durante a gravação e a rodada, volta a ser passivo, deixando os
-  cliques passarem. Se o Windows não permitir excluí-lo das capturas, ele
-  fica oculto durante a gravação em vez de contaminar as fotos.
-
-NOVIDADES E CORREÇÕES DA 3.5.6
-- A GRAVAÇÃO TEM SAÍDA: depois de salvar uma reação nova, um quadro verde
-  diz o que foi salvo ("Passo 3 salvo") com dois botões: "Criar o passo 4"
-  (recorta a foto que está na tela) e "Voltar ao fluxo". O botão do pé,
-  que dizia "Fechar", também diz "Voltar ao fluxo" (Esc continua fechando).
-- ONDE A REAÇÃO NOVA ENTRA virou uma lista sempre à vista, cada lugar com o
-  que ele faz, em palavras inteiras (a caixinha cortava as opções):
-    · "Próximo passo (N)": o fluxo espera esta tela depois do passo de antes;
-    · "Reação extra, em todo o fluxo": se a tela aparecer a qualquer hora,
-      ela age e o fluxo segue de onde estava;
-    · "Reação extra, só na espera do passo N" (ou só no macro escolhido na
-      página): olhada junto daquele passo, só ali;
-    · "No principal" (ou "Reação extra no principal").
-  O clique ou as setas ↑ e ↓ escolhem.
-- O PRÓXIMO PASSO SOZINHO SÓ QUANDO NÃO PARA UM MACRO: num fluxo com o
-  principal e uma reação que o continua (o jeito de antes da linha), a
-  gravação não faz mais da reação nova o próximo passo por conta própria:
-  isso faria o principal parar depois da reação de antes. Ele continua na
-  lista (dizendo o que muda) e no "+ Próximo passo" do mapa.
-- A LINHA NOVA DE CADA ESPERA NO MAPA, que dizia "Nova reação da gravação",
-  diz "Reação extra nesta espera · olhada junto do passo N" (ou "neste
-  macro", "no principal"): uma reação que só vale ali, junto daquele passo.
-  Uma reação extra ao lado do último passo não tira mais o fim da linha:
-  esse passo passa a esperar o próximo numa caixa dele.
-- NADA CORTADO: as opções do Depois e o "Rodar <macro>" da Ação têm o nome
-  inteiro do macro (cortavam em 18 letras: "Volta ao EVENTO FOGO -
-  princi… ↩"); quando o nome não cabe, as mesmas escolhas em outras
-  palavras ("Volta ao principal ↩", "Rodar um macro"). O cartão de um passo
-  diz "Passo 3 · depois do passo 2"; um título comprido desce para outra
-  linha em vez de terminar em "…" (cartão da reação, cartão do macro,
-  quadro das perguntas). No ensaio, "Esta também é <reação>" com o nome
-  inteiro.
-- Na tira da gravação, pinos cortados no mesmo segundo ficam lado a lado
-  (o de cima escondia o outro).
-
-NOVIDADES DA 3.5.5: O FLUXO EM LINHA, PASSO A PASSO
-- A LINHA DE PASSOS: quando cada caixa do fluxo tem uma reação só (ou, de
-  várias, uma só que passa para outro macro), o fluxo é uma linha reta, e
-  cada reação dela é um PASSO, numerado no mapa (o número no círculo, na
-  cor de destaque). As que ficam fora da linha (as que valem no fluxo
-  todo e as soltas) mantêm o número cinza da lista delas.
-- "+ PRÓXIMO PASSO": onde a linha acaba, o mapa mostra "Próximo passo (N)"
-  (num fluxo sem reação, "Primeiro passo"): é a linha "nova" da caixa
-  vazia onde a linha para, ou um cartão na frente do último passo quando
-  ele continua. Clicar abre a gravação no fim da linha (sem gravação,
-  grava uma rodada antes; 3.5.9: antes, pergunta se o passo começa por uma
-  tela ou logo depois do anterior). Um passo novo depois de um que continua faz
-  esse último passar a "Espera a próxima reação", com o novo dentro: o
-  fluxo só olha por ele depois do anterior. A linha fecha num passo que
-  recomeça, volta ou para o fluxo (para seguir, mude o Depois dele para
-  "Espera a próxima reação"), e não tem fim onde uma caixa tem duas
-  reações sem ordem, ou duas que passam para outro macro; a página diz
-  por quê.
-- A GRAVAÇÃO COMO ROTEIRO: aberta pela página ("Abrir", "+ Próximo
-  passo") ou sozinha, logo depois de gravar uma rodada, a janela da
-  gravação cria o próximo passo da linha: o botão diz "Criar o passo 3
-  com esta tela", o nome sugerido é "Passo 3" e a nota diz depois de qual
-  passo ele entra. No alto do lado, "ONDE A REAÇÃO NOVA ENTRA" mostra e
-  troca o lugar: o passo seguinte da linha, "No principal, sem ordem" ou
-  a ramificação escolhida na página. Depois de salvar, a janela NÃO
-  fecha: volta à gravação, diz "Passo 3 salvo" e já oferece o passo 4,
-  para montar a partida inteira de uma vez. "Fechar" (ou Esc) termina, e
-  a página diz quantas foram salvas. Na tira, cada reação cortada da
-  gravação ganha um pino onde foi cortada: com o número, se é um passo;
-  um ponto, se não é.
-- FIM DA LINHA (no cartão da reação, ao lado do Depois): "Copiar" põe uma
-  cópia dela como o próximo passo (ela fica onde está); "Levar" tira do
-  lugar e põe lá (não vale para um passo da linha: os passos depois dele
-  se perderiam). A pergunta diz o número que ela vai ter. É o jeito de
-  arrumar uma reação criada no lugar errado (a carta que ficou no
-  principal em vez de dentro da espera da barra do chefe, por exemplo).
-  A cópia de um passo que passa para outro macro continua (sem levar a
-  caixa dele).
-- UMA VEZ E ESPERA (no cartão do macro principal e de cada ramificação,
-  acima da "Espera ao chegar"): "Repete até sair" é o de sempre; "Uma vez
-  e espera" roda os passos do macro UMA vez e depois só olha a tela até
-  uma reação tirar o fluxo dali (andar até o portal 2 e apertar E, uma
-  vez só). Interrompido por uma reação que continua, ele termina a volta
-  e para. Trazido de novo (voltar, recomeçar, passar para ele), roda
-  outra vez. No mapa, a caixa diz "roda 1 vez e espera". Um fluxo com
-  "Uma vez e espera" não abre nas versões anteriores (3.5.4 para trás):
-  assim ele nunca roda repetindo.
-- O PASSO SEGUINTE NÃO AGE NA TELA ANTERIOR: quando uma reação passa para
-  outra caixa (ou volta), as reações de lá esperam a tela dela sair
-  antes de agir (no máximo 10 s). Assim a mesma carta, recortada de novo
-  para o portal seguinte, não age duas vezes na mesma tela. As que valem
-  no fluxo todo não esperam.
-
-NOVIDADES E CORREÇÕES DA 3.5.4
-- O Avançado abria atrás da janela principal quando ela está em
-  "Ficar por cima das outras janelas" (Configurações › Janela): o app
-  parecia travado. Agora ele abre na frente, como as outras janelas.
-- "Macro gravado e salvo" ganhou "Regravar" (Regravar · Depois · Salvar
-  nome): a gravação que acabou de sair vai para a Lixeira e a vaga volta
-  ao que era antes dela, pronta para gravar de novo (Gravar, ou a tecla
-  de gravar no jogo). Num macro novo para um fluxo, o fluxo continua
-  esperando o macro, e nada é ligado a ele.
-- As listas de macro da reação são a mesma do "Trocar": o ícone do jogo,
-  o nome e "Roblox · 36 passos · hoje", com "Gravar um macro novo" no
-  alto onde dá para gravar. Vale para o "Rodar um macro" do Avançado, o
-  passo Ação da gravação e da captura no jogo, e o "Passa para outro
-  macro" do Avançado (antes ele listava cada macro pelo nome). Esc fecha
-  só a lista. Na captura, a barra cresce enquanto a lista está aberta.
-- O botão da faixa do fluxo (e da janela da gravação) que grava uma nova
-  RODADA do fluxo se chama "Gravar outra rodada" (era "Gravar de novo", e
-  parecia regravar o macro). Para regravar o principal: no cartão dele,
-  "Gravar um novo".
-- "Espera a próxima reação", direto no Depois: o fluxo para de rodar
-  macros e só olha a tela até uma das reações de lá aparecer. Dá para
-  encadear: a reação que ele espera também pode "esperar a próxima", e
-  assim por diante (uma libera a outra). É a ramificação que se chamava
-  "Só olhar" (antes escondida em "Passa para outro macro ▶"); no mapa, a
-  caixa dela diz "Espera a próxima reação".
-- A faixa da gravação de uma rodada e a do ensaio abrem no TOPO do jogo
-  (antes, no pé, em cima dos botões de muitos jogos). Vão para baixo só
-  quando os cliques do principal ficam mais em cima; e continuam longe
-  dos cliques dele. Sem saber onde está o jogo, ficam no topo da tela.
-
-NOVIDADES E CORREÇÕES DA 3.5.3
-- "Espera ao chegar", no cartão do macro principal e de cada ramificação
-  (clique no macro, no mapa): quando uma reação traz o fluxo para esse
-  macro (volta, recomeça ou passa para ele), ele espera esse tempo antes
-  do primeiro passo. Serve para o jogo carregar depois de "Reiniciar". Não
-  vale no começo do fluxo (lá vale a contagem de Configurações › Ao rodar)
-  nem quando o macro repete sozinho. De 0 (nenhuma) a 60 s; dá para
-  digitar 2,5. No mapa, o macro com espera mostra um relógio e o tempo.
-  O "Só olhar" não tem espera (nada roda lá).
-- "Espera antes de agir", no Avançado da reação: quando a tela dela
-  aparece, o macro que estava rodando para (como sempre), e ela espera
-  esse tempo antes de agir; sem ação, ela espera e segue o Depois. O
-  padrão é 0 (na hora). A frase da reação diz a espera quando há uma.
-- Nas duas esperas, a tela continua sendo olhada: uma reação de cima (ou
-  uma que vale no fluxo todo) age no meio. A linha do Controle conta os
-  segundos ("Esperando 5 s para começar o ..."), e Parar e Pausar
-  funcionam no meio. No "Ensaiar no jogo" as esperas valem igual.
-- Um fluxo com alguma espera não abre nas versões anteriores (3.5.2 para
-  trás): assim ele nunca roda sem a espera. Sem espera, abre como antes.
-- A frase da reação não diz mais as teclas do macro que ela roda.
-- Mapa: com o zoom perto, o que a reação faz e o que vem depois dela
-  sumiam quando o cartão dela saía da vista pela esquerda; agora cada
-  parte aparece enquanto está na tela. Clicar num macro ou numa reação
-  traz o que foi clicado para a vista, com a reação de onde ele vem.
-- O Avançado rola por dentro quando não cabe na tela (escala de 150% numa
-  tela mais baixa): Cancelar e OK ficam sempre à vista.
-- A frase do Avançado com várias imagens dizia que "Escolher na gravação"
-  refazia a reação com uma só; desde a 3.5.2 as trocas mudam só a imagem
-  à mostra, e a frase diz isso.
-
-CORREÇÕES DA 3.5.2
-- "Gravar um macro novo" no alto de todas as listas de macro do fluxo: a
-  do macro principal, a do "Rodar um macro" no cartão da reação e a do
-  passo Ação (na gravação e na captura no jogo). Uma reação nova fica
-  salva, e o app vai gravar o macro dela; uma reação que já existe só muda
-  quando o macro novo estiver gravado (desistiu, ela fica como estava).
-- O macro principal ganhou um cartão, como o das ramificações: Trocar o
-  macro, Editar passos, Gravar um novo e Nova reação para este macro.
-  Trocar o principal por um de outro jogo pergunta antes e diz que partes
-  do fluxo não rodariam com ele.
-- No passo Ação, o seletor (Clicar, Rodar um macro, Nada) tem a largura da
-  lista de macros.
-- Na janela da gravação, a primeira tela só escolhe a foto: o recorte
-  começa em "Criar reação com esta tela" (antes dava para recortar ali, e
-  esse recorte se perdia).
-- Editor de passos: na janela "Trocar a tecla", a frase "Esc duas vezes
-  cancela" não cobre mais o botão Cancelar; os números dos passos ficam
-  longe das barras coloridas das teclas seguradas.
-- Remover uma reação mostra a imagem dela, o nome e onde ela fica.
-- "Mais uma imagem": o cartão mostra a imagem somada, diz "imagem 2 de 2"
-  (clique na foto para ver cada uma) e avisa o que aconteceu. No
-  Avançado, as setas mostram cada imagem, "Trocar esta, no jogo" e
-  "Trocar esta, da gravação" trocam só a que está à mostra e "Remover
-  esta imagem" tira só ela.
-- Com várias imagens, "Escolher na gravação" e "Capturar no jogo" do
-  cartão também trocam só a imagem à mostra na foto do cartão (antes,
-  trocavam todas por uma). As outras continuam, e a página diz qual mudou.
-
-CORREÇÕES DA 3.5.1
-- Gravar uma rodada e Ensaiar no jogo não começam mais na hora: o botão da
-  folha virou "Ir para o jogo". O app vai para o jogo, a faixa diz "Pronto"
-  e mostra a tecla de gravar (F5, por exemplo), e nada acontece até você
-  apertar essa tecla no jogo. Ela começa na hora, sem contagem regressiva.
-  Cancelar, na faixa, volta sem gravar nada. Depois de começar, a tecla faz
-  o de sempre: na gravação, para; no ensaio, marca o que ele deixou passar.
-  Sem tecla de gravar, vale a contagem regressiva de Ao rodar, como antes.
-- "Faz" virou "Ação", no cartão da reação e no Avançado.
-- Criar uma reação na gravação, e capturar no jogo pelo cartão da reação:
-  o último passo virou "Ação", com as mesmas três escolhas do cartão:
-  Clicar (marque os cliques na foto), Rodar um macro (a lista tem os macros
-  do mesmo tipo do principal) ou Nada (a reação só olha, e o Depois dela
-  decide). Antes o passo só falava de cliques, e clicar parecia obrigatório.
-- O que vem depois diz o nome do macro, com as palavras do cartão. No mapa:
-  "continua o Enel-Portal", "recomeça o Enel-Portal", "volta ao Enel-Portal
-  ↩", "para o fluxo" (um nome que não cabe termina em "…"). O mesmo na
-  linha do cartão quando há muitas reações, e na linha do Controle quando
-  uma reação age ("depois continua o Enel-Portal"; numa que vale no fluxo
-  todo, "depois continua o que estava rodando").
-- No mapa, as etiquetas de cada macro têm a mesma largura e formam duas
-  colunas alinhadas (a ação e o que vem depois), como uma tabela.
-
-NOVIDADES DA 3.5: RAMIFICAÇÕES NO FLUXO
-Um fluxo pode ter mais de um macro. Uma reação pode PASSAR PARA OUTRO
-MACRO: quando a tela do chefão aparece, o fluxo larga o principal e roda a
-"Luta do boss", que repete até uma reação dela tirar o fluxo de lá (voltar
-ao principal, passar para outro macro ou parar). Tudo no mesmo fluxo.
-- No cartão da reação, "Depois" virou uma caixa com o nome dos macros:
-  "Continua o Enel-Portal", "Recomeça o Enel-Portal", "Passa para outro
-  macro", "Volta ao Enel-Portal" (numa ramificação) e "Para o fluxo".
-  "Passa para outro macro" abre a lista dos macros do mesmo tipo do
-  principal, com "Gravar um macro novo" e "Esperar a próxima reação
-  (nenhum macro)" no alto. (3.5.4: "Espera a próxima reação" também está
-  direto no Depois.)
-  Pelo teclado, as setas abrem a lista do Depois (não mudam a escolha a
-  cada passo); na "Ação", as setas andam pelas opções e Enter escolhe.
-  Tirar uma ramificação (mudando o Depois ou pelo cartão do macro) pergunta
-  antes; o macro dela continua na Biblioteca.
-- O MAPA ganhou uma coluna por nível: o macro para onde a reação passa fica
-  à frente dela, desenhado como o principal, com as reações dele em leque.
-  A volta aparece como a etiqueta "↩ Enel-Portal". O zoom desce até 20%, e
-  o teclado anda na ordem da tela, passando pelos macros.
-- Clique no macro de uma ramificação: o cartão dele mostra o caminho
-  ("Enel-Portal › Luta do boss"), os passos e se alguma reação tira o fluxo
-  dali. Dele você troca o macro, edita os passos, grava um novo, faz ele
-  esperar a próxima reação, cria uma reação para ele ou tira a ramificação.
-- ESPERA A PRÓXIMA REAÇÃO (até a 3.5.3, "Só olhar"): uma ramificação sem
-  macro. Nada roda; o fluxo só olha a tela até uma reação dela agir. Serve
-  para esperar uma tela (por exemplo, a inicial, depois de uma queda) sem
-  clicar em nada. Quando um macro passa a esperar, as reações dele que
-  "recomeçavam o macro" passam a continuar esperando.
-- VALE NO FLUXO TODO (Avançado da reação): a reação é olhada em todos os
-  macros do fluxo, antes das reações deles, como uma "Desconectou". Ela fica
-  no alto do mapa, no grupo "Em todo o fluxo". Dentro da própria ramificação
-  ela não é olhada. (3.5.9: dá para desligá-la em qualquer caixa; veja a
-  3.5.9.)
-- Limites: cada macro tem no máximo 12 reações, contando as que valem no
-  fluxo todo, e o fluxo inteiro tem no máximo 200 (e 20 níveis). O "+" de um
-  macro cheio avisa, e ligar "Vale no fluxo todo" é recusado se algum macro
-  passar de 12. Se o Avançado pedir algo além de um limite, o resto da
-  edição é salvo e a página diz o que ficou como estava.
-- No Controle, a linha da rodada diz em que macro o fluxo está ("no Luta do
-  boss", "esperando a próxima reação"); de volta ao principal, ela volta a
-  contar os ciclos.
-- GRAVAR UM NOVO (no cartão do macro, na lista de "Passa para" e na reação
-  que roda um macro): o app vai ao Controle com um macro vazio na vaga e a
-  linha "Macro novo para o fluxo ...". Grave como sempre e dê o nome (ele
-  sugere "fluxo - reação", e você pode trocar). Salvo, o macro é ligado ao
-  fluxo, a vaga volta ao que tinha e o app volta à página Fluxos. "Voltar ao
-  fluxo" desiste sem mudar nada. O macro novo é um macro comum da
-  Biblioteca. Gravado noutro jogo, ele fica na Biblioteca e a página diz por
-  que não o ligou. Se a gravação não puder ser salva (disco cheio), ela fica
-  na vaga para você salvar, e o fluxo não muda. Enquanto o macro novo
-  espera, o Modo dessa vaga é o do fluxo, e Ensaiar ou Gravar uma rodada
-  pedem para terminar ou voltar ao fluxo antes.
-- EDITAR PASSOS (no cartão do macro e na reação que roda um macro): abre o
-  editor sobre o próprio macro. Se ele é usado noutro lugar, o app pergunta:
-  salvar nos dois, ou como cópia só para esta ramificação (ou reação).
-- A gravação e o ensaio conhecem as ramificações: a "Nova reação" da
-  gravação vai para a ramificação escolhida na página (3.5.5: por padrão,
-  o próximo passo da linha; veja a 3.5.5); "Testar as reações"
-  só acusa duas que aparecem juntas se elas são olhadas ao mesmo tempo; o
-  ensaio diz "passaria para a Luta do boss" e "voltaria ao Enel-Portal".
-- Um fluxo com ramificação é gravado de um jeito que a 3.4 não lê: ela diz
-  "arquivo ilegível" em vez de rodar errado. Os fluxos sem ramificação
-  continuam iguais, e as marcas de ensaio deles continuam valendo. Um
-  arquivo de fluxo danificado (editado à mão) é recusado, nunca "consertado",
-  e o app diz o motivo ("Fluxo danificado: ...") ao abrir, rodar ou importar.
-
-CORREÇÕES DA 3.4.5
-- Fluxos, cartão da reação: "Rodar um macro", clicado com o mouse, não
-  fazia nada. A lista dos macros abria e fechava na mesma hora (pelo
-  teclado ela ficava). Agora ela abre e fica, para você escolher o macro.
-- Caixas de escolha (a lista de macros da reação e as das Configurações):
-  quando as opções eram mais curtas que a caixa, o destaque do mouse
-  cobria só parte da linha. Agora vai até o fim dela.
-- Reação (Avançado): a lista de macros ganhou o título "Macro" à
-  esquerda, como "Faz" e "Depois".
-- Campos de número com - e +: com um número digitado na caixa, clicar em
-  + ou - não contava (ficava só o número digitado). Agora conta a partir
-  dele: digitou 50 e clicou em +, fica 51.
-
-CORREÇÕES DA 3.4.4
-- Fundo: a imagem fica presa ao miolo. Abrir a gaveta (Como rodar e
-  Detalhes) ou fixar a barra lateral não estica mais a imagem: ela fica
-  igual à da janela sem a gaveta, e a área a mais mostra a continuação
-  dela, quase coberta pelos painéis.
-- Janelas que abrem por cima de outra (perguntas, Gravar uma rodada,
-  Ensaiar, reação, gravação, Passos, Procurar este botão, escolher tecla
-  e o resultado do ensaio): o fundo delas virou um vidro fosco (a mesma
-  imagem, desfocada e mais escura), e a janela de trás escurece e
-  desfoca enquanto elas estão abertas. Fica claro o que está na frente,
-  e o texto fica fácil de ler.
-- Gravação de um fluxo: a tela da gravação ganhou o botão Fechar. Antes,
-  só o X do canto e a tecla Esc fechavam.
-
-CORREÇÕES DA 3.4.3
-- Página Janela: rolar a página ficou mais leve. As prévias (a janela e a
-  faixa com as suas imagens, e o teclado na tela) eram desenhadas de novo
-  a cada passo da roda; com imagens grandes, a da janela levava de 20 a
-  25 ms por vez. Agora são desenhadas uma vez e guardadas, e só são
-  refeitas quando muda algo que mostram (imagem, transparência, tema,
-  tamanho). A aparência é a mesma de antes. O mesmo vale para a miniatura
-  do fundo na página Aparência.
-- Fixar e recolher a barra lateral (o botão dela ou Janela > Barra
-  lateral) agora desliza, como quando ela abre por cima: a borda esquerda
-  da janela anda, a barra cresce ou encolhe ali e o resto da janela fica
-  parado. Com as animações do Windows desligadas, a troca continua de
-  uma vez.
-- Teclado na tela: a prévia fica num cartão da largura dos outros, com o
-  título, como usar e onde fica a faixa ao lado dela.
-
-CORREÇÕES DA 3.4.2
-- Passos de um macro do Emulador: "Testar" uma tecla só funcionava uma vez
-  por abertura do editor, e não funcionava depois de testar um clique. Agora
-  cada teste funciona.
-- Emulador: com uma tecla segurada e na busca de "Procurar este botão", o
-  app conferia o BlueStacks várias vezes por segundo, e cada conferência
-  abre um processo do ADB. Agora confere no ritmo do resto da rodada (a cada
-  10 s) e continua pausando se o BlueStacks sumir no meio de uma tecla longa
-  ou de uma busca longa. Na Tela do PC nada mudou: o jogo na frente continua
-  sendo conferido a todo momento.
-- Tecla que o Windows ou o Android recusaram soltar: o aviso diz "Parado:
-  falha ao soltar tecla" (antes, "Erro inesperado") e, se a nova tentativa
-  soltou a tecla, diz isso também. Tecla que não voltou a ser apertada
-  depois de uma pausa: "Parado: tecla não apertou".
-
-CORREÇÕES DA 3.4.1
-- Tecla que não pôde ser solta ou reapertada interrompe a execução, com
-  motivo visível. A limpeza tenta novamente apenas as teclas do macro;
-  uma entrada sem resposta não é tratada como soltura confirmada.
-- Perder o foco também é verificado enquanto procura uma imagem ou segue
-  um trajeto com tecla apertada. Parar não espera a resposta do teclado
-  do Android na interface; a limpeza ocorre no motor, com tempo limitado.
-- Teclas no PC exigem um macro vinculado ao jogo. Não basta outra janela
-  estar na frente. Macros antigos só de cliques mantêm o comportamento.
-- Gravação preserva teclas simultâneas, combinações curtas e seus tempos.
-  LIMITAÇÃO: mouse segurado/arrastado é uma ação indivisível neste formato.
-  Se uma tecla precisa ser solta no meio dele e não houver representação
-  fiel, a gravação NÃO substitui o macro anterior e explica o motivo.
-  Regrave esse trecho separando o gesto do mouse e as teclas. Os eventos
-  brutos ficam apenas na memória até a próxima gravação ou fechar o app.
-- Editor recusa sobreposição da mesma tecla, pares inválidos e combinações
-  do sistema criadas indiretamente por uma alteração. Nada é descartado
-  silenciosamente ao salvar. Salvar/Cancelar permanecem na tela; o conteúdo
-  rola quando o monitor ou a escala não comportam o editor inteiro.
-- Se o Windows recusar manter o PC acordado, o app avisa e tenta novamente.
-  O pedido só aparece como aceito depois de confirmação do Windows.
-  O aviso também aparece na faixa compacta, sem esconder o botão Parar.
-- Corrigida a ativação involuntária do teclado na tela, mapas e barras que
-  não devem receber foco. Mostrar, reposicionar, redimensionar e reaparecer
-  preservam o foco do jogo. Sete tipos de janela verificados nesta máquina
-  Windows 10; teclado na tela também verificado com captura e clique reais.
-- Descartar a janela durante uma gravação de rodada também encerra sua
-  barra e seu relógio, solta os eventos e preserva o que foi gravado.
-
-NOVIDADES DA 3.4: TECLAS JUNTO COM OS CLIQUES
-- A GRAVAÇÃO É DE UM JOGO. Uma tecla não diz em que janela caiu, então a
-  gravação começa escolhendo o jogo: a tecla de gravar apertada com o jogo
-  na frente escolhe esse jogo; começando pelo botão Gravar, a faixa pede
-  "Clique no jogo", e esse clique só escolhe (não entra no macro). No
-  Emulador o jogo já é o BlueStacks: o clique que o traz para a frente
-  também não entra.
-- SÓ ENTRA O QUE VOCÊ FAZ COM O JOGO NA FRENTE: os cliques nele e as teclas.
-  Uma tecla rápida e isolada (menos de 0,2 s) vira "Tecla", um toque de 50 ms.
-  Se houver clique ou outra tecla enquanto apertada, mesmo por pouco tempo,
-  usa "Segura W" e "Solta W" para preservar a combinação e sua duração.
-  Uma tecla longa isolada usa "Segurar W 3,0 s"; acima de 60 s, usa também
-  o par "Segura W" e "Solta W".
-- NÃO ENTRAM: as teclas do MacroTouch (as da página Teclas), a tecla Windows
-  e as combinações do Windows (Alt+Tab, Alt+Esc, Alt+F4, Ctrl+Esc). Com Shift
-  ou Ctrl apertado junto de uma delas, eles também ficam de fora. A faixa
-  mostra essa lista numa linha enquanto você grava, e diz quando uma delas
-  foi apertada.
-- O JOGO SAIU DA FRENTE (outra janela, Alt+Tab): a gravação solta ali as
-  teclas que estavam apertadas e espera você voltar. A faixa diz "Pausado"
-  e o que foi solto. O tempo fora não conta, e o clique que traz o jogo de
-  volta não entra.
-- NA FAIXA: "Gravando · Roblox · 0:08 · 4 ações" e, embaixo, a linha do que
-  não entra. Fora da faixa (com "Encolher enquanto roda ou grava"
-  desligado), o mesmo aparece na linha de informação.
-- NOS PASSOS: macro com tecla ganha a LINHA DO TEMPO em cima, uma faixa por
-  tecla e uma para o mouse, com o tempo de cada uma (a barra é o tempo que a
-  tecla fica apertada). Clique numa marca para escolher o passo. Na lista, a
-  tecla aparece como uma tampinha com o nome, e uma barra da cor da tecla
-  liga o "Segura" ao "Solta". No passo de tecla: "Trocar" troca a tecla (e o
-  par junto), Tocar ou Segurar, e "Segura por": mudar esse tempo move só o
-  "Solta", e o que acontece no meio fica na mesma hora. Remover um "Segura"
-  remove o "Solta" junto, e o "Solta" nunca sobe para antes do "Segura".
-  "+ Tecla", ao lado de "+ Clique", abre uma janelinha: aperte a tecla (com
-  Shift, Ctrl ou Alt se quiser; eles viram "Segura" e "Solta" em volta
-  dela). Teclas do MacroTouch e a tecla Windows são recusadas ali, com o
-  motivo. Esc duas vezes fecha a janelinha.
-  Clique com o botão direito: no passo de clique, "Botão esquerdo" ou "Botão
-  direito" (só na Tela do PC).
-  "Testar" manda a tecla no Emulador (segurada pelo tempo do passo). Na Tela
-  do PC ele continua desligado, como para os cliques: o editor está na
-  frente, e a tecla iria para ele.
-- AO RODAR: a velocidade encurta as pausas entre as ações, mas uma tecla
-  segurada fica no tempo gravado, e tudo o que acontece enquanto ela está
-  apertada também (senão o personagem andaria menos e o clique cairia em
-  outro ponto do caminho). Fora disso, até 10x vale como sempre.
-  Na Tela do PC, a tecla só vai com o jogo na frente. O jogo saiu da frente
-  com uma tecla segurada: o macro solta a tecla antes de pausar (senão ela
-  ficaria presa na janela que entrou), e na volta aperta de novo e segura só
-  o tempo que faltava. Parar interrompe os novos passos e tenta soltar as
-  teclas do macro. Se o Windows ou Android recusarem a soltura, o app avisa;
-  confira as teclas antes de voltar a usar o jogo.
-  Um macro nunca aperta as teclas do MacroTouch: se uma estiver nos passos
-  (de um arquivo antigo, por exemplo), ele pula e diz qual.
-- NO EMULADOR, a tecla vai pelo teclado do próprio Android, como os toques:
-  o BlueStacks pode ficar atrás ou minimizado, e tecla e toque vão juntos.
-  O botão direito não existe lá (o Android não tem esse botão).
-- NOS FLUXOS nada muda: o principal e os macros das reações podem ter
-  teclas (o cartão da reação dizia as teclas do macro que ela roda; desde
-  a 3.5.3 diz só o nome dele). Uma
-  reação que chega no meio de uma caminhada do principal solta as teclas
-  antes de reagir; depois, com "Continua de onde parou", o principal segura
-  de novo pelo tempo que faltava.
-- TECLADO NA TELA: enquanto você grava, e enquanto um macro com tecla roda
-  ou é ensaiado, o teclado inteiro (ABNT2) e o mouse aparecem no canto da
-  tela. A tecla apertada fica branca, com o tempo em cima ("W 3,2 s" ao
-  gravar, "W 7,4 de 10,0 s" ao rodar), e as teclas que o macro usa ganham a
-  borda verde (desde a 3.5.20, só a tecla que acabou de ser solta, por
-  menos de um segundo). Solicita ao Windows ficar fora das capturas compatíveis;
-  não é garantia sobre qualquer gravador externo ou driver. Não pega o
-  foco nem o clique (o clique passa para o jogo). Em Janela > TECLADO NA
-  TELA: mostrar ao gravar, mostrar ao rodar e ao ensaiar (desde a 3.5.20:
-  Ao gravar, Ao rodar ou ensaiar um fluxo e Ao rodar um macro), o tamanho (um só
-  para os dois) e o lugar (os quatro cantos ou o meio, em cima ou embaixo;
-  no canto da faixa, ele fica ao lado dela). A prévia ali acende com as
-  teclas que você apertar e os cliques que der nela.
-- O app pede ao Windows para impedir suspensão por inatividade enquanto um
-  macro ou fluxo roda, e avisa se o pedido falhar (veja TELA DESLIGADA).
-- O arquivo de um macro com tecla ou com botão direito guarda esses passos
-  num campo novo: uma versão anterior à 3.4 abre esse macro vazio, em vez de
-  apertar teclas como se fossem cliques. Não mexa nesse macro numa versão
-  antiga: se ela salvar o macro, os passos novos se perdem.
-
-NOVIDADES DA 3.3: GRAVAR UMA RODADA
-- GRAVAR UMA RODADA (na página do fluxo): o jeito principal de montar as
-  reações, com calma, depois da rodada. Primeiro abre a folha do fluxo: quem
-  joga, "O <principal> joga" (recomendado: ele roda de verdade, e as reações
-  prontas agem como numa rodada) ou "Eu jogo" (nada é clicado). O MacroTouch
-  some (na Tela do PC, o jogo vem para a frente) e uma faixa mostra o fluxo, a
-  última foto, o tempo, as fotos e o tamanho. São até 1 foto por segundo (no
-  emulador, uma a cada 1 ou 2 segundos), só da janela do jogo (na Tela do PC,
-  só com ela na frente), por até 20 minutos; uma tela igual à anterior não é
-  salva de novo, e um disco lento demais deixa segundos sem foto (a faixa diz
-  quantos). A faixa fica fora do jogo quando cabe; se ela cobrir um clique do
-  principal, ela avisa: arraste-a pela barra de cima (um clique nela pararia a
-  gravação). "Parar" na faixa ou a TECLA DE GRAVAR encerram; ela também para
-  sozinha aos 20 minutos ou com o disco quase cheio, e o que foi gravado fica.
-  No fim, a gravação abre sozinha:
-    · a tira de baixo tem todas as fotos: clique para ir a qualquer ponto,
-      ← e → andam uma foto, "Tocar" passa as fotos. Os MOMENTOS marcam
-      onde a tela mudou muito de repente, só isso: o que aconteceu ali
-      você é quem diz;
-    · "Criar reação com esta tela": arraste na foto em volta do que só
-      aparece nessa tela. Ele conta em quantas fotos o recorte aparece; um
-      pedaço que aparece em quase todas é recusado (a reação agiria o
-      tempo todo). Depois vem a Ação: Clicar (clique na foto onde o fluxo
-      deve clicar), Rodar um macro (um da lista, ou "Gravar um macro novo")
-      ou Nada; "Salvar" põe a reação no fluxo, e a página mostra de que
-      foto veio. Antes do recorte, a foto só é escolhida (arrastar nela não
-      recorta);
-    · "Testar as reações na gravação": cada reação passa por todas as
-      fotos e a tira mostra onde ela agiria (o tracejado é o quase:
-      parecido, mas abaixo do mínimo). Com muitas reações, a lista rola com
-      a roda do mouse; uma reação recortada numa janela de outra forma diz
-      que não dá para procurá-la nesta gravação.
-  Cada fluxo guarda só a última gravação: "Gravar outra rodada" (na faixa do
-  fluxo ou na janela da gravação) avisa, e a nova toma o lugar da anterior
-  quando terminar (se nada for gravado, a de antes fica; se a nova parar
-  sozinha, a de antes fica até você escolher). As gravações ficam na pasta
-  Gravações, ao lado do app. Em
-  Configurações › Ao rodar › GRAVAÇÕES DOS FLUXOS você escolhe apagar as
-  sem uso há 7 dias (o padrão), 30 dias ou nunca (sem uso = não aberta
-  nesse tempo), vê quanto ocupam, abre a pasta ou apaga todas. Apagar uma
-  gravação não mexe nas reações: a imagem de cada uma fica no próprio
-  fluxo. A captura ao vivo continua como segunda opção ("Nova reação no
-  jogo" e "Capturar no jogo").
-
-
-AUTOCLIQUE
-- Escolha Modo "Autoclique". Ele não é uma sequência nem precisa ser gravado:
-  clica onde o mouse estiver, a cada X milissegundos, com o botão esquerdo ou
-  direito. Roda até você parar; Rodar liga e a mesma tecla desliga. Um limite
-  de tempo salvo por uma versão antiga é removido ao abrir, com aviso.
-- "Intervalo" e "Botão" aparecem em "Como rodar". O
-  intervalo aceita MILISSEGUNDOS ou SEGUNDOS — o "ms | s" ao lado do
-  número troca a unidade, e ele volta na unidade em que você deixou. O
-  botão "Escolher a janela" é opcional: vinculado, ele só clica com aquela
-  janela na frente; trocou de aba ou o alvo ficou indisponível, pausa; voltou,
-  retoma. Sem vínculo, ele fica na janela que estava na frente quando
-  começou (se você começou pelo botão Rodar, na primeira janela que vier
-  para a frente depois).
-  Escolhendo a janela sem mouse: clique em "Escolher a janela", vá para o
-  jogo (Alt+Tab) e aperte a tecla de gravar: vale a janela que está na
-  frente. Com o próprio MacroTouch na frente, a tecla só cancela.
-- Você MIRA o autoclique com o próprio mouse: pode mexer à vontade enquanto
-  ele roda, e o clique sai onde o ponteiro estiver naquele instante. Mexer
-  no mouse não para o autoclique. Com o ponteiro fora da janela dele (sobre
-  outra janela ou sobre a barra de tarefas) ele não clica: mostra "Pausado:
-  mouse fora..." e volta sozinho quando o ponteiro volta para a janela.
-- Cada modo lembra o último item da vaga: voltou para Emulador ou Tela do PC,
-  o último macro daquele modo reaparece; se nunca houve um, a vaga fica pronta
-  para escolher ou gravar. Ao voltar para Autoclique reaparecem intervalo,
-  botão e janela configurados. Trocar o Modo não apaga nada; a Biblioteca
-  guarda todas as automações.
-- Como usa o mouse de verdade, vale a regra da tela do PC: convive com um
-  macro do emulador (duas vagas), não com outro macro de tela. Com duas
-  vagas, só um item que usa o mouse pode rodar por vez.
-
-DOIS MACROS AO MESMO TEMPO
-- No cartão Automações, "+ 2ª vaga" abre uma segunda automação.
-- Vale um item no emulador e um item que usa o mouse (Macro de Tela do PC ou
-  Autoclique). Dois usando o mouse não dá, porque o mouse é um só. A lista
-  mostra apagados os itens que não cabem na vaga, com o motivo.
-- Cada vaga mantém suas próprias configurações.
-- Clique na linha de um macro para escolher qual os botões de baixo comandam.
-  Quem já está rodando não para por causa disso. Com uma vaga rodando, dá
-  para ajustar a outra (trocar o macro, Remover, Modo, velocidade,
-  repetição, intervalo) e rodá-la. Gravar continua exigindo que nada esteja
-  rodando, porque a gravação misturaria os movimentos.
-- Teclas: a de sempre roda o 1º, e uma terceira tecla roda o 2º
-  (página Teclas). Ela só fica ativa quando existe a segunda vaga.
-- Encolhida, a janela vira duas linhas, uma por macro, cada uma com o seu
-  botão de parar. Dá para parar só o da tela do PC e liberar o mouse,
-  deixando o do emulador farmando.
-- Aparência: 4 estilos prontos, cor principal livre, e fundo por cor,
-  degradê ou uma imagem sua (com controle de escurecer).
-- Janela: o trilho (Barra lateral), o que a janela mostra ao abrir, ficar
-  por cima, encolher e a transparência, que tem uma prévia logo abaixo, com
-  a janela e a versão encolhida por cima de um fundo de mentira, pra não
-  configurar às cegas. Ali também dá pra escolher uma imagem só pra janela encolhida
-  (formato de faixa/banner fica melhor).
-
-
-DICAS
-- Clique no CENTRO dos botões. O app varia a posição em alguns pixels de
-  propósito (pra não ficar mecânico) e isso come a margem da borda.
-- O macro é cego: repete tempos, não lê a tela. Funciona bem em alvos
-  tolerantes e em telas que esperam por você. Em janela curta ("escolha em
-  4 segundos") acerta às vezes e erra outras.
-- Se o jogo mudar de orientação (retrato <-> paisagem) entre gravar e rodar,
-  o app avisa e pede pra regravar: as coordenadas mudam junto com a tela.
-
-
-TELA DESLIGADA / PC SOZINHO
-Enquanto um macro ou fluxo roda, o MacroTouch pede ao Windows para NÃO
-SUSPENDER o PC por falta de uso (novidade da 3.4). A tela ainda apaga no
-tempo de sempre, e no modo Emulador/ADB os toques e as teclas continuam com
-o monitor desligado e com a sessão bloqueada. O pedido vale só enquanto algo
-roda: parado, o PC segue as configurações de energia. Se o Windows não
-confirmar o pedido ou sua liberação, a linha de execução mostra o aviso
-e o app tenta novamente. Não ignore esse aviso ao deixar o PC sozinho.
-O pedido não segura o que você manda fazer: fechar a tampa do notebook
-(se ela estiver configurada para suspender), o botão de energia, "Suspender"
-no menu Iniciar, a bateria acabando.
-Aparelhos com "Modern Standby" (o comando powercfg /a mostra "Em Espera (S0
-Ocioso com Baixo Consumo de Energia)" entre os estados disponíveis): na
-tomada, o pedido vale enquanto algo roda; NA BATERIA, o Windows só o respeita
-por até 5 minutos depois que a tela apaga e então pausa os programas, o
-MacroTouch junto. Nesses aparelhos, deixe na tomada.
-Para um PC que vai ficar sozinho, confira também:
-  Windows 11: Configurações > Sistema > Energia e bateria > a parte da tela,
-  da suspensão e da hibernação: "Colocar o dispositivo em suspensão após"
-  (e "hibernação", onde aparecer): NUNCA, pelo menos "Na tomada".
-  Windows 10: Configurações > Sistema > Energia e suspensão > Suspensão: NUNCA.
-  Notebook com a tampa fechada: Painel de Controle > Opções de Energia >
-  "Escolher a função do fechamento da tampa" > "Não fazer nada".
-No modo Tela do PC/Autoclique, Win+L e a área de trabalho segura impedem o
-SendInput; o macro pausa/falha em segurança. Não conte com esse modo bloqueado.
-
+TELA DESLIGADA, BLOQUEIO E ENERGIA
+Enquanto algo roda, o app pede ao Windows para impedir suspensão por
+inatividade; parado, libera o pedido. A tela pode apagar normalmente.
+Se o Windows recusar manter o PC acordado, o app avisa e tenta novamente.
+Confira também avisos de liberação e a política de energia do computador. O
+pedido não impede suspensão manual, fechar tampa configurada para dormir,
+bateria acabando ou desligamento do Windows. Ao encerrar a sessão, o app tenta
+salvar a gravação de macro em andamento com o nome sugerido. Com Modern Standby,
+na bateria o pedido pode valer somente até cinco minutos depois de apagar a
+tela; para uso desacompanhado, use a tomada. Em Configurações > Sistema >
+Energia, confira suspensão/hibernação na tomada; o fechamento da tampa é
+configurado nas Opções de Energia do Windows. No emulador, os comandos podem
+continuar com monitor apagado ou sessão bloqueada se o PC permanecer acordado.
+No PC/autoclique, Win+L ou área segura impede entrada; não conte com execução na
+sessão bloqueada.
 
 SE DER PROBLEMA
-"Parado: tecla não apertou" -> a linha de baixo diz o porquê. Na Tela do PC:
-                         "o jogo não está na frente" ou "o Windows recusou a
-                         tecla". No Emulador, o motivo que o BlueStacks deu
-                         (por exemplo, "o Android deste BlueStacks não mostrou
-                         um teclado"): feche e abra o BlueStacks e rode de novo.
-"ADB não encontrado"  -> BlueStacks não instalado ou em local incomum. Com o
-                         BlueStacks instalado, a mensagem diz o motivo (por
-                         exemplo, uma assinatura digital que esta versão do
-                         MacroTouch não conhece).
-"Porta do ADB ocupada" -> a porta 5037, que o ADB usa, está ocupada por outro
-                         programa ou reservada pelo Windows; reinicie o PC.
-"ADB com erro"        -> o ADB não conseguiu listar o BlueStacks; feche e abra o
-                         BlueStacks e, se continuar, reinicie o PC. Passe o
-                         mouse no chip para ver o detalhe técnico.
-"Configurações não lidas" -> ao abrir, o settings.json estava preso por outro
-                         programa (antivírus, OneDrive). Nada foi apagado:
-                         feche e abra o MacroTouch de novo. Até lá, nada é
-                         gravado por cima dele. Se a mensagem disser que nem
-                         uma cópia pôde ser guardada, reabrir não resolve: a
-                         pasta não deixa criar arquivos. Mova o MacroTouch
-                         para uma pasta sua, como C:\MacroTouch.
-"BlueStacks fechado"  -> abra o emulador.
-"ADB desligado no BlueStacks" -> ligue em Config > Avançado (passo 2).
-"BlueStacks iniciando..." -> o Android ainda está abrindo; espere a tela
-                         inicial aparecer.
-"Aguardando o BlueStacks" -> o emulador está aberto, mas o Android ainda não
-                         apareceu no ADB; espere alguns segundos.
-"ADB recusado pelo BlueStacks" -> em Config > Avançado, desligue e ligue de
-                         novo o ADB.
-"BlueStacks minimizado" -> restaure a janela do emulador para gravar.
-"Mais de uma instância aberta" -> a janela do BlueStacks da frente tem um nome
-                         que não bate com uma instância só (duas com o mesmo
-                         nome, por exemplo). Renomeie uma no Gerenciador de
-                         instâncias ou deixe só uma aberta.
-"Conectando ao BlueStacks" -> o app espera o BlueStacks responder; a janela
-                         continua livre. Rodar de novo cancela.
-"Nada gravado"        -> os cliques caíram fora da tela do jogo (modo Emulador).
-"Macro de outro modo" -> confira o Modo selecionado e tente de novo.
-"Alvo indisponível"  -> abra a janela certa e deixe-a visível e na frente; o
-                         macro permanece pausado até conseguir confirmá-la.
-"Pausado: ..."        -> o motivo vem escrito (saiu da frente, minimizado,
-                         mouse fora, proporção mudou...). O macro continua
-                         sozinho quando o motivo some.
-"Parado: alvo mudou"  -> um clique cairia fora do jogo (ou sobre outra janela
-                         por cima dele), ou o mouse foi mexido durante um
-                         clique. A mensagem diz o passo; confira-o em Passos.
-"Tela mudou"          -> o jogo girou; regrave. Macro do emulador gravado numa
-                         instância Android 11 ou mais nova antes da 3.0.1 foi
-                         gravado com o tamanho de tela errado; regrave também.
-"Passo fora da tela"  -> (Emulador) um número em Passos deixou um passo fora
-                         da tela do Android; a mensagem diz qual. Corrija ou
-                         regrave.
-"Pontos fora da janela" -> macro antigo, de posições fixas da tela: algum
-                         ponto cai fora da janela do jogo agora; deixe-a como
-                         na gravação ou regrave. Um segundo monitor ligado
-                         ao lado não conta: com todos os pontos no monitor
-                         principal, do tamanho da gravação, o macro vale.
-"Parado: janela do jogo fechou" -> abra o jogo e rode de novo.
-"Ajustar a janela do jogo?" -> a janela do jogo está noutro tamanho que o da
-                         gravação, mas na mesma forma: "Ajustar e rodar" a
-                         deixa do tamanho que serve e roda em seguida.
-"Janela noutra forma" -> a janela do jogo mudou de proporção desde a
-                         gravação; devolva a forma dela ou regrave.
-"Parado: botão não encontrado" -> um passo com "Procurar este botão" (e "Parar
-                         o macro" em "Se não achar") não achou o botão no
-                         tempo dado. A mensagem diz o passo e o quanto achou
-                         parecido.
-"A gravação não começou" -> falta espaço no disco (a mensagem diz quanto
-                         liberar) ou a pasta Gravações leva para outro lugar.
-"Sem gravação"        -> a gravação do fluxo foi apagada (à mão ou pela
-                         limpeza das sem uso); grave uma rodada de novo.
-"Fluxo indisponível"  -> o arquivo do fluxo sumiu da pasta Fluxos ou ele ainda
-                         não tem macro principal; confira na página Fluxos.
-"Macro antigo no fluxo" -> o macro principal foi gravado com posições da tela
-                         inteira (antes de ficar preso ao jogo); regrave-o.
-"Reação com problema" -> a mensagem diz qual reação e o quê (imagem ilegível,
-                         cliques marcados numa janela de outra forma, macro de
-                         outro jogo ou que sumiu da Biblioteca).
-"Fluxo parado: <nome>" -> a reação <nome>, com "Para o fluxo" em Depois,
-                         apareceu. Era o combinado.
-"Tecla em uso"        -> outro programa tem essa tecla; troque na página Teclas.
-SmartScreen/antivírus -> não libere às cegas nem desative as proteções. Confirme
-                        a origem e compare o SHA-256 com uma referência confiável.
-                        Esta versão ainda não é assinada digitalmente.
+- Configurações não lidas: reabra; até resolver, o app evita sobrescrever
+  settings.json. Se não conseguir criar cópia, use uma pasta com escrita.
+- ADB não encontrado/recusado/desligado: confira instalação oficial, opção ADB e
+  assinatura aceita; feche e reabra o BlueStacks. Veja a dica do estado.
+- Porta do ADB ocupada: outro programa ou reserva usa a porta 5037; resolva o
+  conflito ou reinicie. Instâncias ambíguas exigem nomes distintos.
+- BlueStacks iniciando/aguardando/conectando: espere ou cancele por Rodar. Para
+  gravar com BlueStacks minimizado, restaure primeiro.
+- Nada gravado: confirme modo e cliques dentro da área do jogo.
+- Alvo indisponível/Pausado: leia o motivo, mantenha a janela visível e à frente
+  e devolva o mouse à área do alvo quando solicitado.
+- Alvo mudou/Passo fora da tela/Pontos fora da janela: confira o passo, tamanho,
+  posição e alvo; corrija em Passos ou regrave.
+- Janela do jogo fechou: abra o jogo e inicie novamente. Janela noutra forma
+  exige restaurar a proporção. Ajustar e rodar, quando oferecido, redimensiona
+  para o tamanho de gravação.
+- Botão não encontrado: confira recorte, semelhança, prazo e ação de falha.
+- Tecla não apertou/falha ao soltar: leia se foi foco, Windows ou Android e
+  confira as entradas do jogo antes de tentar novamente.
+- A gravação não começou: libere espaço ou corrija a pasta indicada. Sem
+  gravação: grave outra rodada; as reações salvas continuam guardadas.
+- Fluxo indisponível/Macro antigo no fluxo/Reação com problema: confira
+  principal, vínculo, macros faltantes, imagens e proporção.
+- Tecla em uso: escolha outra em Teclas; a anterior permanece até aceitar.
+- SmartScreen/antivírus: confirme origem e integridade; não libere às cegas nem
+  desative proteções para executar.
 
-
-AVISO
-Macros podem ser proibidos em jogos online e resultar em punição. Confira os
-Termos de Uso e as regras da plataforma e da experiência em que pretende usar.
-O MacroTouch não garante permissão de uso nem ausência de banimento. Assinatura
-digital, publicação em uma loja ou variações de clique não eliminam esse risco.
+LIMITES DE USO
+Macros comuns repetem entradas e tempos; fluxos reconhecem imagens, mas não
+garantem ausência de cliques indevidos. Captura, foco, latência, animações e
+alterações do jogo podem mudar o resultado. Ensaie após editar ou importar e use
+alvos sem ações destrutivas para os primeiros testes. Macros podem ser proibidos
+em jogos online. Confira as regras da plataforma e da experiência: o app,
+variações de clique, assinatura ou publicação em loja não garantem permissão nem
+ausência de punição.

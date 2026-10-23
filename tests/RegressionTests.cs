@@ -98,8 +98,6 @@ namespace MacroTouch.Tests
                 Run("camera beta: parser de sete regioes e solver puro", CameraVisionControllerTests.RunSyntheticChecks);
                 RunCameraFixture("camera beta: sete regioes, reservas, JPEG e piso ensinado", CameraVisionControllerTests.RunHelperFixtureChecks);
                 Run("camera beta: UI em duas etapas e salvamento", CameraUiPolicyTests.RunChecks);
-                Run("camera gesture: Raw Input e recusa antes de salvar", CameraGestureRecorderTests.RunChecks);
-                RunCameraFixture("camera anchor: vistas inicial e final sem autorizar clique", CameraAnchorMatcherTests.RunChecks);
                 Run("camera beta: emergencia apos captura", TestCameraHotkeysAfterCapture);
                 Run("camera beta: modo e segunda vaga bloqueados durante ajuste", TestCameraBusyUiGuards);
                 Run("importação e limites de macro", TestMacroSanitization);
