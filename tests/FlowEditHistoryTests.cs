@@ -65,14 +65,15 @@ namespace MacroTouch.Tests
                 Images = new List<ReactionImage> { new ReactionImage { Png = "png-salvo", X = 15, Y = 27, W = 24, H = 31, RefW = 800, RefH = 600 } },
                 Clicks = new List<ReactionClick> { new ReactionClick { X = 50, Y = 70, DelayAfterMs = 123 } }
             };
+            global.VisualReference = ReferenceFixtureForTests();
             var back = new Reaction { Id = "back", Name = "Voltar", Act = "none", Then = "back", BackTo = "",
                 Images = new List<ReactionImage> { new ReactionImage { Png = "volta-png", W = 20, H = 20, RefW = 800, RefH = 600 } } };
             var next = new FlowNode { Id = "node", Kind = "macro", Macro = "Unidades.json", ArriveMs = 1000,
-                Once = true, SkipGlobals = new List<string> { "global" }, Reactions = new List<Reaction> { back } };
+                Once = true, SkipGlobals = new List<string> { "global" }, Reactions = new List<Reaction> { back }, VisualReference = ReferenceFixtureForTests() };
             var branch = new Reaction { Id = "branch", Name = "Inimigo", Act = "none", Then = "switch", Next = next };
             return new Flow { Name = "Histórico", Main = "Inicio.json", LoopMode = "time", MaxMinutes = 17,
                 LastRehearsal = "07/10 12:00", Recording = "20261007-120000", MainArriveMs = 500, MainOnce = true,
-                MaxRecoveries = 4, MainSkipGlobals = new List<string> { "global" }, Reactions = new List<Reaction> { global, branch } };
+                MaxRecoveries = 4, MainSkipGlobals = new List<string> { "global" }, Reactions = new List<Reaction> { global, branch }, MainReference = ReferenceFixtureForTests() };
         }
 
         // New persistent fields cannot be silently omitted from the fixture:
@@ -88,11 +89,13 @@ namespace MacroTouch.Tests
 
         private static void TestFlowHistoryDeepSnapshots()
         {
-            HistoryCheckFields(typeof(Flow), "Name,Main,LoopMode,MaxMinutes,Reactions,LastRehearsal,Recording,MainArriveMs,MainOnce,MaxRecoveries,MainSkipGlobals");
-            HistoryCheckFields(typeof(Reaction), "Id,Name,Images,Where,MinScore,Act,Clicks,ClickRefW,ClickRefH,Macro,Then,Next,BackTo,Everywhere,Off,Checked,CheckedSig,CheckedNote,BadImage,SourceRecording,SourceMs,ActDelayMs,StallAfterMinutes,RecoveryMaxMinutes");
-            HistoryCheckFields(typeof(FlowNode), "Id,Kind,Macro,Reactions,ArriveMs,Once,SkipGlobals");
+            HistoryCheckFields(typeof(Flow), "Name,Main,LoopMode,MaxMinutes,Reactions,LastRehearsal,Recording,MainArriveMs,MainOnce,MaxRecoveries,MainSkipGlobals,MainReference");
+            HistoryCheckFields(typeof(Reaction), "Id,Name,Images,Where,MinScore,Act,Clicks,ClickRefW,ClickRefH,Macro,Then,Next,BackTo,Everywhere,Off,Checked,CheckedSig,CheckedNote,BadImage,SourceRecording,SourceMs,ActDelayMs,StallAfterMinutes,RecoveryMaxMinutes,VisualReference");
+            HistoryCheckFields(typeof(FlowNode), "Id,Kind,Macro,Reactions,ArriveMs,Once,SkipGlobals,VisualReference");
             HistoryCheckFields(typeof(ReactionImage), "Png,X,Y,W,H,RefW,RefH");
             HistoryCheckFields(typeof(ReactionClick), "X,Y,DelayAfterMs");
+            HistoryCheckFields(typeof(VisualReference), "Version,Label,ImageJpeg,Width,Height,AppProcess,Points");
+            HistoryCheckFields(typeof(VisualReferencePoint), "Id,Name,X,Y");
             var before = HistoryFullFixture();
             var after = HistoryCopy(before); after.MainArriveMs = 4000;
             string beforeJson = HistoryJson(before), afterJson = HistoryJson(after);

@@ -234,6 +234,7 @@ namespace MacroTouch
             _cta.Controls.Add(_ctaRecord);
             _detailBody.Content.Controls.Add(_card);
             _detailBody.Content.Controls.Add(_nodeCard);
+            InitializeVisualReference();
             foreach (Control c in new Control[] { _title, _titleSub, _new, _flowMore, _rehearse, _run, _txtName, _pane, _grip, _cta, _map, _msg, _msgMap, _result, _emptyHead, _emptyBody, _emptyNew, _emptyImport, _picker })
                 Content.Controls.Add(c);
             _nodeCard.Visible = false;
@@ -934,7 +935,7 @@ namespace MacroTouch
                 // Changing a mode or a global toggle can wrap the explanation
                 // without relayout of the whole page. Keep the scroll extent
                 // synchronized for every refill, including refusal paths.
-                _detailBody.ContentHeight = MainShown || CurrentNode != null ? _nodeCard.Height : _card.Height;
+                ArrangeVisualReference(_detailBody.Width - P(10), MainShown || CurrentNode != null ? _nodeCard.Height : _card.Height);
             }
         }
 
@@ -3429,12 +3430,12 @@ namespace MacroTouch
             if (CurrentNode != null || MainShown)
             {
                 _nodeCard.Bounds = new Rectangle(0, 0, contentW, _nodeCard.HeightAt(contentW)); _nodeCard.Relayout();
-                _detailBody.ContentHeight = _nodeCard.Height;
+                ArrangeVisualReference(contentW, _nodeCard.Height);
             }
             else
             {
                 _card.Bounds = new Rectangle(0, 0, contentW, _card.FullHeightAt(contentW)); _card.Relayout();
-                _detailBody.ContentHeight = _card.Height;
+                ArrangeVisualReference(contentW, _card.Height);
             }
             ArrangeRunBody();
         }

@@ -1,4 +1,4 @@
-MacroTouch 3.5.21 — macros, fluxos e autoclique para Windows
+MacroTouch 3.5.22 — macros, fluxos e autoclique para Windows
 =========================================================
 
 O QUE FAZ
@@ -102,6 +102,45 @@ GRAVAR E RODAR UM MACRO
 6. Ao rodar ou gravar, a janela pode encolher para a pílula, mostrando estado,
    tempo, ciclos e botão de parar. O retorno à janela completa não precisa tirar
    o foco do jogo.
+
+ENQUADRAMENTO ASSISTIDO (PC)
+Guarde uma foto para lembrar a vista desejada. No Controle, abra Detalhes >
+Guardar enquadramento. No Fluxo, selecione o início, um macro ou uma reação e
+abra Guardar enquadramento nos detalhes da etapa. Referências do fluxo são
+independentes: mudar uma não muda o macro compartilhado nem os outros fluxos.
+
+1. Prepare personagem, zoom e câmera no jogo. O macro precisa estar vinculado
+   à área interna de uma janela do PC. Pare execuções e gravações.
+2. Guardar referência fotografa essa janela, sem clicar nem girar a câmera.
+   Confira a foto e Salve. Cancelar preserva a referência anterior.
+3. Opcionalmente marque pontos na foto e dê nomes a eles. São lembretes
+   visuais: não se vinculam a passos nem mudam os cliques gravados.
+4. Mostrar guia no jogo sobrepõe a foto com transparência ajustável. O mouse
+   atravessa a foto; só a pequena barra possui controles. Ajuste a câmera
+   manualmente até aproximar o cenário. Use Fechar guia para voltar ao editor.
+   Se mudar de aplicativo, minimizar ou redimensionar o jogo, o guia fecha.
+   A área interna precisa ter exatamente as dimensões da referência.
+5. Comparar com o jogo abre duas fotos estáticas para um ensaio manual do piso.
+   Em Ajuste, marque pelo menos quatro cantos correspondentes, distribuídos
+   ao redor dos alvos. Em Reserva, marque pelo menos outros dois: eles só
+   verificam o cálculo. Em Alvos, marque o destino verdadeiro de cada ponto
+   nomeado. Medir nas fotos mostra os erros em pixels e recusa extrapolação.
+   Use pontos no mesmo plano; não misture chão com HUD, telhados ou avatares.
+
+A comparação é experimental. Não reconhece pontos sozinha, não gira a câmera,
+não altera o macro nem libera cliques. Um encaixe nas fotos não comprova que
+o personagem está no lugar certo ou que o jogo aceitará uma unidade. As marcas
+da comparação são temporárias; apenas a foto e os pontos do editor são salvos.
+
+Fotos ficam dentro dos arquivos e acompanham exportações. Confira o conteúdo
+antes de compartilhar. Remover referência + Salvar retira a foto do documento
+atual; exportações e backups já feitos continuam contendo suas cópias. Uma foto
+existente pode ser vista/removida mesmo depois de desvincular a janela.
+Limites: JPEG de 2 MiB, 4096 px por lado, 8 milhões de pixels e 32 pontos por
+referência; permanecem os limites totais de 8 MiB/macro e 24 MiB/fluxo. Uma
+referência inválida é recusada para visualização, sem mudar a execução comum.
+Esta versão não captura automaticamente antes de gravar, não adapta cliques
+nem faz ajustes automáticos de câmera ou zoom. Emulador não tem captura/guia.
 
 TECLAS GRAVADAS E SEGURANÇA
 Só entram teclas e cliques com o jogo escolhido à frente. Um clique fora, em

@@ -76,7 +76,7 @@ namespace MacroTouch
         private TextLabel lblKbCap;            // 3.5.20: TECLADO NA TELA, under the slot's keys
         private KeysOverlayChoice kbChoice;
         private bool _syncingKb;
-        private IconButton btnSaveCopy, btnExport, btnFolder, btnCamera, btnUnbind;
+        private IconButton btnSaveCopy, btnExport, btnFolder, btnCamera, btnUnbind, btnVisualReference;
         // the strip (the shrunk window), as in 2.9
         private TextLabel lblCompactMain, lblCompactSub, lblCompact2Main, lblCompact2Sub, lblCompactKey, lblCompact2Key;
         private TextLabel lblCompactLine;   // 3.4: the line below, while recording
@@ -179,6 +179,7 @@ namespace MacroTouch
             Disposed += delegate
             {
                 _disposedOrClosing = true;
+                CloseVisualGuide();
                 ReleaseKeepAwake();
                 for (int i = 0; i < 2; i++) _slots[i].Player.Stop();
                 for (int i = 0; i < 2; i++) _slots[i].Player.StopAndWait(3000);
@@ -497,13 +498,15 @@ namespace MacroTouch
             lblActionsCap = new TextLabel { Text = "AÇÕES", Font = Fonts.Eyebrow, Muted = true, LetterSpacing = 0.6f, Tag = "muted" };
             btnSaveCopy = new IconButton { Icon = Icons.Save, Caption = "Salvar cópia...", CaptionFont = Fonts.Control };
             btnExport = new IconButton { Icon = Icons.Export, Caption = "Exportar...", CaptionFont = Fonts.Control };   // 3.5.15 (I7)
-            btnFolder = new IconButton { Icon = Icons.Folder, Caption = "Abrir pasta das automações", CaptionFont = Fonts.Control };
+            btnFolder = new IconButton { Icon = Icons.Folder, Caption = "Abrir pasta das automações", CaptionFont = Fonts.Control,
+                AccessibleName = "Abrir pasta das automações" };
             btnCamera = new IconButton { Icon = Icons.Photo, Caption = "Ensinar câmera (beta)...", CaptionFont = Fonts.Control };
+            btnVisualReference = new IconButton { Icon = Icons.Photo, Caption = "Enquadramento...", CaptionFont = Fonts.Control };
             btnUnbind = new IconButton { Icon = Icons.Warning, Caption = "Remover proteção da janela...", Role = ButtonRole.Ghost, CaptionFont = Fonts.Control };
             lblUnbindNote = new TextLabel { Text = "Avançado. O macro passaria a usar posições absolutas e a clicar em qualquer janela.", Font = Fonts.Small, Muted = true, Wrap = true, Tag = "muted" };
             kvKeys.Controls.Add(lnkKeys);   // the link sits in the block it belongs to
             foreach (Control c in new Control[] { lblDetailsEmpty, kvTarget, kvCoords, kvRecorded, kvFile, lblActionsCap,
-                                                  btnSaveCopy, btnExport, btnFolder, btnCamera, btnUnbind, lblUnbindNote })
+                                                  btnSaveCopy, btnExport, btnFolder, btnCamera, btnVisualReference, btnUnbind, lblUnbindNote })
                 dc.Controls.Add(c);
             // The slot's key lives in Como rodar, under the settings: what starts
             // and stops this automation, and the way to change it, next to how
@@ -524,6 +527,9 @@ namespace MacroTouch
             btnExport.Click += delegate { ExportSelected(); };
             btnFolder.Click += delegate { MacroLibrary.OpenFolder(); };
             btnCamera.Click += delegate { TeachCamera(); };
+            btnVisualReference.Click += delegate { EditSelectedVisualReference(); };
+            _tips.SetToolTip(btnVisualReference, "Guarde uma referência e compare o enquadramento. O guia não move a câmera nem executa passos.");
+            _tips.SetToolTip(btnFolder, "Abrir pasta das automações");
             _tips.SetToolTip(btnCamera, "Ensinar ou reensinar a vista inicial antes de rodar este macro. Beta restrito a um mapa.");
             btnUnbind.Click += delegate { UnbindSelected(); };
             _tips.SetToolTip(btnUnbind, lblUnbindNote.Text);
@@ -1175,11 +1181,14 @@ namespace MacroTouch
                 c.Visible = !blank;
             if (blank) kvRecorded.Visible = false;
             btnUnbind.Visible = bound;
+            btnVisualReference.Visible = ((!blank && SupportsVisualReference(m)) || m.VisualReference != null) && !Sel.HasFlow;
+            btnVisualReference.Enabled = RunningCount == 0 && !_recording && !Probing && !_cameraBusy;
+            btnVisualReference.Caption = m.VisualReference == null ? "Guardar enquadramento..." : "Ver enquadramento...";
+            btnVisualReference.AccessibleName = btnVisualReference.Caption;
             btnCamera.Visible = CameraBetaShown && !blank && m.IsDesktop && !m.IsAutoClick && m.IsBound &&
                                 m.CoordinateMode == "client" && !Sel.HasFlow;
             if (btnCamera.Visible)
                 btnCamera.Caption = m.Camera == null ? "Câmera (beta)..." : "Reensinar câmera...";
-            btnFolder.Caption = btnCamera.Visible ? "Abrir pasta" : "Abrir pasta das automações";
             lblUnbindNote.Visible = false;   // its text is the button's tooltip
             foreach (var k in new[] { kvTarget, kvCoords, kvRecorded, kvFile, kvKeys }) k.Invalidate();
             LayoutDetails();
@@ -2052,13 +2061,27 @@ namespace MacroTouch
             btnSaveCopy.Bounds = new Rectangle(x, y, half, Px(32));
             btnExport.Bounds = new Rectangle(x + half + Px(6), y, inner - half - Px(6), Px(32));
             y = btnSaveCopy.Bottom + Px(6);
+            // Decide the caption alongside the actual layout. RefreshDetails
+            // can run with the drawer hidden, when Visible also reflects the
+            // hidden ancestor rather than the button's own eligibility.
+            btnFolder.Caption = btnCamera.Visible ? "Abrir pasta" : btnVisualReference.Visible ? "" : "Abrir pasta das automações";
             if (btnCamera.Visible)
             {
                 btnFolder.Bounds = new Rectangle(x, y, half, Px(32));
                 btnCamera.Bounds = new Rectangle(x + half + Px(6), y, inner - half - Px(6), Px(32));
             }
+            else if (btnVisualReference.Visible)
+            {
+                btnVisualReference.Bounds = new Rectangle(x, y, inner - Px(38), Px(32));
+                btnFolder.Bounds = new Rectangle(x + inner - Px(32), y, Px(32), Px(32));
+            }
             else btnFolder.Bounds = new Rectangle(x, y, inner, Px(32));
             y = btnFolder.Bottom + Px(6);
+            if (btnVisualReference.Visible && btnCamera.Visible)
+            {
+                btnVisualReference.Bounds = new Rectangle(x, y, inner, Px(34));
+                y = btnVisualReference.Bottom + Px(6);
+            }
             if (btnUnbind.Visible)
             {
                 btnUnbind.Bounds = new Rectangle(x, y, inner, Px(32));

@@ -1314,6 +1314,16 @@ namespace MacroTouch.Tests
                     Assert(OwnVisibleState(unbind), "o macro vinculado não mostrou Remover proteção (a sonda não provaria nada)");
                     Assert(details.ContentHeight <= details.ClientSize.Height,
                         "Detalhes voltou a rolar a 100%: conteúdo " + details.ContentHeight + " px em " + details.ClientSize.Height);
+                    var reference = FormField<IconButton>(form, "btnVisualReference");
+                    var folder = FormField<IconButton>(form, "btnFolder");
+                    Assert(OwnVisibleState(reference) && reference.Width >= reference.NaturalWidth,
+                        "o enquadramento ficou oculto ou com legenda cortada no painel compacto");
+                    Equal(reference.Caption, reference.AccessibleName, "enquadramento perdeu o nome acessível");
+                    Assert(reference.Top == folder.Top && !reference.Bounds.IntersectsWith(folder.Bounds),
+                        "enquadramento e pasta não compartilham a linha de ações sem sobreposição");
+                    Equal("", folder.Caption, "pasta compacta manteve legenda em vez de mostrar o ícone ao abrir Detalhes");
+                    Assert(!string.IsNullOrEmpty(folder.AccessibleName) && !string.IsNullOrEmpty(FormField<ToolTip>(form, "_tips").GetToolTip(folder)),
+                        "ícone da pasta perdeu descrição acessível ou dica");
                     Assert(!OwnVisibleState(note), "a nota do Remover proteção voltou a aparecer em Detalhes");
                     Equal(note.Text, FormField<ToolTip>(form, "_tips").GetToolTip(unbind), "o botão Remover proteção perdeu a dica com a nota");
                     form.Hide();
@@ -1500,10 +1510,18 @@ namespace MacroTouch.Tests
             public Theme Theme { get { return Theme.Resolve(S); } }
             public bool TwoSlots { get { return Two; } }
             public Form Window { get { return W; } }
-            public bool SaveSettings(out string error) { error = null; return true; }
+            public Action SaveSettingsAction;
+            public Action RailApplyAction;
+            public string SaveSettingsFailure;
+            public bool SaveSettings(out string error)
+            {
+                if (SaveSettingsAction != null) SaveSettingsAction();
+                error = SaveSettingsFailure;
+                return error == null;
+            }
             public void ApplyTheme() { }
             public void ApplyWindow() { }
-            public void ApplyRail() { }
+            public void ApplyRail() { if (RailApplyAction != null) RailApplyAction(); }
             public bool CanRegister(Hotkey key) { return true; }
             public int AskAnswer;
             public string LastAsk = "";
