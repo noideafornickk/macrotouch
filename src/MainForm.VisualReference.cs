@@ -1,0 +1,287 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Windows.Forms;
+using MacroTouch.Ui;
+
+namespace MacroTouch
+{
+    // Optional page capability: existing hosts do not acquire capture or input
+    // authority just because they implement the ordinary flow page contract.
+    internal interface IVisualReferenceHost
+    {
+        bool EditVisualReference(Macro target, VisualReference initial, string context,
+                                 out VisualReference result, out string why);
+    }
+
+    public partial class MainForm : IVisualReferenceHost
+    {
+        private VisualReferenceOverlay _visualGuide;
+
+        internal static bool SupportsVisualReference(Macro macro)
+        {
+            return macro != null && macro.IsDesktop && macro.IsBound && !macro.IsAutoClick &&
+                   macro.CoordinateMode == "client";
+        }
+
+        private bool ReferenceIdle(out string why)
+        {
+            why = null;
+            if (_recording || RunningCount != 0 || Probing || _cameraBusy || _disposedOrClosing)
+                why = "Pare gravações, execuções e verificações antes de abrir o enquadramento.";
+            return why == null;
+        }
+
+        bool IVisualReferenceHost.EditVisualReference(Macro target, VisualReference initial, string context,
+                                                     out VisualReference result, out string why)
+        {
+            result = null;
+            if (!ReferenceIdle(out why)) return false;
+            bool canCapture = SupportsVisualReference(target);
+            if (!canCapture && initial == null)
+            { why = "O guia precisa de um macro do PC vinculado à área interna do jogo."; return false; }
+            var snapshot = target == null ? null : target.Clone();
+            VisualReference made = null;
+            try
+            {
+                bool saved = WithModal(delegate
+                {
+                    VisualReferenceForm dialog = null;
+                    Func<VisualReference> capture = null;
+                    Action<VisualReference> guide = null;
+                    if (canCapture)
+                    {
+                        capture = delegate
+                        {
+                            try
+                            {
+                                using (var picture = CaptureReferencePicture(snapshot))
+                                    return VisualReference.FromBitmap(picture, snapshot.AppProcess, ReferenceLabel(context));
+                            }
+                            finally { if (!dialog.IsDisposed && dialog.IsHandleCreated) dialog.Activate(); }
+                        };
+                        guide = delegate(VisualReference reference) { ShowVisualGuide(dialog, snapshot, reference); };
+                    }
+                    using (dialog = new VisualReferenceForm(_theme, _settings, initial, capture, guide, context))
+                    {
+                        if (canCapture) dialog.CompareRequested = delegate(VisualReference reference)
+                        {
+                            Bitmap picture = null;
+                            try
+                            {
+                                picture = CaptureReferencePicture(snapshot);
+                                dialog.Activate();
+                                using (var compare = new ReferenceComparisonForm(_theme, _settings, reference, picture))
+                                    compare.ShowDialog(dialog);
+                            }
+                            finally
+                            {
+                                if (picture != null) picture.Dispose();
+                                if (!dialog.IsDisposed) dialog.Activate();
+                            }
+                        };
+                        try
+                        {
+                            if (dialog.ShowDialog(this) != DialogResult.OK || !dialog.Changed) return false;
+                            made = dialog.Result == null ? null : dialog.Result.Clone();
+                            return true;
+                        }
+                        finally { CloseVisualGuide(); }
+                    }
+                });
+                if (!saved) return false;
+                result = made;
+                return true;
+            }
+            catch (Exception ex) { why = "Não consegui abrir o enquadramento: " + ex.Message; return false; }
+        }
+
+        private void EditSelectedVisualReference()
+        {
+            Slot slot = Sel;
+            if (slot.HasFlow) { GoToPage("fluxos"); return; }
+            string why;
+            if (!ReferenceIdle(out why)) { CameraNotice("Enquadramento indisponível", why); return; }
+            string path = slot.Path;
+            string disk = null;
+            try
+            {
+                string original = ReferenceMacroSignature(slot.Macro);
+                if (!string.IsNullOrEmpty(path))
+                {
+                    var loaded = Macro.Load(path);
+                    if (loaded == null) throw new IOException("O arquivo do macro não pôde ser lido.");
+                    disk = ReferenceMacroSignature(loaded);
+                }
+                VisualReference result;
+                if (!((IVisualReferenceHost)this).EditVisualReference(slot.Macro, slot.Macro.VisualReference,
+                    MacroName(slot), out result, out why))
+                { if (why != null) CameraNotice("Enquadramento indisponível", why); return; }
+                if (!ReferenceIdle(out why)) throw new InvalidOperationException(why);
+                if ((!(string.IsNullOrEmpty(slot.Path) && string.IsNullOrEmpty(path)) && !SamePath(slot.Path, path)) ||
+                    ReferenceMacroSignature(slot.Macro) != original)
+                    throw new IOException("O macro mudou enquanto a referência estava aberta. Abra novamente; nada foi sobrescrito.");
+                if (!string.IsNullOrEmpty(path))
+                {
+                    var current = Macro.Load(path);
+                    if (current == null || ReferenceMacroSignature(current) != disk)
+                        throw new IOException("O arquivo mudou fora desta tela. Nada foi sobrescrito.");
+                }
+                var candidate = slot.Macro.Clone();
+                candidate.VisualReference = result;
+                if (string.IsNullOrEmpty(path)) path = MacroLibrary.Save(candidate, MacroLibrary.Suggest(candidate));
+                else MacroLibrary.SaveOver(candidate, path);
+                slot.Macro = candidate;
+                slot.Path = path;
+                slot.Dirty = false;
+                bool persisted = PersistSlots();
+                RefreshAll();
+                if (persisted)
+                {
+                    SetStatus("Enquadramento salvo", _theme.Text);
+                    lblInfo.Text = "Referência visual do macro; os passos e as referências próprias dos fluxos não mudaram.";
+                }
+            }
+            catch (Exception ex) { CameraNotice("Referência não salva", ex.Message); }
+        }
+
+        private IntPtr ReferenceWindow(Macro macro, out Rectangle client)
+        {
+            string why;
+            if (!ReferenceIdle(out why)) throw new InvalidOperationException(why);
+            if (!SupportsVisualReference(macro)) throw new InvalidOperationException("Escolha um macro do PC vinculado ao jogo.");
+            IntPtr hwnd;
+            Rectangle ignored;
+            if (!TryResolveTargetWindow(macro, out hwnd, out ignored) || !WindowMatches(macro, hwnd) ||
+                !Native.IsWindow(hwnd) || !Native.IsWindowVisible(hwnd) || Native.IsIconic(hwnd) ||
+                Snapshot.IsHung(hwnd) || !TryCoordinateRectangle(hwnd, "client", out client))
+                throw new InvalidOperationException("Deixe uma única janela do jogo aberta, visível e sem minimizar.");
+            if (client.Width <= 0 || client.Height <= 0 || client.Width > VisualReference.MaxSide || client.Height > VisualReference.MaxSide ||
+                (long)client.Width * client.Height > VisualReference.MaxPixels)
+                throw new InvalidOperationException("A área do jogo ultrapassa o limite de 8 milhões de pixels ou 4096 pixels por lado.");
+            return hwnd;
+        }
+
+        // Only capture: does not use Player, mouse hooks, SendInput or a camera
+        // controller. All own visible windows become transparent, including on
+        // systems where capture exclusion is unavailable. Hide() would end an
+        // owned modal dialog, so restore opacity instead, on every exit path.
+        private Bitmap CaptureReferencePicture(Macro macro)
+        {
+            CloseVisualGuide();
+            Rectangle before;
+            IntPtr hwnd = ReferenceWindow(macro, out before);
+            uint pid = Native.ProcessIdOfWindow(hwnd);
+            using (var curtain = new ReferenceCurtain())
+            {
+                Native.SetForegroundWindow(hwnd);
+                Native.TryDwmFlush();
+                Rectangle after;
+                if (Native.GetForegroundWindow() != hwnd || ReferenceWindow(macro, out after) != hwnd ||
+                    Native.ProcessIdOfWindow(hwnd) != pid || before != after)
+                    throw new InvalidOperationException("O jogo não ficou em foco ou mudou de janela. Volte ao jogo e tente novamente.");
+                Pixels picture;
+                Point origin;
+                if (!CleanGrab.Grab(new DesktopGameView(delegate { return hwnd; }), out picture, out origin) ||
+                    picture == null || origin != before.Location || picture.Width != before.Width || picture.Height != before.Height)
+                    throw new InvalidOperationException("A captura do jogo não ficou disponível. Nenhuma referência foi substituída.");
+                Rectangle final;
+                if (Native.GetForegroundWindow() != hwnd || ReferenceWindow(macro, out final) != hwnd ||
+                    Native.ProcessIdOfWindow(hwnd) != pid || final != before)
+                    throw new InvalidOperationException("A janela mudou durante a captura. Tente novamente.");
+                return picture.ToBitmap();
+            }
+        }
+
+        private void ShowVisualGuide(Form dialog, Macro macro, VisualReference reference)
+        {
+            CloseVisualGuide();
+            Rectangle client;
+            IntPtr hwnd = ReferenceWindow(macro, out client);
+            string invalid = reference == null ? "Não há referência salva." : reference.InvalidReason();
+            if (invalid != null) throw new InvalidDataException(invalid);
+            if (!string.Equals(reference.AppProcess, macro.AppProcess, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("A referência pertence a outro aplicativo. Guarde uma referência deste jogo.");
+            if (client.Size != new Size(reference.Width, reference.Height))
+                throw new InvalidOperationException("Deixe a área interna do jogo em " + reference.Width + " × " + reference.Height +
+                    ". O guia não estica a imagem para simular um enquadramento correto.");
+            var curtain = new ReferenceCurtain();
+            try
+            {
+                Native.SetForegroundWindow(hwnd);
+                Native.TryDwmFlush();
+                if (Native.GetForegroundWindow() != hwnd) throw new InvalidOperationException("Deixe o jogo em foco antes de mostrar o guia.");
+                var guide = VisualReferenceOverlay.ShowGuide(dialog, reference, hwnd, _theme);
+                _visualGuide = guide;
+                bool restored = false;
+                EventHandler restore = delegate
+                {
+                    if (restored) return;
+                    restored = true;
+                    if (ReferenceEquals(_visualGuide, guide)) _visualGuide = null;
+                    curtain.Dispose();
+                    // A focus change belongs to the user. Only the explicit
+                    // Close guide action returns focus to this modal editor.
+                    if (guide.StopReason == "Guia fechado." && !dialog.IsDisposed && !Disposing && !_disposedOrClosing)
+                        dialog.Activate();
+                };
+                guide.FormClosed += delegate { restore(guide, EventArgs.Empty); };
+                guide.Disposed += restore;
+                if (guide.IsDisposed) restore(guide, EventArgs.Empty);
+                else if (!guide.Visible)
+                {
+                    // The target may lose focus between the precheck and Show.
+                    // Do not leave the editor transparent waiting indefinitely.
+                    guide.Dispose();
+                    throw new InvalidOperationException("O jogo saiu do foco antes de abrir o guia. Tente novamente.");
+                }
+            }
+            catch { curtain.Dispose(); throw; }
+        }
+
+        private void CloseVisualGuide()
+        {
+            var guide = _visualGuide;
+            _visualGuide = null;
+            if (guide != null && !guide.IsDisposed) { guide.Close(); guide.Dispose(); }
+        }
+
+        internal static string ReferenceLabel(string context)
+        {
+            string label = context ?? "Referência";
+            if (label.Length <= VisualReference.MaxNameLength) return label;
+            int length = VisualReference.MaxNameLength;
+            if (char.IsHighSurrogate(label[length - 1])) length--;
+            return label.Substring(0, length);
+        }
+
+        private static string ReferenceMacroSignature(Macro macro)
+        {
+            return JsonCanon.OfText(new System.Web.Script.Serialization.JavaScriptSerializer {
+                MaxJsonLength = Macro.MaxMacroFileBytes, RecursionLimit = 100 }, macro.ToJson());
+        }
+
+        private sealed class ReferenceCurtain : IDisposable
+        {
+            private readonly Dictionary<Form, double> _opacity = new Dictionary<Form, double>();
+            public ReferenceCurtain()
+            {
+                try
+                {
+                    foreach (Form form in Application.OpenForms)
+                        if (!form.IsDisposed && form.Visible && form.Opacity > 0)
+                        { _opacity.Add(form, form.Opacity); form.Opacity = 0; }
+                    Native.TryDwmFlush();
+                }
+                catch { Dispose(); throw; }
+            }
+            public void Dispose()
+            {
+                foreach (var pair in _opacity)
+                    if (!pair.Key.IsDisposed) pair.Key.Opacity = pair.Value;
+                _opacity.Clear();
+            }
+        }
+    }
+}

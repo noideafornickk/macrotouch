@@ -25,6 +25,7 @@ namespace MacroTouch.Tests
             Run("3.4.3 item 5: prévia do teclado num cartão da largura dos outros, texto ao lado, sem cortes", TestKeysStage343);
             Run("3.4.3 item 3: fixar e recolher deslizam a borda esquerda com o miolo e o fundo parados", TestRailSlide343);
             Run("3.4.3 item 3: fixar com a barra aberta por cima, pela página Janela, sem animação e trocando de página no meio", TestRailSlideEdges343);
+            Run("3.4.3 item 3: página salva antes da animação, mesmo com gravação lenta ou recusada", TestRailSaveBeforeSlide343);
         }
 
         private static bool SamePixels343(Bitmap a, Bitmap b)
@@ -50,6 +51,57 @@ namespace MacroTouch.Tests
             var bmp = new Bitmap(c.Width, c.Height);
             c.DrawToBitmap(bmp, new Rectangle(0, 0, c.Width, c.Height));
             return bmp;
+        }
+
+        // No clock, sleep or file-system speed assumption: a slow save advances
+        // this host's logical time past the whole animation duration. The real
+        // page must finish that boundary before it asks the host to animate.
+        private static void TestRailSaveBeforeSlide343()
+        {
+            foreach (bool refuse in new[] { false, true })
+                foreach (int choice in new[] { 2, 1 })
+                {
+                    var host = new FakePageHost();
+                    string expected = choice == 2 ? "icons" : "pinned";
+                    host.S.RailMode = choice == 2 ? "pinned" : "icons";
+                    using (host.W)
+                    using (var page = new WindowPage(host) { Width = 720 })
+                    {
+                        page.EnterPage();
+                        var trace = new List<string>();
+                        int logicalMs = 0, animationStartedAt = -1;
+                        bool saveFinished = false;
+                        host.SaveSettingsFailure = refuse ? "falha de escrita injetada" : null;
+                        host.SaveSettingsAction = delegate
+                        {
+                            Equal(expected, host.S.RailMode, "salvamento recebeu o modo anterior");
+                            Equal(-1, animationStartedAt, "animação já começou antes do salvamento");
+                            trace.Add("save:begin");
+                            logicalMs += 1000; // Simulated durable I/O, no real wait.
+                            saveFinished = true;
+                            trace.Add("save:end");
+                        };
+                        host.RailApplyAction = delegate
+                        {
+                            Assert(saveFinished, "animação começou antes de terminar o salvamento");
+                            trace.Add("apply");
+                            animationStartedAt = logicalMs;
+                            Equal(expected, host.S.RailMode, "falha de save descartou a configuração em memória");
+                        };
+                        ((Segmented)PageField(page, "_rail")).SelectedIndex = choice;
+                        Equal("save:begin,save:end,apply", string.Join(",", trace.ToArray()), "ordem ou quantidade das chamadas mudou");
+                        Equal(1000, animationStartedAt, "demora do salvamento foi contada dentro da animação");
+                        Equal(expected, host.S.RailMode, "troca não preservou o modo escolhido nesta sessão");
+                        var notice = (Control)PageField(page, "Notice");
+                        if (refuse)
+                        {
+                            Assert(OwnVisibleState(notice), "falha no save não mostrou aviso");
+                            StringContains(notice.Text, "falha de escrita injetada", "aviso não explicou a falha de gravação");
+                            StringContains(notice.Text, "A mudança vale até fechar o app", "aviso não explicou que a mudança segue valendo nesta sessão");
+                        }
+                        else Assert(!OwnVisibleState(notice), "save bem-sucedido mostrou aviso de falha");
+                    }
+                }
         }
 
         private static void TestWindowPreviewCache343()

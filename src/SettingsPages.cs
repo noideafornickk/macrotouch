@@ -646,8 +646,12 @@ namespace MacroTouch
             {
                 if (Syncing) return;
                 S.RailMode = RailKeys[Math.Max(0, Math.Min(2, _rail.SelectedIndex))];
-                Host.ApplyRail();
+                // The durable save can take longer than the whole slide. Do
+                // it before starting its clock, as the rail's pin does.
+                // A failed save still applies this session's setting and
+                // leaves SaveNow's warning visible.
                 Changed(false);
+                Host.ApplyRail();
             };
             _open.SelectedIndexChanged += delegate
             {

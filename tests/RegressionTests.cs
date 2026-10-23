@@ -93,6 +93,12 @@ namespace MacroTouch.Tests
         {
             try
             {
+                RunVisualReferenceTests();
+                RegisterVisualReferenceUiTests();
+                RegisterVisualReferenceIntegrationTests();
+                RegisterReferenceComparisonLayoutTests();
+                RegisterVisualReferenceDesktopTests();
+                Run("enquadramento: geometria com reservas, alvos e sem entrada", ReferenceProjectionTests.RunChecks);
                 Run("camera beta: envelope recusa leitor antigo e perfil invalido", CameraEnvelopeTests.RunChecks);
                 Run("repositorio: fixtures opcionais e release isolada", RepositoryPortabilityTests.RunChecks);
                 Run("camera beta: parser de sete regioes e solver puro", CameraVisionControllerTests.RunSyntheticChecks);
@@ -593,7 +599,7 @@ namespace MacroTouch.Tests
                     _onScreenSince.Remove(f);
                     f.Close();
                 }
-                else if (seen && ms > VisibleWindowMs && !ForegroundPromptGuardExempt3517(f) && _reported.Add(f))
+                else if (seen && ms > VisibleWindowMs && !ForegroundPromptGuardExempt3517(f) && !ReferenceDesktopGuardExempt(f) && _reported.Add(f))
                     lock (_stray) _stray.Add("janela de teste visível na tela por mais de " + VisibleWindowMs + " ms: \"" + f.Text + "\" (" + f.GetType().Name + ")");
             }
         }

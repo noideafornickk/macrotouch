@@ -262,6 +262,10 @@ namespace MacroTouch
         // play their clicks while ignoring the camera requirement.
         public CameraProfile Camera { get; set; }
 
+        // Optional guide only: does not participate in input compatibility,
+        // calibration, playback authorization or CameraMacroEnvelope.
+        public VisualReference VisualReference { get; set; }
+
         // 3.4: where a macro with a key or a right click keeps its steps in
         // the file, with Steps left empty. A version before 3.4 then reads a
         // macro with nothing to play ("Nada para rodar") instead of turning
@@ -396,6 +400,9 @@ namespace MacroTouch
         [ScriptIgnore]
         public string ValidationWarning { get; private set; }
 
+        [ScriptIgnore]
+        public string VisualReferenceWarning { get; private set; }
+
         // A half-written, hand-edited or received file must not put the app in
         // a state the UI cannot represent or keep an input action unbounded.
         public Macro Sanitized()
@@ -413,6 +420,7 @@ namespace MacroTouch
 
         private Macro Sanitized(bool keepSafeLocalAppExe)
         {
+            VisualReferenceWarning = VisualReference == null ? null : VisualReference.InvalidReason();
             if (Steps == null) Steps = new List<Step>();
             // A file written by 3.4+ with keys: its steps are in Actions.
             if (Actions != null)

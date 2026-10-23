@@ -65,6 +65,9 @@ namespace MacroTouch
         // (their ids; "não olhar neste passo" on the main's card).
         public List<string> MainSkipGlobals { get; set; }
 
+        // Advisory scene of this occurrence, independent of the shared macro.
+        public VisualReference MainReference { get; set; }
+
         public Flow()
         {
             Name = "";
@@ -81,12 +84,19 @@ namespace MacroTouch
         [ScriptIgnore]
         public string ValidationWarning { get; private set; }
 
+        // Kept separate: ValidationWarning rejects unsafe execution/import.
+        // An unavailable advisory picture must not change ordinary actions.
+        [ScriptIgnore]
+        public string VisualReferenceWarning { get; private set; }
+
         private void Warn(string w) { if (string.IsNullOrEmpty(ValidationWarning)) ValidationWarning = w; }
 
         // Every field inside its range; a received or hand-edited file cannot
         // put the app in a state its screens cannot show.
         public Flow Sanitized()
         {
+            VisualReferenceWarning = null;
+            WarnReference(MainReference);
             Name = Clean(Name, 120);
             Main = CleanFileName(Main);
             if (LoopMode != "time") LoopMode = "infinite";
@@ -102,6 +112,7 @@ namespace MacroTouch
                 string warn;
                 r.Sanitize(out warn);
                 if (warn != null) Warn(warn);
+                WarnReference(r.VisualReference);
                 while (string.IsNullOrEmpty(r.Id) || ids.Contains(r.Id)) r.Id = Reaction.NewId();
                 ids.Add(r.Id);
                 clean.Add(r);
@@ -122,6 +133,12 @@ namespace MacroTouch
             if (!RoundRecordings.IsValidId(Recording)) Recording = "";
             MainArriveMs = ClampWait(MainArriveMs);
             return this;
+        }
+
+        private void WarnReference(VisualReference reference)
+        {
+            if (reference != null && VisualReferenceWarning == null)
+                VisualReferenceWarning = reference.InvalidReason();
         }
 
         private static List<string> CleanSkips(List<string> list, HashSet<string> globals)
@@ -155,6 +172,7 @@ namespace MacroTouch
         {
             var node = r.Next;
             if (node == null || depth > MaxDepth) return;
+            WarnReference(node.VisualReference);
             node.Id = Clean(node.Id, 40);
             node.Macro = CleanFileName(node.Macro);
             node.ArriveMs = node.IsWatch ? 0 : ClampWait(node.ArriveMs);
@@ -166,6 +184,7 @@ namespace MacroTouch
                 string warn;
                 x.Sanitize(out warn);
                 if (warn != null) Warn(warn);
+                WarnReference(x.VisualReference);
                 while (string.IsNullOrEmpty(x.Id) || ids.Contains(x.Id)) x.Id = Reaction.NewId();
                 ids.Add(x.Id);
                 SanitizeBranch(x, ids, depth + 1);
@@ -795,6 +814,8 @@ namespace MacroTouch
         public int ClickRefW { get; set; }         // the picture the clicks were marked on
         public int ClickRefH { get; set; }
         public string Macro { get; set; }          // Act = "macro": its file name in Macros
+        // The reaction action's own guide; not a requirement to execute it.
+        public VisualReference VisualReference { get; set; }
         public string Then { get; set; }           // "continue" | "restart" | "stop" | "switch" | "back"
         // 3.5: Then = "switch": the node it passes to (its own, drawn in front
         // of it). Then = "back": the node before it that it goes back to, from
@@ -971,6 +992,8 @@ namespace MacroTouch
         // 3.5.9: the reactions of the whole flow this box does not look for
         // (their ids; "não olhar neste passo").
         public List<string> SkipGlobals { get; set; }
+
+        public VisualReference VisualReference { get; set; }
 
         public FlowNode()
         {

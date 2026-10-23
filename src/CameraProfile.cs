@@ -117,31 +117,40 @@ namespace MacroTouch
 
         // Read the JPEG header before asking GDI+ to decode an imported file:
         // an attacker must not supply a tiny, highly compressed huge bitmap.
-        private static bool TryJpegDimensions(byte[] bytes, out int width, out int height)
+        internal static bool TryJpegDimensions(byte[] bytes, out int width, out int height)
         {
             width = height = 0;
+            if (bytes == null || bytes.Length < 4 || bytes[0] != 0xff || bytes[1] != 0xd8) return false;
             int at = 2;
+            bool frameSeen = false;
             while (at + 4 < bytes.Length)
             {
                 if (bytes[at++] != 0xff) return false;
                 while (at < bytes.Length && bytes[at] == 0xff) at++;
                 if (at >= bytes.Length) return false;
                 int marker = bytes[at++];
-                if (marker == 0xda || marker == 0xd9) return false;
+                if (marker == 0xd8 || marker == 0xd9 || marker == 0x00) return false;
                 if (marker == 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
                 if (at + 2 > bytes.Length) return false;
                 int length = (bytes[at] << 8) | bytes[at + 1];
                 if (length < 2 || at + length > bytes.Length) return false;
+                // Finish only at the first scan, not the first frame header.
+                // A second SOF could otherwise hide different dimensions
+                // from the pre-decode size boundary.
+                if (marker == 0xda) return frameSeen && length >= 6;
                 bool sof = (marker >= 0xc0 && marker <= 0xc3) ||
                            (marker >= 0xc5 && marker <= 0xc7) ||
                            (marker >= 0xc9 && marker <= 0xcb) ||
                            (marker >= 0xcd && marker <= 0xcf);
                 if (sof)
                 {
-                    if (length < 7) return false;
+                    if (frameSeen || length < 8 || bytes[at + 2] != 8) return false;
+                    int components = bytes[at + 7];
+                    if (components < 1 || components > 4 || length != 8 + 3 * components) return false;
                     height = (bytes[at + 3] << 8) | bytes[at + 4];
                     width = (bytes[at + 5] << 8) | bytes[at + 6];
-                    return width > 0 && height > 0;
+                    if (width <= 0 || height <= 0) return false;
+                    frameSeen = true;
                 }
                 at += length;
             }

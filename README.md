@@ -1,6 +1,6 @@
 # MacroTouch
 
-Aplicativo portátil de macros, autoclique e fluxos visuais para Windows. Versão atual: **3.5.21**. O manual de uso está em [LEIA-ME.txt](LEIA-ME.txt).
+Aplicativo portátil de macros, autoclique e fluxos visuais para Windows. Versão em validação local: **3.5.22**. O manual de uso está em [LEIA-ME.txt](LEIA-ME.txt).
 
 No modo PC, o aplicativo usa o mouse e o teclado reais. No BlueStacks, envia comandos ao Android por ADB.
 
@@ -13,6 +13,8 @@ No modo PC, o aplicativo usa o mouse e o teclado reais. No BlueStacks, envia com
 | `tests/manual/` | Executor em desktop isolado e verificação do empacotamento. |
 | `tools/` | Ferramentas de manutenção da marca. |
 | `LEIA-ME.txt` | Manual distribuído junto do programa. |
+| [IDEIAS.md](IDEIAS.md) | Lista aberta de melhorias futuras para avaliar. |
+| [docs/enquadramento.md](docs/enquadramento.md) | Enquadramento assistido implementado, ensaios e critérios para futura automação da câmera. |
 | `build.ps1`, `test.ps1`, `package.ps1` | Compilação, testes e geração do ZIP. |
 | `app.manifest`, `MacroTouch.exe.config` | Identidade, permissões e escala do aplicativo. |
 | `macrotouch-logo.png`, `macrotouch.ico` | Marca incorporada ao executável. |
@@ -69,7 +71,9 @@ Remove-Item Env:MT_JANELA_3517_REAL
 
 Se o Windows recusar foreground, o opt-in adicional `MT_JANELA_3517_CLIQUE=1` mostra uma janela de teste e espera até 45 segundos por um clique manual. Remova as duas variáveis ao terminar.
 
-O ajuste experimental de câmera está pausado e não integra a interface estável. Permanecem o contrato dos arquivos e suas validações. O teste que exige imagens/helper externos registra `SKIP` por padrão; para executá-lo:
+O enquadramento assistido guarda fotos e pontos por macro/etapa, mostra um guia passivo e permite comparar manualmente duas fotos. Não gira a câmera nem modifica cliques; a comparação é diagnóstica. Não requer novo componente de visão. Os limites, resultados e próximos critérios estão em [docs/enquadramento.md](docs/enquadramento.md).
+
+O ajuste automático antigo permanece desativado, com seu contrato preservado. O teste histórico que exige imagens/helper externos registra `SKIP` por padrão; para executá-lo:
 
 ```powershell
 .\test.ps1 -IncludeCameraFixtures -CameraFixturesRoot 'C:\caminho\das-fixtures'

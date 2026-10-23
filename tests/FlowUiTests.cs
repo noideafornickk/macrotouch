@@ -1885,8 +1885,22 @@ namespace MacroTouch.Tests
             {
                 using (var form = new MainForm())
                 {
+                    // This group validates save ownership, including the real
+                    // recording/pill transitions. Opacity = 0 alone is not a
+                    // quiet fixture: EnterCompact, ExitCompact and HoverTick
+                    // restore the configured opacity, even during questions.
+                    // Cloak only this instance, also after handle recreation;
+                    // keep the runner's visibility guard fully enabled.
+                    EventHandler cloak = delegate
+                    {
+                        Assert(Native.TrySetCloaked(form.Handle, true) && Native.IsCloaked(form.Handle),
+                            "não foi possível manter a MainForm do ensaio de salvamento fora da tela");
+                    };
+                    form.HandleCreated += cloak;
+                    if (form.IsHandleCreated) cloak(form, EventArgs.Empty);
                     form.Opacity = 0;
                     form.Show();
+                    Assert(Native.IsCloaked(form.Handle), "a MainForm do ensaio de salvamento apareceu ao abrir");
                     PumpFor(150);
                     InvokeForm(form, "SwitchMacroMode", new[] { typeof(string) }, "desktop");
                     var askType = new[] { FormField<Array>(form, "_slots").GetType().GetElementType(), typeof(string) };
