@@ -100,4 +100,4 @@ Macros, fluxos, gravações, ajustes, caches, executáveis, ZIPs e evidências l
 
 O executável não possui assinatura Authenticode de uma autoridade pública. Os hashes verificam integridade, não autoria. Testes locais e DPI simulado não substituem uma execução em Windows 11 físico ou uma partida longa.
 
-Este repositório é privado e não recebeu uma licença open source. Dependências de terceiros conservam suas próprias licenças.
+O código está publicado para consulta, mas ainda não tem uma licença open source. Dependências de terceiros conservam suas próprias licenças.
