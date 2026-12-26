@@ -231,8 +231,8 @@ namespace MacroTouch
             return b;
         }
 
-        internal const string EndWords = "fim: depois daqui nada acontece";
-        internal const string WaitsWords = "aqui o fluxo só espera";
+        internal const string EndWords = "fim das reações locais";
+        internal const string WaitsWords = "sem reação local";
 
         // How far a chip under a box (wider than the box) reaches left of it.
         private float OvOverhang(OvBox b)
@@ -461,7 +461,7 @@ namespace MacroTouch
             {
                 var pts = new PointF[kv.Value.Length];
                 for (int i = 0; i < pts.Length; i++) pts[i] = ToScreen(kv.Value[i].X, kv.Value[i].Y);
-                bool on = kv.Key >= 0 && kv.Key < Rows.Count && Rows[kv.Key].Id == Selected;
+                bool on = kv.Key >= 0 && kv.Key < Rows.Count && _pathRows.Contains(Rows[kv.Key].Id);
                 bool step = kv.Key == -1, end = kv.Key == OvEndLine;
                 // 3.5.16: the line into "fim" in that chip's colour, as the step's is in its chip's.
                 var color = on ? T.Accent : step ? Color.FromArgb(150, T.Accent) : end ? Color.FromArgb(150, T.Warning) : Theme.Blend(T.Border, T.Text, 0.3);
@@ -539,7 +539,7 @@ namespace MacroTouch
             bool main = n == null;
             string name = main ? MainName : n.Name;
             bool missing = main ? MainMissing : n.Missing, watch = !main && n.Watch;
-            bool on = main ? MainSelected : n.Id == SelectedNode;
+            bool on = _pathNodes.Contains(id);
             bool hot = _hover == (main ? "main" : "n:" + n.Id);
             var rr = Rectangle.Round(r);
             int radius = Math.Max(2, (int)(9 * k));
@@ -604,7 +604,7 @@ namespace MacroTouch
         {
             var row = Rows[i];
             bool pill = _ovPill[i];
-            bool on = row.Id == Selected, hot = _hover == "r:" + i;
+            bool on = _pathRows.Contains(row.Id), hot = _hover == "r:" + i;
             var rr = Rectangle.Round(r);
             int radius = (int)(r.Height / 2);
             var back = on ? Theme.Blend(T.Input, T.Accent, 0.24) : hot ? T.SurfaceHover : T.Input;
@@ -618,10 +618,24 @@ namespace MacroTouch
             float x = r.Left + 8 * k, cy = r.Top + r.Height / 2;
             if (!pill && (row.Thumb != null || row.Frame != null))
             {
-                // Its picture: the screen it was cut from, the cut marked.
+                // Show the actual cue. Placing a 30px cut in a miniaturized
+                // 1366px window made it a single dot. Completo keeps its location.
                 float fh = Math.Max(8f, r.Height - 8 * k), fw = Math.Min(30 * k, fh * Math.Max(0.6f, row.Aspect));
                 var frame = new RectangleF(x, cy - fh / 2, fw, fh);
-                PaintFrame(g, row, frame, k);
+                if (row.Thumb == null) PaintFrame(g, row, frame, k);
+                else
+                {
+                    var bounds = Rectangle.Round(frame);
+                    var fit = ReferencePicture.Fit(row.Thumb.Size, bounds);
+                    var state = g.Save();
+                    using (var clip = Draw.Rounded(bounds, Math.Max(1, (int)(3 * k))))
+                    {
+                        g.SetClip(clip, CombineMode.Intersect);
+                        g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                        g.DrawImage(row.Thumb, fit);
+                    }
+                    g.Restore(state);
+                }
                 x = frame.Right + 6 * k;
             }
             else if (pill)

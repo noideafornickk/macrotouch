@@ -99,14 +99,14 @@ namespace MacroTouch
             foreach (Control c in new Control[] { _decision, _follow, _edit, _stripEmpty }) _strip.Controls.Add(c);
             _popover.Visible = false;
             _title.Text = Session.Name;
-            _diagnose.AccessibleName = "Diagnóstico da caixa e da reação escolhida";
-            _follow.AccessibleName = "Seguir: ver a próxima caixa deste caminho, sem executar";
+            _diagnose.AccessibleName = "Diagnóstico da etapa e da reação escolhida";
+            _follow.AccessibleName = "Seguir para a próxima etapa sem executar";
             _edit.AccessibleName = "Editar a reação escolhida";
             _close.AccessibleName = "Fechar a prévia";
             _stepsButton.AccessibleName = "Ver os passos do macro";
             _tips.SetToolTip(_sim, Session.GuidedRulesText + "\r\n" + Session.RunLimitText);
             _tips.SetToolTip(_ticks, "Um traço por passo: azul, clique; cinza, tecla; amarelo, arrastar");
-            _tips.SetToolTip(_follow, "Ver a próxima caixa deste caminho (nada é enviado ao jogo)");
+            _tips.SetToolTip(_follow, "Ver a próxima etapa sem enviar comandos ao jogo");
             _tips.SetToolTip(_edit, "Fechar a prévia e editar esta reação na página");
             _close.Click += delegate { Close(); };
             _diagnose.Click += delegate { if (InspectRequested != null) InspectRequested(Session.ReactionId, Session.NodeId); };
@@ -172,7 +172,7 @@ namespace MacroTouch
             _stepsOpen = false;
             // The way's step in this box, when nothing is chosen: walking the
             // line is then Seguir, Seguir...
-            if (string.IsNullOrEmpty(Session.ReactionId)) PreselectStep();
+            if (!Session.KeepStageSelection && string.IsNullOrEmpty(Session.ReactionId)) PreselectStep();
             FillTrail();
             FillNow();
             FillTiles();
@@ -238,23 +238,28 @@ namespace MacroTouch
 
         private void FillTiles()
         {
-            foreach (var t in _tiles) { _tilesHost.Content.Controls.Remove(t); t.Dispose(); }
+            foreach (var t in _tiles) { _tips.SetToolTip(t, null); _tilesHost.Content.Controls.Remove(t); t.Dispose(); }
             _tiles.Clear();
             var choices = Session.GuidedChoices;
             bool stopped = Session.Stage == FlowPreviewStage.Stopped || Session.Stage == FlowPreviewStage.Unavailable;
-            int number = 0;
+            int number = 0, rescues = 0, unavailable = 0;
             foreach (var c in choices)
             {
-                number++;
                 var r = Session.ReactionOf(c.Id);
+                bool rescue = r != null && r.StallAfterMinutes > 0;
+                if (!c.Enabled) unavailable++;
+                else if (rescue) rescues++;
+                else number++;
                 var tile = new PreviewTile
                 {
-                    Id = c.Id, Number = number, Words = c.Name, Global = c.Global, CanAct = c.Enabled, Unavailable = c.Unavailable,
+                    Id = c.Id, Number = c.Enabled && !rescue ? number : 0, Words = c.Name, Global = c.Global, CanAct = c.Enabled, Unavailable = c.Unavailable,
+                    RecoveryMinutes = rescue ? r.StallAfterMinutes : 0,
                     ActKind = r == null ? "" : r.Act, ActText = Session.ChoiceActText(c.Id), DestText = Session.ChoiceDestText(c.Id)
                 };
                 tile.ApplyTheme(T);
                 FillShot(tile, r);
-                tile.AccessibleName = c.Name + ": " + tile.ActText + ", depois " + tile.DestText + (c.Enabled ? "" : ". Indisponível: " + c.Unavailable);
+                tile.AccessibleName = c.Name + ". " + c.Detail + ". " + tile.ActText + ", depois " + tile.DestText +
+                    (tile.MarkerNote.Length > 0 ? ". " + tile.MarkerNote : "") + (c.Enabled ? "" : ". Indisponível: " + c.Unavailable);
                 string id = c.Id;
                 tile.Chosen += delegate { Choose(id); };
                 tile.MoveFocus += delegate(int step) { MoveTile(id, step); };
@@ -262,7 +267,14 @@ namespace MacroTouch
                 _tiles.Add(tile);
             }
             int k = choices.Count;
-            _whenCount.Text = stopped ? "" : k == 0 ? "" : k == 1 ? "1 imagem" : k + " imagens · a de número 1 é olhada primeiro";
+            var counts = new List<string>();
+            int disabled = Session.InactiveCount;
+            if (number > 0) counts.Add(FlowPreviewSession.Count(number, "ativa", "ativas"));
+            if (rescues > 0) counts.Add(FlowPreviewSession.Count(rescues, "recuperação", "recuperações"));
+            if (unavailable > 0) counts.Add(FlowPreviewSession.Count(unavailable, "indisponível", "indisponíveis"));
+            if (disabled > 0) counts.Add(FlowPreviewSession.Count(disabled, "inativa", "inativas"));
+            _whenCount.Text = stopped ? "" : string.Join(" · ", counts);
+            _tips.SetToolTip(_whenCount, _whenCount.Text + (number > 1 ? "\r\nOs números indicam a ordem de observação das reações ativas." : ""));
             _endShown = stopped || k == 0;
             _addShown = false;
             if (_endShown)
@@ -272,11 +284,12 @@ namespace MacroTouch
                 else
                 {
                     string box = Session.ContextName;
-                    string body = Session.ContextIsWatch
-                        ? "Esta espera não tem nenhuma reação: se o fluxo chegar aqui, fica parado até você parar."
-                        : "Depois de " + box + " não há nenhuma imagem para olhar: " + (Session.ContextOnce ? "o macro roda uma vez e o fluxo fica só esperando, sem nada para fazer, até você parar."
-                                                                                               : "o macro repete sem parar, até você parar.");
-                    _end.Set("Fim do caminho", body, "Para a rodada continuar sozinha, uma reação nesta caixa precisa levar a outra caixa (ou de volta ao começo).", true);
+                    string body = "Em “" + box + "” " + (disabled > 0 ? "as reações estão inativas." : "não há reações para observar.")
+                        + (Session.ContextIsWatch ? " A etapa fica em espera." : Session.ContextOnce
+                            ? " O macro roda uma vez e fica em espera." : " O macro continua repetindo.");
+                    _end.Set("Fim do caminho", body, disabled > 0
+                        ? "Para seguir, ative uma reação que leve a outra etapa ou volte ao começo."
+                        : "Para seguir, configure uma reação que leve a outra etapa ou volte ao começo.", true);
                     _addShown = true;
                 }
             }
@@ -288,8 +301,9 @@ namespace MacroTouch
         {
             tile.AtTag = "";
             if (r == null || !r.HasImage) return;
-            var im = r.Images[0];
-            var photo = PhotoOf(r);
+            int index = Session.DisplayImage(r);
+            var im = r.Images[index];
+            var photo = index == 0 ? PhotoOf(r) : null;
             if (photo != null && photo.Width == im.RefW && photo.Height == im.RefH)
             {
                 tile.Shot = TileShot(r, photo);
@@ -306,8 +320,16 @@ namespace MacroTouch
                 tile.Shot = CropOf(r);
                 tile.ShotSize = tile.Shot == null ? Size.Empty : tile.Shot.Size;
                 tile.Cut = Rectangle.Empty;
-                tile.AtTag = string.IsNullOrEmpty(r.SourceRecording) ? "capturada no jogo" : "de outra gravação";
+                if (tile.Shot != null) tile.Clicks.AddRange(FlowPreviewSession.CropPoints(r, index));
+                tile.AtTag = index > 0 ? "imagem " + (index + 1) : string.IsNullOrEmpty(r.SourceRecording) ? "capturada no jogo" : "de outra gravação";
                 tile.FromPhoto = false;
+            }
+            if (r.Act == "clicks" && r.Clicks.Count > tile.Clicks.Count)
+            {
+                int outside = r.Clicks.Count - tile.Clicks.Count;
+                tile.MarkerNote = tile.Shot == null || im.RefW != r.ClickRefW || im.RefH != r.ClickRefH
+                    ? "Sem referência compatível para os cliques"
+                    : FlowPreviewSession.Count(outside, "clique fora", "cliques fora") + " do recorte";
             }
             if (r.Images.Count > 1) tile.AtTag += " · " + r.Images.Count + " imagens";
         }
@@ -352,7 +374,7 @@ namespace MacroTouch
         {
             Bitmap b;
             if (_crops.TryGetValue(r.Id, out b)) return b;
-            b = Session.LoadChoiceImage(r.Id, 0);
+            b = Session.LoadChoiceImage(r.Id, Session.DisplayImage(r));
             _crops[r.Id] = b;
             return b;
         }
@@ -369,20 +391,29 @@ namespace MacroTouch
                 var tile = _tiles.Find(t => t.Id == id);
                 var after = Session.AfterOf(id);
                 ReactionLookalike like = LikeOf(id);
+                string sub = Session.ChoiceActSub(id);
+                if (tile.MarkerNote.Length > 0) sub = tile.MarkerNote + " · " + sub;
                 _decision.Set(Session.ReactionNameOf(id), Session.ChoiceWhereText(id), like == null ? "" : like.Long, CloseUp(r),
-                              r.Act, Session.ChoiceActText(id), Session.ChoiceActSub(id), after, tile != null && !tile.CanAct ? tile.Unavailable : "");
+                              r.Act, Session.ChoiceActText(id), sub, after, !tile.CanAct ? tile.Unavailable : "");
+                _tips.SetToolTip(_decision, Session.GuidedTriggerText + "\r\n" + sub + "\r\n" +
+                    (tile.CanAct ? Session.GuidedDestinationText : tile.Unavailable));
                 bool leads = Session.ChoiceLeads(id) && Session.GuidedCanAdvance;
                 _followShown = leads;
                 _follow.Enabled = leads;
-                _hint.Text = leads ? "Seguir mostra a próxima caixa. O caminho lá em cima volta a qualquer ponto." : "Esc fecha a prévia.";
+                _hint.Text = !tile.CanAct ? tile.Unavailable : Session.ImageWarning(id).Length > 0 ? Session.ImageWarning(id) :
+                    r.StallAfterMinutes > 0 ? "A recuperação só começa após " + r.StallAfterMinutes + " min sem progresso." :
+                    leads ? "Use Seguir para avançar. Escolha uma etapa no caminho para voltar." :
+                    r.Then == "stop" ? "Esta reação encerra o fluxo." : "Você continua nesta etapa. Escolha outra reação para explorar.";
+                _tips.SetToolTip(_hint, _hint.Text);
             }
             else
             {
                 _followShown = false;
                 _stripEmpty.Text = _tiles.Count == 0
-                    ? (Session.Trail.Count > 1 ? "Volte por uma caixa do caminho, lá em cima, para explorar outra imagem." : "Nenhuma imagem para explorar aqui.")
-                    : "Clique numa imagem para ver o que acontece quando ela aparece.";
+                    ? (Session.Trail.Count > 1 ? "Escolha uma etapa no caminho acima para explorar outra reação." : "Nenhuma imagem para explorar aqui.")
+                    : "Escolha a imagem que apareceu no jogo para ver a ação e o destino.";
                 _hint.Text = "Esc fecha a prévia.";
+                _tips.SetToolTip(_hint, null);
             }
             PerformLayout();
             Invalidate(true);
@@ -395,15 +426,16 @@ namespace MacroTouch
             string key = "z:" + r.Id;
             Bitmap b;
             if (_crops.TryGetValue(key, out b)) return b;
-            var im = r.Images[0];
-            var photo = PhotoOf(r);
+            int index = Session.DisplayImage(r);
+            var im = r.Images[index];
+            var photo = index == 0 ? PhotoOf(r) : null;
             b = null;
             if (photo != null && photo.Width == im.RefW && photo.Height == im.RefH)
             {
                 var part = photo.Crop(Rectangle.Intersect(new Rectangle(im.X, im.Y, Math.Max(1, im.W), Math.Max(1, im.H)), new Rectangle(0, 0, photo.Width, photo.Height)));
                 if (part != null) b = part.ToBitmap();
             }
-            if (b == null) b = Session.LoadChoiceImage(r.Id, 0);
+            if (b == null) b = Session.LoadChoiceImage(r.Id, index);
             _crops[key] = b;
             return b;
         }
@@ -428,9 +460,9 @@ namespace MacroTouch
             foreach (var c in Session.GuidedChoices)
             {
                 var r = Session.ReactionOf(c.Id);
-                if (r == null) continue;
+                if (r == null || !c.Enabled) continue;
                 ordered.Add(r);
-                var p = PhotoOf(r);
+                var p = Session.DisplayImage(r) == 0 ? PhotoOf(r) : null;
                 var im = r.HasImage ? r.Images[0] : null;
                 photos.Add(p != null && im != null && p.Width == im.RefW && p.Height == im.RefH ? p : null);
                 names.Add(c.Name);
@@ -457,7 +489,7 @@ namespace MacroTouch
             {
                 var like = LikeOf(t.Id);
                 t.Warn = like == null ? "" : like.Short;
-                if (like != null) _tips.SetToolTip(t, like.Long);
+                _tips.SetToolTip(t, like == null ? t.AccessibleName : t.AccessibleName + "\r\n" + like.Long);
             }
             ShowChoice();
         }
@@ -900,7 +932,8 @@ namespace MacroTouch
         internal sealed class PreviewTile : ThemedControl
         {
             public string Id = "", Words = "", ActKind = "", ActText = "", DestText = "", Unavailable = "", AtTag = "", Warn = "";
-            public int Number;
+            public int Number, RecoveryMinutes;
+            public string MarkerNote = "";
             public bool Global, CanAct = true, FromPhoto;
             public Bitmap Shot;                 // not owned (the window's caches)
             public Size ShotSize;
@@ -958,7 +991,7 @@ namespace MacroTouch
                 PaintShot(g, shot);
                 int y = shot.Bottom + S(6);
                 var nameColor = CanAct ? T.Text : T.Muted;
-                Draw.Text(g, Words + (Global ? " · fluxo todo" : ""), Fonts.Control, nameColor, new Rectangle(pad, y, shotW, S(20)), ContentAlignment.MiddleLeft);
+                Draw.Text(g, Words + (Global && RecoveryMinutes == 0 ? " · fluxo todo" : ""), Fonts.Control, nameColor, new Rectangle(pad, y, shotW, S(20)), ContentAlignment.MiddleLeft);
                 y += S(22);
                 // What it does → where it leads.
                 int x = pad, ic = S(13);
@@ -981,6 +1014,7 @@ namespace MacroTouch
 
             private void PaintShot(Graphics g, Rectangle shot)
             {
+                Rectangle dest = Rectangle.Empty;
                 var state = g.Save();
                 using (var path = Draw.Rounded(shot, S(6)))
                 {
@@ -989,12 +1023,11 @@ namespace MacroTouch
                     if (Shot != null && ShotSize.Width > 0 && ShotSize.Height > 0)
                     {
                         g.InterpolationMode = InterpolationMode.HighQualityBilinear;
-                        Rectangle dest;
                         if (FromPhoto)
                         {
-                            // The whole photo over the box (its shape is the recording's).
-                            double k = Math.Max(shot.Width / (double)ShotSize.Width, shot.Height / (double)ShotSize.Height);
-                            int w = (int)Math.Round(ShotSize.Width * k), h = (int)Math.Round(ShotSize.Height * k);
+                            // Fit the full capture, including targets close to an edge.
+                            double k = Math.Min(shot.Width / (double)ShotSize.Width, shot.Height / (double)ShotSize.Height);
+                            int w = Math.Max(1, (int)Math.Round(ShotSize.Width * k)), h = Math.Max(1, (int)Math.Round(ShotSize.Height * k));
                             dest = new Rectangle(shot.Left + (shot.Width - w) / 2, shot.Top + (shot.Height - h) / 2, w, h);
                             g.DrawImage(Shot, dest);
                             if (!Cut.IsEmpty)
@@ -1006,13 +1039,6 @@ namespace MacroTouch
                                     using (var dim = new SolidBrush(Color.FromArgb(128, 6, 8, 16))) g.FillRegion(dim, around);
                                 }
                                 using (var pen = new Pen(T.Accent, Math.Max(1.5f, S(2)))) g.DrawRectangle(pen, c);
-                            }
-                            int d = S(12);
-                            foreach (var p in Clicks)
-                            {
-                                var cr = new Rectangle(dest.Left + (int)(p.X * k) - d / 2, dest.Top + (int)(p.Y * k) - d / 2, d, d);
-                                using (var fill = new SolidBrush(T.Accent)) g.FillEllipse(fill, cr);
-                                using (var ring = new Pen(Color.White, Math.Max(1.5f, S(2)))) g.DrawEllipse(ring, cr);
                             }
                         }
                         else
@@ -1030,7 +1056,7 @@ namespace MacroTouch
                 }
                 g.Restore(state);
                 // The order the run looks in, and where the picture came from.
-                string n = Number.ToString();
+                string n = !CanAct ? "Indisponível" : RecoveryMinutes > 0 ? "Recuperação · " + RecoveryMinutes + " min" : Number.ToString();
                 int nw = Math.Max(S(20), Draw.MeasureText(n, Fonts.SmallBold, 0f).Width + S(10));
                 var nr = new Rectangle(shot.Left + S(6), shot.Top + S(6), nw, S(20));
                 using (var b = new SolidBrush(Color.FromArgb(225, 11, 14, 23))) using (var p = Draw.Rounded(nr, nr.Height / 2)) g.FillPath(b, p);
@@ -1041,6 +1067,17 @@ namespace MacroTouch
                     var tr = new Rectangle(shot.Right - S(6) - Math.Min(tw, shot.Width - S(12)), shot.Bottom - S(6) - S(18), Math.Min(tw, shot.Width - S(12)), S(18));
                     using (var b = new SolidBrush(Color.FromArgb(215, 11, 14, 23))) using (var p = Draw.Rounded(tr, S(5))) g.FillPath(b, p);
                     Draw.Text(g, AtTag, Fonts.Small, Color.FromArgb(220, 230, 236, 248), tr, ContentAlignment.MiddleCenter);
+                }
+                // Keep the actual click visible even at the edge under a badge.
+                if (dest.IsEmpty || Clicks.Count == 0) return;
+                int d = S(12);
+                foreach (var p in Clicks)
+                {
+                    int x = dest.Left + (int)Math.Round(p.X * (double)dest.Width / ShotSize.Width);
+                    int y = dest.Top + (int)Math.Round(p.Y * (double)dest.Height / ShotSize.Height);
+                    var cr = new Rectangle(x - d / 2, y - d / 2, d, d);
+                    using (var fill = new SolidBrush(T.Accent)) g.FillEllipse(fill, cr);
+                    using (var ring = new Pen(Color.White, Math.Max(1.5f, S(2)))) g.DrawEllipse(ring, cr);
                 }
             }
         }
@@ -1122,7 +1159,7 @@ namespace MacroTouch
 
             private void PaintDo(Graphics g, Rectangle r)
             {
-                Eyebrow(g, "FAZ", r);
+                Eyebrow(g, "FAZER", r);
                 int y = S(22);
                 string verb = _act == "macro" ? "Roda" : _act == "none" ? "Só olha" : "Clica";
                 string icon = _act == "macro" ? Icons.Play : _act == "none" ? Icons.Eye : Icons.Cursor;

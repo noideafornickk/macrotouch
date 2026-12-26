@@ -316,6 +316,8 @@ namespace MacroTouch.Ui
         }
 
         // `blockedPath` is the macro already loaded in the other slot.
+        internal Func<LibraryEntry, string> EntryUnavailable;
+
         public void Open(IList<LibraryEntry> all, string requiredKind, string currentPath, string blockedPath,
                          string headline, Point topRight, bool offerNewMacro, bool offerAutoClick)
         {
@@ -362,6 +364,11 @@ namespace MacroTouch.Ui
                 {
                     row.Enabled = false;
                     row.Sub = e.WhereLabel + (e.IsFlow ? " · o macro principal já está na outra vaga" : " · já está na outra vaga");
+                }
+                if (row.Enabled && EntryUnavailable != null)
+                {
+                    string reason = EntryUnavailable(e);
+                    if (!string.IsNullOrEmpty(reason)) { row.Enabled = false; row.Sub = reason; }
                 }
                 listed.Add(row);
             }

@@ -18,6 +18,9 @@ namespace MacroTouch
     {
         private List<LibraryEntry> _all = new List<LibraryEntry>();
         private List<LibraryEntry> _shown = new List<LibraryEntry>();
+        private bool _loadedTrash;
+        private string _readError, _retryPath;
+        private readonly IconButton _retry = Side(Icons.Repeat, "Tentar novamente");
         private readonly TextLabel _filterCap;
         private readonly Segmented _filter = new Segmented { ItemPadding = 9 };
         private readonly MacroList _list = new MacroList();
@@ -124,6 +127,9 @@ namespace MacroTouch
             _delete.Click += delegate { DoDeleteForever(); };
             _empty.Click += delegate { DoEmptyTrash(); };
             _trash.Click += delegate { _inTrash = !_inTrash; Reload(null); };
+            _retry.Visible = false;
+            _retry.Click += delegate { Reload(_retryPath); };
+            Content.Controls.Add(_retry);
             _organize.Click += delegate { OpenOrganizationMenu(); };
             _openItem.Click += delegate { OpenFlowContent(); };
             _list.AccessibleName = "Automações salvas na Biblioteca, com as partes do fluxo escolhido";
@@ -145,13 +151,46 @@ namespace MacroTouch
 
         private LibraryEntry Current
         {
-            get { return _list.SelectedIndex >= 0 && _list.SelectedIndex < _shown.Count ? _shown[_list.SelectedIndex] : null; }
+            get { return _readError == null && _list.SelectedIndex >= 0 && _list.SelectedIndex < _shown.Count ? _shown[_list.SelectedIndex] : null; }
         }
 
         private void Reload(string selectPath)
         {
-            _all = _inTrash ? MacroLibrary.Trashed() : MacroLibrary.All();
-            _all.AddRange(FlowLibrary.ManagementEntries(_inTrash));
+            List<LibraryEntry> macros, flows;
+            string error;
+            bool loaded = _inTrash ? MacroLibrary.TryTrashed(out macros, out error) : MacroLibrary.TryAll(out macros, out error);
+            if (!loaded || !FlowLibrary.TryManagementEntries(_inTrash, out flows, out error))
+            {
+                _retryPath = selectPath ?? (Current != null ? Current.Path : _retryPath);
+                _readError = error ?? "Verifique o acesso à pasta e tente novamente.";
+                _list.Enabled = _filter.Enabled = false;
+                _retry.Visible = true;
+                if (_loadedTrash != _inTrash)
+                {
+                    _shown = new List<LibraryEntry>();
+                    _list.Entries = _shown;
+                    _list.SetSelection(-1);
+                }
+                _list.EmptyText = "Não foi possível ler esta lista.";
+                _list.Reload();
+                _trash.Caption = _inTrash ? "Voltar à biblioteca" : "Lixeira";
+                _trash.Icon = _inTrash ? Icons.Folder : Icons.Trash;
+                Header.Subtitle = _inTrash ? "Lixeira indisponível" : "Biblioteca indisponível";
+                Header.Invalidate();
+                FillDetails();
+                return;
+            }
+            _readError = _retryPath = null;
+            _loadedTrash = _inTrash;
+            _list.Enabled = _filter.Enabled = true;
+            _retry.Visible = false;
+            _all = macros;
+            _all.AddRange(flows);
+            _flowUseCounts.Clear();
+            foreach (var saved in flows)
+                if (!saved.Broken && saved.FlowMacros != null)
+                    foreach (var file in saved.FlowMacros)
+                    { int count; _flowUseCounts.TryGetValue(file, out count); _flowUseCounts[file] = count + 1; }
             _all.Sort(delegate(LibraryEntry a, LibraryEntry b) { return b.Saved.CompareTo(a.Saved); });
             // What an action just brought to the list (an autoclick restored
             // from the Lixeira with "Macros" chosen) is never left hidden by the
@@ -178,6 +217,7 @@ namespace MacroTouch
 
         private void Refill(string selectPath)
         {
+            if (_readError != null) return;
             // The Lixeira hides the filter, so it shows everything: a filter
             // still applied there hid automations nobody could bring back into
             // view, and "Esvaziar" deleted them along with the rest.
@@ -189,7 +229,14 @@ namespace MacroTouch
                 if (Shows(f, e)) _shown.Add(e);
             _list.Entries = _shown;
             _list.EmptyText = _inTrash ? "A Lixeira está vazia." : "Nenhuma automação salva ainda.";
-            int n = MacroLibrary.TrashCount() + FlowLibrary.ManagementEntries(true).Count;
+            List<LibraryEntry> trashFlows;
+            string error;
+            int n = 0;
+            if (!_inTrash && FlowLibrary.TryManagementEntries(true, out trashFlows, out error))
+            {
+                int macros = MacroLibrary.TrashCount();
+                if (string.IsNullOrEmpty(MacroLibrary.LastError)) n = macros + trashFlows.Count;
+            }
             _trash.Caption = _inTrash ? "Voltar à biblioteca" : "Lixeira" + (n > 0 ? " (" + n + ")" : "");
             _trash.Icon = _inTrash ? Icons.Folder : Icons.Trash;
             Header.Subtitle = _inTrash ? "Lixeira · macros, autocliques e fluxos removidos" : "Macros, autocliques e fluxos — cada um no seu lugar";
@@ -237,7 +284,7 @@ namespace MacroTouch
             _export.Enabled = has && !e.Broken;
             _restore.Enabled = has && !e.Broken;
             _delete.Enabled = has;
-            _empty.Enabled = _all.Count > 0;
+            _empty.Enabled = _readError == null && _all.Count > 0;
             _icon.Image = null;
             _unbind.Visible = false;
             _use.Caption = has && e.IsAutoClick ? "Usar este autoclique" : "Usar este macro";
@@ -248,7 +295,11 @@ namespace MacroTouch
             string folder = flow ? "Abrir a pasta dos fluxos" : "Abrir a pasta das automações";
             _folder.AccessibleName = folder;
             _tips.SetToolTip(_folder, folder);
-            _organize.Visible = actions && has && !flow && !e.IsAutoClick && !e.Broken && FlowLibrary.UsersOf(e.Path).Count > 0;
+            _organize.Visible = false;
+            List<FlowEntry> users = null;
+            string usageError = null;
+            if (actions && has && !flow && !e.Broken)
+                _organize.Visible = FlowLibrary.TryUsersOf(e.Path, out users, out usageError) && !e.IsAutoClick && users.Count > 0;
             if (!trash && !string.IsNullOrEmpty(AutomationCatalog.ReadError))
                 _hint.Text = "A organização não pôde ser lida. Nenhum macro foi ocultado. " + AutomationCatalog.ReadError;
             if (trash && !string.IsNullOrEmpty(MacroLibrary.LastError))
@@ -256,8 +307,8 @@ namespace MacroTouch
 
             if (!has)
             {
-                _name.Text = trash ? "Lixeira vazia" : "Nenhuma automação";
-                _details.Text = trash ? "\"Para a Lixeira\" e Regravar guardam a automação antiga aqui." : "Macros, autocliques e fluxos salvos aparecem aqui.";
+                _name.Text = _readError != null ? "Falha ao atualizar" : trash ? "Lixeira vazia" : "Nenhuma automação";
+                _details.Text = _readError ?? (trash ? "\"Para a Lixeira\" e Regravar guardam a automação antiga aqui." : "Macros, autocliques e fluxos salvos aparecem aqui.");
                 _txtName.Text = "";
                 Relayout();
                 return;
@@ -284,8 +335,8 @@ namespace MacroTouch
             else
             {
                 _details.Text = DetailsFor(e);
-                var users = FlowLibrary.UsersOf(e.Path);
-                if (users.Count > 0)
+                if (usageError != null) _details.Text += "\n" + usageError;
+                if (users != null && users.Count > 0)
                     _details.Text += "\nUsado " + (users.Count == 1 ? "no fluxo " : "em " + users.Count + " fluxos: ") + FlowNames(users) +
                         (users.Count > 1 ? ". Edições deste arquivo afetam esses usos." : ".");
                 if (!string.IsNullOrEmpty(e.OriginFlowPath))
@@ -333,7 +384,7 @@ namespace MacroTouch
             }) == 1;
         }
 
-        private void Tell(string text) { _details.Text = text; Relayout(); }
+        private void Tell(string text) { _details.Text = _readError == null ? text : text + "\n" + _readError; Relayout(); }
 
         // 3.5.16: the chosen flow's parts, as its map has them: the main, each
         // reaction (and the macro it runs), the box it leads to and that
@@ -346,17 +397,6 @@ namespace MacroTouch
                 try { flow = Flow.Load(entry.Path); } catch { flow = null; }
             if (flow != null)
             {
-                _flowUseCounts.Clear();
-                // Compute shared-use labels once per selection, not once for each
-                // macro row (a branched flow may have dozens of such rows).
-                foreach (var saved in FlowLibrary.All())
-                {
-                    if (saved.Broken) continue;
-                    Flow user; try { user = Flow.Load(saved.Path); } catch { user = null; }
-                    if (user == null) continue;
-                    foreach (var file in user.MacroNames())
-                    { int count; _flowUseCounts.TryGetValue(file, out count); _flowUseCounts[file] = count + 1; }
-                }
                 AddFlowMacro("Macro principal", Icons.Play, flow.Main, "", "", 0);
                 AddFlowBranchContents(flow, flow.Reactions, "", 0);
             }
@@ -436,7 +476,9 @@ namespace MacroTouch
         {
             var current = Current;
             if (current == null || current.IsFlow || current.IsAutoClick || _inTrash) return;
-            var users = FlowLibrary.UsersOf(current.Path);
+            List<FlowEntry> users;
+            string error;
+            if (!FlowLibrary.TryUsersOf(current.Path, out users, out error)) { Tell(error); return; }
             if (users.Count == 0) return;
             if (_organizationMenu != null) { _organizationMenu.Close(); _organizationMenu.Dispose(); }
             _organizationMenu = AppMenu.Create(Host.Theme);
@@ -481,8 +523,9 @@ namespace MacroTouch
             if (wanted == e.Name) return;
             try
             {
-                var to = e.IsFlow ? FlowLibrary.Rename(e.Path, wanted) : MacroLibrary.Rename(e.Path, wanted);
-                if (e.IsFlow) Host.FlowMoved(e.Path, to); else Host.LibraryMoved(e.Path, to);
+                Macro saved = null;
+                var to = e.IsFlow ? FlowLibrary.Rename(e.Path, wanted) : MacroLibrary.Rename(e.Path, wanted, out saved);
+                if (e.IsFlow) Host.FlowMoved(e.Path, to); else Host.LibraryMoved(e.Path, to, saved);
                 Reload(to);
             }
             catch (Exception ex)
@@ -527,7 +570,9 @@ namespace MacroTouch
             }
             // Flows use the macro's own file: without it they cannot run. They
             // keep pointing at it, so Restaurar brings them back as they were.
-            var users = FlowLibrary.UsersOf(e.Path);
+            List<FlowEntry> users;
+            string error;
+            if (!FlowLibrary.TryUsersOf(e.Path, out users, out error)) { Tell(error); return; }
             if (users.Count > 0)
             {
                 var names = new List<string>();
@@ -572,7 +617,9 @@ namespace MacroTouch
                 Reload(null); return;
             }
             // Flows still waiting for it (Restaurar would bring them back) lose it for good.
-            var waiting = FlowLibrary.WaitingFor(e.Path);
+            List<FlowEntry> waiting;
+            string error;
+            if (!FlowLibrary.TryWaitingFor(e.Path, out waiting, out error)) { Tell(error); return; }
             string flows = "";
             if (waiting.Count > 0)
                 flows = (waiting.Count == 1 ? " O fluxo " + FlowNames(waiting) + " ainda espera por ele e fica sem rodar"
@@ -585,12 +632,17 @@ namespace MacroTouch
 
         private void DoEmptyTrash()
         {
-            if (_all.Count == 0) return;
+            if (!_inTrash || _readError != null || _all.Count == 0) return;
             var waiting = new List<FlowEntry>();
             foreach (var t in _all)
-                if (!t.IsFlow)
-                foreach (var w in FlowLibrary.WaitingFor(t.Path))
+            {
+                if (t.IsFlow) continue;
+                List<FlowEntry> dependencies;
+                string error;
+                if (!FlowLibrary.TryWaitingFor(t.Path, out dependencies, out error)) { Tell(error); return; }
+                foreach (var w in dependencies)
                     if (!waiting.Exists(x => string.Equals(x.Path, w.Path, StringComparison.OrdinalIgnoreCase))) waiting.Add(w);
+            }
             string flows = "";
             if (waiting.Count > 0)
                 flows = (waiting.Count == 1 ? " O fluxo " + FlowNames(waiting) + " ainda espera por um macro da Lixeira e fica sem rodar"
@@ -598,8 +650,10 @@ namespace MacroTouch
                         " até você escolher outro macro na página Fluxos.";
             if (!Confirm("Esvaziar a lixeira?", null, _all.Count + (_all.Count == 1 ? " automação será apagada" : " automações serão apagadas") + " do disco. **Não tem volta.**" + flows, "Esvaziar a lixeira")) return;
             int expected = _all.Count;
-            int removed = MacroLibrary.EmptyTrash();
-            foreach (var flow in FlowLibrary.ManagementEntries(true)) if (FlowLibrary.DeleteForever(flow.Path)) removed++;
+            // Files arriving during the question were not part of the confirmation.
+            int removed = 0;
+            foreach (var item in _all)
+                if (item.IsFlow ? FlowLibrary.DeleteForever(item.Path) : MacroLibrary.DeleteForever(item.Path)) removed++;
             Reload(null);
             if (removed < expected) Tell("Alguns arquivos não puderam ser apagados. Eles continuam na Lixeira.");
         }
@@ -643,7 +697,7 @@ namespace MacroTouch
                 if (m == null) throw new Exception("Não é um arquivo de automação válido.");
                 var name = string.IsNullOrEmpty(m.Name) ? Path.GetFileNameWithoutExtension(file) : m.Name;
                 _filter.SelectedIndex = 0;
-                Reload(MacroLibrary.Save(m, name));
+                Reload(MacroLibrary.SaveImported(m, name));
                 // What the import changed is said, as when a slot loads it.
                 if (m.HadUnsafeInput)
                     Tell("Importado com ajustes: " + (string.IsNullOrEmpty(m.ValidationWarning) ? "alguns passos foram corrigidos" : m.ValidationWarning) + ".");
@@ -691,6 +745,7 @@ namespace MacroTouch
                 // for playback binding, so never share AppExe.
                 var copy = m.Clone();
                 copy.AppExe = "";
+                copy.FrameRecordingId = "";
                 copy.Save(target);
                 return null;
             }
@@ -715,7 +770,9 @@ namespace MacroTouch
         {
             var kind = autoClick ? "autoclique" : "macro";
             // Flows run this same file: they lose the protection with it.
-            var users = FlowLibrary.UsersOf(path);
+            List<FlowEntry> users;
+            string usageError;
+            if (!FlowLibrary.TryUsersOf(path, out users, out usageError)) return usageError;
             string flows = users.Count == 0 ? ""
                 : users.Count == 1 ? "O fluxo " + FlowNames(users) + " usa este " + kind + " e fica sem a proteção junto com ele. "
                 : "Os fluxos " + FlowNames(users) + " usam este " + kind + " e ficam sem a proteção junto com ele. ";
@@ -749,7 +806,7 @@ namespace MacroTouch
                     m.CoordinateMode = "screen";
                     m.WindowLeft = m.WindowTop = m.WindowWidth = m.WindowHeight = 0;
                 }
-                m.Save(path);
+                MacroLibrary.SaveOver(m, path);
                 host.LibraryMoved(path, path);
                 return null;
             }
@@ -806,6 +863,11 @@ namespace MacroTouch
             cy += dh + P(10);
             _summary.Bounds = new Rectangle(sideX, sy, sideW, cy);
             sy += cy + P(10);
+            if (_readError != null)
+            {
+                _retry.Bounds = new Rectangle(sideX, sy, sideW, P(34));
+                sy += P(44);
+            }
             var current = Current;
             bool flowSelected = current != null && current.IsFlow && !_inTrash;
             int half = (sideW - P(8)) / 2;
@@ -1351,7 +1413,8 @@ namespace MacroTouch
         public HelpPage(IPageHost host)
             : base(host, "ajuda", "Como usar o MacroTouch " + OtherCopies.MyVersion, "", false)
         {
-            for (int i = 0; i < 6; i++)
+            int count = Topics("", "", "").GetLength(0);
+            for (int i = 0; i < count; i++)
             {
                 var card = new Card();
                 Content.Controls.Add(card);
@@ -1385,7 +1448,7 @@ namespace MacroTouch
             Header.Subtitle = "As teclas abaixo são as configuradas: " + rec + " · " + play + " · " + play2;
             Header.Invalidate();
             var topics = Topics(rec, play, play2);
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < topics.GetLength(0); i++)
             {
                 _heads[i].Text = topics[i, 0].ToUpperInvariant();
                 _bodies[i].Text = topics[i, 1];
@@ -1400,20 +1463,33 @@ namespace MacroTouch
                 { "Macro = sequência",
                   "Na gaveta Como rodar (a linha ⚙ embaixo do cartão), escolha o Modo: Emulador ou Tela do PC. Aperte " + rec +
                   ", faça os cliques no ritmo desejado e aperte " + rec + " de novo.\n" +
-                  play + " roda a sequência em loop; aperte de novo para parar. EMERGÊNCIA: " + rec + " para tudo na hora." },
+                  "No Controle, " + play + " inicia a primeira vaga. Durante a execução normal, aperte de novo para parar ou use " + rec + " para parar tudo." },
                 { "Autoclique = modo próprio",
                   "Não grava passos: repete o botão escolhido onde o mouse estiver, no intervalo configurado, até você parar.\n" +
                   "Vincular uma janela é opcional e restringe onde ele funciona; se ela sair da frente, o autoclique pausa." },
                 { "Emulador ou Tela do PC",
                   "EMULADOR envia toques para o Android: pode ficar coberto e deixa o mouse livre.\n" +
                   "TELA DO PC usa o mouse real e exige a janela certa na frente. Janela oculta ou não confirmada pausa o macro; janela fechada o faz parar." },
-                { "Biblioteca guarda os dois",
-                  "A Biblioteca guarda sequências e autocliques. Cada modo lembra o último item da vaga; trocar o Modo não apaga nada. Na vaga, Remover só desassocia.\n" +
+                { "O que fica na Biblioteca",
+                  "A Biblioteca guarda macros, autocliques e fluxos. Cada modo lembra o último item da vaga. Na vaga, Remover só desassocia.\n" +
                   "Na Biblioteca, \"Para a Lixeira\" guarda o arquivo na Lixeira; Regravar guarda o anterior lá e Salvar cópia cria outro arquivo." },
                 { "Dois ao mesmo tempo",
                   "\"+ 2ª vaga\", no cartão Automações, abre uma segunda automação. Vale uma no emulador e uma que usa o mouse (Macro de PC ou Autoclique). " +
                   "Dois usando o mouse não podem rodar juntos.\n" +
-                  "Cada vaga tem a SUA tecla: " + play + " a primeira, " + play2 + " a segunda. Na dúvida, " + rec + " para as duas." },
+                  "No Controle, " + play + " controla a primeira vaga e " + play2 + " a segunda. Um fluxo usa a tecla principal. Se uma vaga estiver sem atalho, use o botão dela." },
+                { "Seu primeiro fluxo",
+                  "Escolha o macro inicial em Fluxos. Adicione uma reação e capture a barra do chefe no jogo ou na gravação.\n" +
+                  "Em Fazer, escolha Só olhar. Em Depois, escolha Passa para outro macro e selecione Colocar unidades. Adicione a reação da carta nessa etapa." },
+                { "Executar ou mudar de etapa?",
+                  "Em Fazer, um macro é uma tarefa temporária. Escolha continuar para retomar a etapa atual. Em Depois, mudar de etapa ativa as reações do destino.\n" +
+                  "As reações podem agir durante o macro. A próxima etapa pode aguardar a imagem anterior sumir." },
+                { "Prévia, ensaio e execução",
+                  "A Prévia simula as escolhas sem enviar comandos. No ensaio, O principal joga pode clicar de verdade. " +
+                  "Se o ensaio estiver sozinho, " + rec + " pode marcar uma imagem que passou. Aperte de novo para parar.\n" +
+                  "Em Fluxos, Rodar fluxo inicia o caminho selecionado. Confira o nome e o atalho na pílula." },
+                { "Preparar a câmera",
+                  "Use o olho na pílula com o macro parado. Imagem sobrepõe a referência, Passos mostra os pontos e Ambos combina os dois. " +
+                  "Ajuste a câmera e o zoom manualmente. Sem foto, use os passos ou salve uma referência na preparação." },
                 { "Se o macro travar",
                   "Na página Se travar, o Vigia VEM DESLIGADO. Ligando, escolha ao menos um detector: tela parada ou pontos sumidos.\n" +
                   "No padrão eles param e explicam. Se você escolher a recuperação, tentam apenas a tecla configurada antes de parar. " +
@@ -1427,19 +1503,21 @@ namespace MacroTouch
             Header.Bounds = new Rectangle(PadX, P(14), w, P(50));
             int y = Header.Bottom + P(8);
             int gap = P(12);
-            int colW = (w - gap) / 2;
-            for (int row = 0; row < 3; row++)
+            int cols = w < P(580) ? 1 : 2;
+            int colW = (w - gap * (cols - 1)) / cols;
+            for (int first = 0; first < _cards.Count; first += cols)
             {
                 int h = P(140);
-                for (int col = 0; col < 2; col++)
+                int count = Math.Min(cols, _cards.Count - first);
+                for (int col = 0; col < count; col++)
                 {
-                    int i = row * 2 + col;
+                    int i = first + col;
                     int need = P(30) + Draw.MeasureWrappedHeight(_bodies[i].Text, _bodies[i].Font, colW - P(28)) + P(14);
                     h = Math.Max(h, need);
                 }
-                for (int col = 0; col < 2; col++)
+                for (int col = 0; col < count; col++)
                 {
-                    int i = row * 2 + col;
+                    int i = first + col;
                     _cards[i].Bounds = new Rectangle(PadX + col * (colW + gap), y, colW, h);
                     _heads[i].Bounds = new Rectangle(P(14), P(12), colW - P(28), P(14));
                     _bodies[i].Bounds = new Rectangle(P(14), P(30), colW - P(28), h - P(30) - P(10));

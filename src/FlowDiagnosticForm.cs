@@ -57,11 +57,14 @@ namespace MacroTouch
             ShowInTaskbar = false;
             AllowMinimize = false;
             KeyPreview = true;
-            _heading.Text = reaction == null ? (frozen == null ? "Fluxo" : frozen.Name) : frozen.DisplayNameOf(reaction);   // 3.5.16 (S1): as the map says it
-            _summary.Text = ConfigurationSummary(frozen, reaction);
+            bool stage = frozen != null && reaction == null && string.IsNullOrEmpty(_reactionId);
+            _heading.Text = stage ? "Etapa · " + NodeName(frozen, nodeId) :
+                reaction == null ? "Fluxo" : frozen.DisplayNameOf(reaction);
+            _summary.Text = stage ? FlowScope.Summary(frozen, nodeId, true) : ConfigurationSummary(frozen, reaction);
             _config.Text = "Configuração ao abrir:\r\n" + _description + (reaction == null ? "" :
                 "\r\nOnde procura: " + (reaction.Where == "all" ? "na tela toda" : "perto do lugar do recorte") + " · precisão: " + reaction.MinScore + "%.");
             LoadThumbnail(reaction);
+            if (stage) _pictureNote.Text = "O que pode mudar esta etapa";
             foreach (Control c in new Control[] { _heading, _notice, _scroll, _close }) Controls.Add(c);
             foreach (Control c in new Control[] { _configCard, _runtimeCard, _historyCard }) _scroll.Content.Controls.Add(c);
             foreach (Control c in new Control[] { _configTitle, _picture, _pictureNote, _summary, _configToggle, _config }) _configCard.Controls.Add(c);
@@ -121,14 +124,18 @@ namespace MacroTouch
                 case "stop": next = "para o fluxo."; break;
                 default: next = "segue a caixa de onde parou; se o macro de uma vez já rodou, continua esperando."; break;
             }
+            if (reaction.Where == "all" && reaction.Act == "clicks")
+                text += " Mesmo se a imagem mudar de lugar, o clique usa o ponto gravado.";
             return text + "\r\nDepois · " + next;
         }
         private static string SavedEvidence(Reaction reaction)
         {
             if (reaction == null || string.IsNullOrEmpty(reaction.Checked)) return "";
-            bool matches = reaction.CheckedSig == reaction.Signature();
+            bool matches = reaction.EvidenceMatches;
             return "Ensaio anterior salvo: " + (reaction.Checked == "ok" ? "confirmado naquela ocasião." : "marcado para revisão naquela ocasião.") +
-                (matches ? " A configuração ainda corresponde à assinatura daquele ensaio." : " A configuração mudou; este registro não valida a configuração atual.") +
+                (!matches ? " A configuração mudou desde aquele ensaio." :
+                 reaction.Checked == "bad" ? " O recorte e os critérios de imagem continuam os mesmos." :
+                 " A configuração ainda corresponde à assinatura daquele ensaio.") +
                 (string.IsNullOrEmpty(reaction.CheckedNote) ? "" : "\r\nNota registrada: " + reaction.CheckedNote) +
                 "\r\nNão é uma observação desta execução nem uma garantia de reconhecimento.";
         }
@@ -184,7 +191,12 @@ namespace MacroTouch
                 if (row != null)
                 {
                     detail += "\r\n\r\nReação selecionada: " + row.Detail;
-                    if (row.Measured) detail += "\r\nSemelhança medida: " + row.Score + "%.";
+                    if (row.Measured)
+                        detail += "\r\n" + (row.Found ? "Imagem encontrada" : "Imagem não encontrada") +
+                            " · Semelhança medida: " + row.Score + "%.";
+                    if (row.State == "matched")
+                        detail += "\r\nO reconhecimento sozinho não confirma que a reação foi executada.";
+                    else if (row.Measured && row.Found) detail += "\r\nA reação ainda aguarda outra condição.";
                 }
                 else if (_reactionId.Length > 0)
                     detail += "\r\n\r\nNão há observação desta reação na execução atual. A configuração pode ter mudado depois do início.";

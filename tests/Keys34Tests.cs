@@ -208,9 +208,8 @@ namespace MacroTouch.Tests
                 var steps = r.Stop();
                 Equal("W:Down+100 | clique:Tap@200,200+2900 | W:Up+100 | 1:Tap+820 | D:Hold(2000)+1000 | E:Hold(1000)+500 | clique:Tap@300,300+" + steps[steps.Count - 1].DelayAfterMs,
                       Describe(steps), "o que a gravação virou");
-                // The loop gap is the average quiet gap.
-                long avg = (100 + 2900 + 100 + 820 + 1000 + 500) / 6;
-                Equal((int)avg, steps[steps.Count - 1].DelayAfterMs, "pausa do fim do ciclo");
+                // Stop happened at the final release: no quiet time follows it.
+                Equal(0, steps[steps.Count - 1].DelayAfterMs, "pausa do fim do ciclo inventou um intervalo");
             }
         }
 

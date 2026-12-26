@@ -85,6 +85,17 @@ namespace MacroTouch
 
         public EmulatorGameView(Adb adb) { _adb = adb; }
 
+        // Unlike "wm size", this reports the current rotation. Fall back to
+        // an actual picture on Android versions without this display field.
+        internal bool TryLogicalSize(out Size size)
+        {
+            size = Size.Empty;
+            int width, height;
+            if (_adb == null || !_adb.TryGetRotatedSize(out width, out height)) return false;
+            size = new Size(width, height);
+            return true;
+        }
+
         public bool Grab(out Pixels picture, out Point origin)
         {
             picture = null;

@@ -512,14 +512,14 @@ namespace MacroTouch.Tests
                     ((IPageHost)form).OpenRecording(rig.FlowPath, null);
                     if (inWindow != null) throw new Exception("na janela da gravação: " + inWindow.Message, inWindow);
                     Assert(again, "a janela da gravação não tem Gravar outra rodada");
-                    StringContains(playToast, "não roda com esta janela aberta", "a tecla de rodar com a janela aberta não avisou");
+                    StringContains(playToast, "está suspenso enquanto esta janela estiver aberta", "a tecla de rodar com a janela aberta não avisou");
                     Assert(!running, "a tecla de rodar começou algo por trás da janela da gravação");
                     StringContains(recordToast, "não grava com esta janela aberta", "a tecla de gravar com a janela aberta não avisou");
                     StringContains(recordToast, "use Gravar outra rodada", "a tecla de gravar não disse onde gravar outra rodada");
                     StringContains(cutToast, "termine ou cancele o que está fazendo aqui", "no recorte, a tecla de gravar mandou para um Gravar outra rodada que não está na janela");
                     Assert(browseAgain, "Cancelar não voltou à gravação (a prova seguinte não valeria)");
                     Assert(!playToast.Contains("Feche a gravação para rodar o fluxo"), "a tecla de rodar prometeu rodar o fluxo, que não está mais na vaga: " + playToast);
-                    StringContains(playToast, "roda o que está na vaga do Controle", "a tecla de rodar não disse o que ela roda depois");
+                    StringContains(playToast, "use Rodar fluxo na página Fluxos", "a tecla de rodar não indicou onde iniciar o fluxo");
                     Assert(heard, "no jogo, com a janela da gravação aberta, as teclas ficaram soltas (o aviso nunca viria)");
                     Assert(letGo, "de volta à janela da gravação, as teclas continuaram presas (um nome não poderia ser digitado)");
                     Equal(1, rig.Sheets.Count, "Gravar outra rodada da janela não abriu a folha");

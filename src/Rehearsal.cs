@@ -27,6 +27,7 @@ namespace MacroTouch
         public int Score;
         public int Min;
         public bool Found;
+        public bool Unusable;
     }
 
     // One box drawn over the game, in the view's pixels.
@@ -349,6 +350,12 @@ namespace MacroTouch
                 int nameW = r.Width - S(36) - barW - pctW - S(16);
                 Draw.Text(g, it.Name, Fonts.Control, T.Text, new Rectangle(nb.Right + S(8), r.Y, Math.Max(1, nameW), r.Height), ContentAlignment.MiddleLeft);
                 var bar = new Rectangle(r.Right - pctW - S(8) - barW, r.Y + r.Height / 2 - S(3), barW, S(6));
+                if (it.Unusable)
+                {
+                    Draw.Text(g, "Sem comparação", Fonts.Small, T.Warning,
+                        new Rectangle(bar.X, r.Y, barW + pctW, r.Height), ContentAlignment.MiddleRight);
+                    continue;
+                }
                 Draw.FillRounded(g, bar, S(3), T.Border);
                 int fillW = (int)Math.Round(barW * Math.Max(0, Math.Min(100, it.Score)) / 100.0);
                 if (fillW > 0) Draw.FillRounded(g, new Rectangle(bar.X, bar.Y, Math.Max(S(6), fillW), bar.Height), S(3), it.Found ? T.Success : T.Warning);
@@ -541,7 +548,7 @@ namespace MacroTouch
 
         public void SetStatus(string text) { _status.Text = text ?? ""; Relayout(); }
 
-        public void ShowAsk(string head, string text, string note, bool canAdjust, string goCaption)
+        public void ShowAsk(string head, string text, string note, bool canAdjust, string goCaption, bool recoveryClick = false)
         {
             _missing = false;
             _asking = true;
@@ -550,6 +557,7 @@ namespace MacroTouch
             _askNote.Text = note;
             _go.Caption = goCaption;
             _canAdjust = canAdjust;
+            _adjust.Caption = recoveryClick ? "Reposicionar clique" : "Ajustar o clique";
             SetKeys(true);
             Relayout();
         }
@@ -581,7 +589,19 @@ namespace MacroTouch
             Relayout();
         }
 
-        public void SetAddCaption(string caption) { _add.Caption = caption; Relayout(); }
+        public void SetAddCaption(string caption, bool replace = false, bool denied = false,
+                                  bool unavailable = false, bool partial = false)
+        {
+            _add.Caption = caption;
+            _recapture.Enabled = _missed.SelectedIndex >= 0 && !denied;
+            _add.Enabled = _recapture.Enabled && !unavailable;
+            _missNote.Text = denied ? "Você desligou esta reação até o fim do ensaio. Ajuste o recorte na página do fluxo."
+                : unavailable ? "Recorte incompatível. Use Capturar de novo para escolher a área manualmente."
+                : replace ? "A recuperação usa uma imagem por clique. Substituir muda o recorte e mantém o ponto do clique."
+                : partial ? "Alguns recortes não puderam ser comparados. A semelhança considera os demais."
+                : "A marca indica o mínimo de semelhança. Ao adicionar outra imagem, confirme a reação novamente.";
+            Relayout();
+        }
         internal string AddCaption { get { return _add.Caption; } }   // for the tests
 
         public void HideMissed() { _missing = false; if (!_asking) SetKeys(false); Relayout(); }

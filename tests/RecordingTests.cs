@@ -681,14 +681,11 @@ namespace MacroTouch.Tests
                 var shared = MakeRecordingAt(DateTime.Now.AddHours(-3), 151);
                 string pa = FlowLibrary.Save(new Flow { Recording = shared.Id }, "Fluxo A");
                 string pb = FlowLibrary.Save(new Flow { Recording = shared.Id }, "Fluxo B");
-                var link = typeof(MainForm).GetMethod("LinkRecording", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-                Assert(link != null, "MainForm.LinkRecording sumiu");
-                var args = new object[] { pa, MakeRecordingAt(DateTime.Now.AddHours(-2), 161), null };
-                Equal(null, (string)link.Invoke(null, args), "ligar a gravação nova ao fluxo A falhou");
-                Equal(shared.Id, (string)args[2], "a troca não disse qual gravação saiu");
+                string replaced;
+                Equal(null, MainForm.LinkRecordingIfCurrent(pa, MakeRecordingAt(DateTime.Now.AddHours(-2), 161), shared.Id, out replaced), "ligar a gravação nova ao fluxo A falhou");
+                Equal(shared.Id, replaced, "a troca não disse qual gravação saiu");
                 Assert(RoundRecordings.Exists(shared.Id), "trocar a gravação do fluxo A apagou a que o fluxo B ainda usa");
-                args = new object[] { pb, MakeRecordingAt(DateTime.Now.AddHours(-1), 171), null };
-                Equal(null, (string)link.Invoke(null, args), "ligar a gravação nova ao fluxo B falhou");
+                Equal(null, MainForm.LinkRecordingIfCurrent(pb, MakeRecordingAt(DateTime.Now.AddHours(-1), 171), shared.Id, out replaced), "ligar a gravação nova ao fluxo B falhou");
                 Assert(!RoundRecordings.Exists(shared.Id), "a gravação trocada, sem outro fluxo que a use, ficou");
             }
             finally { FreshFlows(); FreshRecordingsDir(); }

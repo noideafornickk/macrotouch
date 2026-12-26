@@ -213,6 +213,7 @@ namespace MacroTouch
         public Rectangle Match;
         public Rectangle Area;
         public bool Unusable;   // the game's area changed shape since the cut: cannot compare
+        public bool Partial;    // at least one alternative compared and another could not be read
     }
 
     // "Where is this button?", answered by comparing pixels: no model, no

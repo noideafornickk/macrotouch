@@ -295,18 +295,18 @@ namespace MacroTouch
             _jitterPct.ValueChanged += delegate { if (Syncing) return; S.JitterPercent = _jitterPct.Value; Changed(true); };
             _path.CheckedChanged += delegate { if (Syncing) return; S.FollowPath = _path.Checked; Changed(false); };
 
-            _recHead = new TextLabel { Text = "GRAVAÇÕES DOS FLUXOS", Font = Fonts.Eyebrow, Muted = true, Tag = "muted", Halo = true };
+            _recHead = new TextLabel { Text = "GRAVAÇÕES", Font = Fonts.Eyebrow, Muted = true, Tag = "muted", Halo = true };
             Content.Controls.Add(_recHead);
             Content.Controls.Add(_recs);
             _keep.SetItems("7 dias", "30 dias", "Nunca");
             _keep.FitWidth();   // its own width (a row keeps a fitted one)
-            _recs.Add("Apagar gravações sem uso há", "Sem uso é não ter sido aberta nesse tempo. Cada fluxo guarda só a última gravação.", _keep, 230, 30);
+            _recs.Add("Apagar gravações sem uso há", "Vale para gravações de macros e fluxos que você não abriu nesse período.", _keep, 230, 30);
             _recs.Add("Duração máxima de uma gravação", "Até 1 foto por segundo, só da janela do jogo; a gravação para sozinha aí. Numa janela de 1366×728, cerca de 180 MB.", _maxValue, 96, 30);
             _stored.Controls.Add(_storedSize);
             _stored.Controls.Add(_openDir);
             _stored.Controls.Add(_deleteAll);
             _storedRow = _recs.Add("Guardadas agora", "Nenhuma gravação guardada.", _stored, 360, 32);
-            _recFoot = Foot("Apagar uma gravação não mexe nas reações: a imagem de cada uma fica guardada no próprio fluxo. Sem a gravação, dá para gravar de novo na página do fluxo.");
+            _recFoot = Foot("Apagar remove as gravações de macros e fluxos. Fotos de referência já escolhidas e imagens das reações continuam salvas.");
             _keep.SelectedIndexChanged += delegate
             {
                 if (Syncing) return;
@@ -333,7 +333,7 @@ namespace MacroTouch
             int count;
             long bytes;
             _storedRow.Desc.Text = RoundRecordings.Summary(out count, out bytes);
-            _storedSize.Text = RoundRecorder.SizeText(bytes);
+            _storedSize.Text = bytes < 0 ? "—" : RoundRecorder.SizeText(bytes);
             _deleteAll.Enabled = count > 0;
             Relayout();
         }
@@ -343,25 +343,29 @@ namespace MacroTouch
             int count;
             long bytes;
             RoundRecordings.Summary(out count, out bytes);
-            if (count == 0) { ShowStored(); return; }
+            if (count <= 0) { ShowStored(); return; }
             int c = Host.Ask(new ChoiceSpec
             {
                 Context = "Gravações",
                 Title = "Apagar todas as gravações?",
-                Message = (count == 1 ? "A gravação" : "As " + count + " gravações") + " (" + RoundRecorder.SizeText(bytes) + ") saem do disco, **sem Lixeira**. " +
-                          "As reações continuam: a imagem de cada uma fica no próprio fluxo.",
+                Message = (count == 1 ? "A gravação" : "As " + count + " gravações") +
+                          (bytes < 0 ? "" : " (" + RoundRecorder.SizeText(bytes) + ")") +
+                          (count == 1 ? " será apagada" : " serão apagadas") + " **sem Lixeira**. " +
+                          "Isso inclui as fotos das gravações de macros e fluxos. As reações continuam com suas imagens e as fotos de referência já escolhidas ficam salvas.",
                 Buttons = new[] { "Cancelar", "Apagar todas" },
                 Roles = new[] { ButtonRole.Neutral, ButtonRole.Danger },
                 ButtonIcons = new[] { "", Icons.Trash }
             });
             if (c != 1) return;
             int gone = RoundRecordings.DeleteAll(null);
+            string problem = RoundRecordings.LastError;
             ShowStored();
             int left;
             long rest;
             RoundRecordings.Summary(out left, out rest);
-            Say(left == 0 ? (gone == 1 ? "1 gravação apagada." : gone + " gravações apagadas.")
-                          : "Apaguei " + gone + "; " + left + " não puderam ser apagadas" + (RoundRecordings.LastError != null ? " (" + RoundRecordings.LastError + ")" : "") + ".");
+            Say(left == 0 && problem == null ? (gone == 1 ? "1 gravação apagada." : gone + " gravações apagadas.")
+                : "Apaguei " + gone + ". " + (left > 0 ? "Ainda há " + left + " na pasta. " : "Não consegui confirmar a exclusão completa. ") +
+                  "Feche arquivos em uso e tente novamente." + (problem == null ? "" : " " + problem));
         }
 
         protected override int Arrange()
@@ -595,6 +599,7 @@ namespace MacroTouch
         private readonly Segmented _open = new Segmented { ItemPadding = 9 };
         private readonly ToggleSwitch _top = new ToggleSwitch();
         private readonly ToggleSwitch _compact = new ToggleSwitch();
+        private readonly ToggleSwitch _referenceOnRecord = new ToggleSwitch();
         private readonly SliderBox _opacity = new SliderBox();
         private readonly SliderBox _compactOpacity = new SliderBox();
         private readonly Dropdown _corner = new Dropdown();
@@ -632,6 +637,7 @@ namespace MacroTouch
             _card.Add("Painel do Controle ao abrir", "Lembra, recolhe ou abre Como rodar / Detalhes; não muda o tamanho da janela", _open, Design(_open), 30);
             _card.Add("Ficar por cima das outras janelas", "Opcional na janela principal; a pílula continua por cima do jogo", _top, 40, 20);
             _card.Add("Encolher enquanto roda ou grava", "Fica pequena no canto da tela, só com o essencial", _compact, 40, 20);
+            _card.Add("Guardar imagens ao gravar", "Só no PC. Aguarde o sinal para gravar; depois escolha uma foto da gravação como referência", _referenceOnRecord, 40, 20);
             _card.Add("Transparência", "Quanto dá pra ver do que está atrás da janela", _opacity, 206, 30);
             _card.Add("Transparência quando encolhida", "Volta ao normal quando o mouse passa por cima", _compactOpacity, 206, 30);
             _corner.SetItems(CornerNames);
@@ -661,6 +667,7 @@ namespace MacroTouch
             };
             _top.CheckedChanged += delegate { if (Syncing) return; S.AlwaysOnTop = _top.Checked; Host.ApplyWindow(); Changed(false); };
             _compact.CheckedChanged += delegate { if (Syncing) return; S.CompactOnPlay = _compact.Checked; Changed(false); };
+            _referenceOnRecord.CheckedChanged += delegate { if (Syncing) return; S.ReferenceOnRecord = _referenceOnRecord.Checked; Changed(false); };
             _opacity.Slider.ValueChanged += delegate
             {
                 _opacity.Value.Text = _opacity.Slider.Value + "%";
@@ -765,6 +772,7 @@ namespace MacroTouch
             _open.SelectedIndex = Math.Max(0, Array.IndexOf(OpenKeys, S.OpenMode));
             _top.Checked = S.AlwaysOnTop;
             _compact.Checked = S.CompactOnPlay;
+            _referenceOnRecord.Checked = S.ReferenceOnRecord;
             _opacity.Slider.Value = Math.Min(70, Math.Max(0, 100 - S.Opacity));
             _opacity.Value.Text = _opacity.Slider.Value + "%";
             _compactOpacity.Slider.Value = Math.Min(70, Math.Max(0, 100 - S.CompactOpacity));

@@ -266,6 +266,15 @@ namespace MacroTouch
         // calibration, playback authorization or CameraMacroEnvelope.
         public VisualReference VisualReference { get; set; }
 
+        // Manual preparation belongs to this macro, independently of whether
+        // it has a saved photo. Old files omit this and continue to run normally.
+        // Flow occurrences do not inherit this interactive preparation policy.
+        public bool ShowGuideBeforePlay { get; set; }
+
+        // Local photo cache only. The selected VisualReference is embedded;
+        // this id is not needed to play or prepare an exported macro.
+        public string FrameRecordingId { get; set; }
+
         // 3.4: where a macro with a key or a right click keeps its steps in
         // the file, with Steps left empty. A version before 3.4 then reads a
         // macro with nothing to play ("Nada para rodar") instead of turning
@@ -387,6 +396,7 @@ namespace MacroTouch
             Kind = "steps";
             IntervalMs = 100;
             Button = "left";
+            FrameRecordingId = "";
         }
 
         [ScriptIgnore]
@@ -420,6 +430,7 @@ namespace MacroTouch
 
         private Macro Sanitized(bool keepSafeLocalAppExe)
         {
+            if (!keepSafeLocalAppExe || !RoundRecordings.IsValidId(FrameRecordingId)) FrameRecordingId = "";
             VisualReferenceWarning = VisualReference == null ? null : VisualReference.InvalidReason();
             if (Steps == null) Steps = new List<Step>();
             // A file written by 3.4+ with keys: its steps are in Actions.
@@ -856,10 +867,95 @@ namespace MacroTouch
             return false;
         }
 
+        // Version of the local file this working copy came from. Never a
+        // serialized field: an imported macro cannot choose its own version.
+        private string _sourcePath, _sourceVersion;
+
+        // Rehearsal evidence follows the actual commands, not the name,
+        // gallery link or optional guide. Reuse the expensive normalization
+        // only for identical file contents (even when dates are preserved).
+        private static readonly Dictionary<string, string> ExecutionVersions = new Dictionary<string, string>();
+
+        internal string ExecutionVersion()
+        {
+            return ContentVersion(JsonCanon.Of(NewSerializer(), new
+            {
+                Target, Kind, Speed, Steps, Resolution, AppProcess, CoordinateMode,
+                WindowLeft, WindowTop, WindowWidth, WindowHeight, Camera
+            }));
+        }
+
+        internal static string StoredExecutionVersion(string file)
+        {
+            try
+            {
+                string path = FlowLibrary.MacroPath(file);
+                if (path == null) return null;
+                string json = ReadLimitedUtf8(path, false);
+                string key = ContentVersion(json), version;
+                lock (ExecutionVersions)
+                    if (ExecutionVersions.TryGetValue(key, out version)) return version;
+                var m = ParseExisting(json, true);
+                if (m == null || m.IsEmpty) return null;
+                version = m.ExecutionVersion();
+                lock (ExecutionVersions)
+                {
+                    if (ExecutionVersions.Count >= 128) ExecutionVersions.Clear();
+                    ExecutionVersions[key] = version;
+                }
+                return version;
+            }
+            catch { return null; } // unknown content cannot substantiate a badge
+        }
+
+        private static string ContentVersion(string json)
+        {
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                return Convert.ToBase64String(sha.ComputeHash(Encoding.UTF8.GetBytes(json)));
+        }
+
+        internal void InheritSource(Macro from)
+        {
+            _sourcePath = from._sourcePath;
+            _sourceVersion = from._sourceVersion;
+        }
+
+        // Load keeps the actual backup as the source until an explicit copy
+        // has been saved. Never authorize editing it under the missing name.
+        internal bool IsRecovered
+        {
+            get { return _sourcePath != null && _sourcePath.EndsWith(".recovery.bak", StringComparison.OrdinalIgnoreCase); }
+        }
+
+        internal const string RecoveryHint = "Abri o backup do macro. Use Salvar cópia para editar ou rodar sem alterar o backup.";
+
+        internal bool MatchesFile(string path, bool retry = true)
+        {
+            return _sourceVersion != null &&
+                string.Equals(_sourcePath, Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase) &&
+                _sourceVersion == ContentVersion(ReadLimitedUtf8(path, retry));
+        }
+
+        internal bool SourceChanged(Macro loaded)
+        {
+            return _sourceVersion != null && (loaded == null || loaded._sourceVersion != _sourceVersion ||
+                !string.Equals(_sourcePath, loaded._sourcePath, StringComparison.OrdinalIgnoreCase));
+        }
+
+        internal void CheckSource(string path, bool retry = true)
+        {
+            if (_sourceVersion == null || string.IsNullOrEmpty(path)) return;
+            if (IsRecovered) throw new InvalidDataException(RecoveryHint);
+            if (!MatchesFile(path, retry))
+                throw new InvalidDataException("O arquivo do macro mudou. Abra o macro novamente ou salve uma cópia para manter suas alterações.");
+        }
+
         public Macro Clone()
         {
             var ser = NewSerializer();
-            return ser.Deserialize<Macro>(ser.Serialize(this)).Sanitized();
+            var copy = ser.Deserialize<Macro>(ser.Serialize(this)).Sanitized();
+            copy.InheritSource(this);
+            return copy;
         }
 
         // Wall-clock length of one cycle at a given speed. Speed scales the
@@ -908,13 +1004,31 @@ namespace MacroTouch
         // file. Losing macros to a bad save is what soured TinyTask.
         public void Save(string path)
         {
+            SaveCore(path, false, false);
+        }
+
+        internal void SaveNew(string path)
+        {
+            SaveCore(path, true, false);
+        }
+
+        internal void SaveEdited(string path)
+        {
+            SaveCore(path, false, true);
+        }
+
+        private void SaveCore(string path, bool createOnly, bool edited)
+        {
             if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Caminho de macro vazio.", "path");
             Sanitized();
             var json = ToJson();
             if (Encoding.UTF8.GetByteCount(json) > MaxMacroFileBytes)
                 throw new InvalidDataException("O macro ultrapassa o limite de tamanho.");
+            string version = ContentVersion(json);
 
             path = Path.GetFullPath(path);
+            if (IsRecovered && string.Equals(_sourcePath, path, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException(RecoveryHint);
             var dir = Path.GetDirectoryName(path);
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
                 throw new DirectoryNotFoundException("A pasta do macro não existe.");
@@ -927,10 +1041,13 @@ namespace MacroTouch
             {
                 WriteDurably(tmp, json);
                 tempExists = true;
-                if (!File.Exists(path))
+                if (createOnly || !File.Exists(path))
                 {
+                    if (edited) CheckSource(path);
                     FileRetry.Run(delegate { File.Move(tmp, path); });
                     tempExists = false;
+                    _sourcePath = path;
+                    _sourceVersion = version;
                     return;
                 }
 
@@ -939,8 +1056,15 @@ namespace MacroTouch
                     // Held for a moment (an antivirus, OneDrive): tried again
                     // before the save is called failed. Each try is whole: the
                     // old file stays until one of them swaps the new one in.
-                    FileRetry.Run(delegate { File.Replace(tmp, path, backup, true); });
+                    FileRetry.Run(delegate
+                    {
+                        // The outer retry already covers both the read and the swap.
+                        if (edited) CheckSource(path, false);
+                        File.Replace(tmp, path, backup, true);
+                    });
                     tempExists = false;
+                    _sourcePath = path;
+                    _sourceVersion = version;
                     TryDelete(backup); // the replacement is now the durable copy
                     return;
                 }
@@ -954,11 +1078,14 @@ namespace MacroTouch
                 // Only runtimes that explicitly do not support Replace reach
                 // this compatibility fallback.
 
+                if (edited) CheckSource(path);
                 File.Move(path, backup);
                 try
                 {
                     File.Move(tmp, path);
                     tempExists = false;
+                    _sourcePath = path;
+                    _sourceVersion = version;
                 }
                 catch
                 {
@@ -1037,7 +1164,17 @@ namespace MacroTouch
         {
             var json = ReadLimitedUtf8(path);
             if (string.IsNullOrWhiteSpace(json)) return null;
+            var macro = ParseExisting(json, keepSafeLocalAppExe);
+            if (macro != null && keepSafeLocalAppExe)
+            {
+                macro._sourcePath = path;
+                macro._sourceVersion = ContentVersion(json);
+            }
+            return macro;
+        }
 
+        private static Macro ParseExisting(string json, bool keepSafeLocalAppExe)
+        {
             var ser = NewSerializer();
             var root = ser.DeserializeObject(json) as Dictionary<string, object>;
             if (root == null) return null;
@@ -1214,12 +1351,14 @@ namespace MacroTouch
             return new JavaScriptSerializer { MaxJsonLength = MaxMacroFileBytes, RecursionLimit = 100 };
         }
 
-        private static string ReadLimitedUtf8(string path)
+        private static string ReadLimitedUtf8(string path, bool retry = true)
         {
             // Held for a moment (an antivirus, OneDrive): opened on a later try,
             // like the saves and moves (FileRetry).
             FileStream opened = null;
-            FileRetry.Run(delegate { opened = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read); });
+            Action open = delegate { opened = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read); };
+            if (retry) FileRetry.Run(open);
+            else open();
             using (var fs = opened)
             {
                 if (fs.Length > MaxMacroFileBytes)

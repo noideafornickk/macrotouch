@@ -236,14 +236,14 @@ namespace MacroTouch.Tests
             public string SlotPath(int i) { return Base.SlotPath(i); }
             public string SlotFlowPath(int i) { return Base.SlotFlowPath(i); }
             public void UseFromLibrary(string path) { Base.UseFromLibrary(path); }
-            public void LibraryMoved(string from, string to) { Base.LibraryMoved(from, to); }
+            public void LibraryMoved(string from, string to, Macro saved = null) { Base.LibraryMoved(from, to, saved); }
             public void BringFromOtherVersion() { Base.BringFromOtherVersion(); }
             public CaptureResult CaptureOver(string macro, CaptureRequest request, out string why) { return Base.CaptureOver(macro, request, out why); }
             public IGameView GameViewOf(string macro, out string why) { return Base.GameViewOf(macro, out why); }
             public bool UseFlow(string path, out string why) { return Base.UseFlow(path, out why); }
             public bool Rehearse(string path, out string why) { return Base.Rehearse(path, out why); }
-            public bool RecordRound(string path, out string why) { return Base.RecordRound(path, out why); }
-            public void OpenRecording(string path, string reaction, string node, int image) { Base.OpenRecording(path, reaction, node, image); }
+            public bool RecordRound(string path, out string why, string target = null, string expectedAfter = null) { return Base.RecordRound(path, out why, target, expectedAfter); }
+            public void OpenRecording(string path, string reaction, string node, int image, string expectedAfter) { Base.OpenRecording(path, reaction, node, image, expectedAfter); }
             public bool RecordForFlow(FlowRecordTarget target, out string why) { return Base.RecordForFlow(target, out why); }
             public bool EditMacroFile(string macro, string flow, string node, string reaction, out string why) { return Base.EditMacroFile(macro, flow, node, reaction, out why); }
             public ReactionPick PickInRecording(string path, Reaction working, IWin32Window owner, out string why) { return Base.PickInRecording(path, working, owner, out why); }

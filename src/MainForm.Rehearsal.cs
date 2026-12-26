@@ -80,7 +80,8 @@ namespace MacroTouch
             ReturnFlowSession(false);
             if (t != null && t.SlotIndex == index) t.End(reason, detail);
             if (r != null && r.SlotIndex == index) r.End(reason, true);
-            if (independent && !_compact && _flowResult != null && _activeTake == null && _activeRehearsal == null)
+            if (independent && !_compact && slot.LastResult != null && ReferenceEquals(slot.LastResult, _flowResult) &&
+                _activeTake == null && _activeRehearsal == null)
                 ShowFlowResultPage();
         }
 
@@ -90,8 +91,7 @@ namespace MacroTouch
             Flow f = null;
             try { f = Flow.Load(flowPath); } catch (Exception ex) { why = "Não consegui ler o fluxo: " + ex.Message; return false; }
             if (f == null) { why = "Não consegui ler o fluxo."; return false; }
-            int ready = 0;
-            foreach (var r in f.AllReactions()) if (!r.Off && r.IsReady) ready++;
+            int ready = ReadyReactions(f);
             if (ready == 0)
             {
                 why = f.Reactions.Count == 0
@@ -202,7 +202,10 @@ namespace MacroTouch
             private Asking _ask;
             private Missed _missed;
             private Action<FlowLook> _onLooked;
-            private Action<FlowRunReaction, string> _onActed;
+            private Action<FlowRunReaction> _onExpired;
+            private Action<FlowRunReaction, string, FlowSeen> _onActed;
+            private bool _checkingSize;
+            private string _document;
             private Action<int, int[]> _onStack;
             private Action<int, TimeSpan> _onProgress;
             private Action<PlayerState, string> _onState;
@@ -217,10 +220,21 @@ namespace MacroTouch
                 public FlowRunReaction R;
                 public int Seen;
                 public int Low = 101, High = -1;
-                public bool Confirmed, Denied;
+                public bool Confirmed, Denied, Pending;
+                public List<FlowRunImage> ApprovedImages;
                 public string BadPng = "", BadNote = "";
                 public int ImagesAdded;
                 public bool ClicksAdjusted;
+
+                public void RequireNewProof()
+                {
+                    ApprovedImages = null;
+                    Confirmed = false;
+                    Pending = true;
+                    Seen = 0;
+                    Low = 101;
+                    High = -1;
+                }
             }
 
             private sealed class Asking
@@ -298,6 +312,7 @@ namespace MacroTouch
                 _mainName = string.IsNullOrEmpty(main.Name) ? "macro principal" : main.Name;
                 _began = DateTime.Now;
                 _all = run.AllReactions();
+                _document = FlowEditHistory.Signature(flow);
                 foreach (var r in _all) TallyOf(r);
                 foreach (var r in flow.AllReactions())
                     if (r.Act == "clicks" && r.ClickRefW > 0 && r.ClickRefH > 0) _clickRef[r.Id] = new Size(r.ClickRefW, r.ClickRefH);
@@ -325,7 +340,15 @@ namespace MacroTouch
                 _clicks = MainPlays ? BarPlacement.ClickFractions(main, flow) : new List<PointF>();
 
                 _onLooked = delegate(FlowLook look) { _f.TryPost(delegate { Looked(look); }); };
-                _onActed = delegate(FlowRunReaction r, string what) { _f.TryPost(delegate { Acted(r, what); }); };
+                _onExpired = delegate(FlowRunReaction r)
+                {
+                    _f.TryPost(delegate
+                    {
+                        if (_ended) return;
+                        _bar.SetStatus("Não enviei a resposta de " + r.Name + ". Vou perguntar novamente se ela voltar.");
+                    });
+                };
+                _onActed = delegate(FlowRunReaction r, string what, FlowSeen seen) { _f.TryPost(delegate { Acted(r, what, seen); }); };
                 _onStack = delegate(int top, int[] under) { _f.TryPost(delegate { if (!_ended) { _top = top; UpdateChips(); } }); };
                 _onProgress = delegate(int cycles, TimeSpan t) { _f.TryPost(delegate { if (!_ended) { _cycles = cycles; UpdateChips(); } }); };
                 _onState = delegate(PlayerState st, string msg)
@@ -342,7 +365,8 @@ namespace MacroTouch
                 _onNode = delegate(FlowRunNode n) { _f.TryPost(delegate { if (!_ended) { _node = n != null && n.Parent == null && n.Id.Length == 0 ? null : n; UpdateChips(); } }); };
                 slot.Player.FlowNodeChanged += _onNode;
                 slot.Player.FlowLooked += _onLooked;
-                slot.Player.FlowActed += _onActed;
+                slot.Player.FlowConfirmationExpired += _onExpired;
+                slot.Player.RehearsalActed += _onActed;
                 slot.Player.FlowStack += _onStack;
                 slot.Player.Progress += _onProgress;
                 slot.Player.StateChanged += _onState;
@@ -371,7 +395,8 @@ namespace MacroTouch
                 if (_slot != null)
                 {
                     _slot.Player.FlowLooked -= _onLooked;
-                    _slot.Player.FlowActed -= _onActed;
+                    _slot.Player.FlowConfirmationExpired -= _onExpired;
+                    _slot.Player.RehearsalActed -= _onActed;
                     _slot.Player.FlowStack -= _onStack;
                     _slot.Player.Progress -= _onProgress;
                     _slot.Player.StateChanged -= _onState;
@@ -402,14 +427,25 @@ namespace MacroTouch
                 error = null;
                 var rows = new List<RehearsalRow>();
                 Flow f = null;
-                try { f = Flow.Load(FlowPath); } catch (Exception ex) { error = ex.Message; }
+                try
+                {
+                    f = Flow.Load(FlowPath);
+                    if (f != null && FlowEditHistory.Signature(f) != _document)
+                    {
+                        error = "O fluxo mudou fora do ensaio. Mantive o arquivo atual sem aplicar as marcas desta rodada.";
+                        return rows;
+                    }
+                }
+                catch (Exception ex) { error = ex.Message; return rows; }
                 if (f == null) { error = error ?? "o arquivo do fluxo não pôde ser lido"; return rows; }
                 foreach (var t in _tally.Values)
                 {
                     var r = f.FindReaction(t.R.Id);
                     if (r == null) continue;
-                    if (t.Denied) { r.MarkChecked(false, t.BadNote); r.BadImage = t.BadPng ?? ""; }
-                    else if (t.Confirmed) r.MarkChecked(true, NoteOf(t));
+                    if (!t.Denied && !t.Confirmed) continue;
+                    string signature = r.SignatureFor(t.R.ResponseVersion, t.R.DestinationVersion);
+                    r.MarkWithSignature(!t.Denied, t.Denied ? t.BadNote : NoteOf(t), signature);
+                    if (t.Denied) r.BadImage = t.BadPng ?? "";
                 }
                 f.LastRehearsal = DateTime.Now.ToString("dd/MM HH:mm");
                 try { FlowLibrary.SaveOver(f, FlowPath); }
@@ -427,7 +463,9 @@ namespace MacroTouch
                     string node = BranchOf(f, r);
                     var row = new RehearsalRow { Id = r.Id, Number = number, Order = i, Name = (node.Length > 0 ? node + " · " : "") + f.DisplayNameOf(r) };
                     if (t.Denied) { row.Mark = RowMark.Warn; row.Detail = t.BadNote; }
+                    else if (t.Confirmed && !r.IsChecked) { row.Mark = RowMark.Ring; row.Detail = "Confira de novo. O macro mudou ou está indisponível desde o ensaio."; }
                     else if (t.Confirmed) { row.Mark = RowMark.Ok; row.Detail = NoteOf(t); }
+                    else if (t.Pending) { row.Mark = RowMark.Ring; row.Detail = "A reação apareceu, mas a resposta não foi concluída nesta configuração. Confira em outro ensaio."; }
                     else
                     {
                         row.Mark = RowMark.Ring;
@@ -459,7 +497,7 @@ namespace MacroTouch
                 var sb = new System.Text.StringBuilder();
                 sb.Append(t.Seen <= 1 ? "Apareceu 1 vez" : "Apareceu " + t.Seen + " vezes");
                 if (t.High >= 0) sb.Append(t.Low == t.High || t.Low > 100 ? " (" + t.High + "%)" : " (" + t.Low + "% a " + t.High + "%)");
-                sb.Append(MainPlays ? ". Você confirmou a primeira" + (t.Seen > 1 ? "; as outras ela fez sozinha." : ".") : ". Você jogou: nada foi clicado.");
+                sb.Append(MainPlays ? ". Resposta concluída no ensaio. Confira o resultado no jogo." : ". Você jogou: nada foi clicado.");
                 if (t.ImagesAdded > 0) sb.Append(t.ImagesAdded == 1 ? " Ganhou mais uma imagem." : " Ganhou mais " + t.ImagesAdded + " imagens.");
                 if (t.ClicksAdjusted) sb.Append(" O clique foi ajustado.");
                 return sb.ToString();
@@ -514,7 +552,7 @@ namespace MacroTouch
                     string why;
                     if (!((IPageHost)_f).RunFlow(FlowPath, out why))
                     {
-                        _f.SetStatus("O fluxo não entrou na vaga", _f._theme.Warning);
+                        _f.SetStatus("O fluxo não começou", _f._theme.Warning);
                         _f.lblInfo.Text = why ?? "";
                     }
                 }
@@ -526,6 +564,7 @@ namespace MacroTouch
             // refused (the other slot runs) leaves nothing armed for later.
             internal void OpenFlowPage(string reactionId, bool edit)
             {
+                if (_f._compact && _f.RunningCount == 0) _f.ExitCompact();
                 _f.pageFlows.OpenOn(FlowPath, reactionId, edit);
                 _f.GoToPage("fluxos");
                 if (_f._page != "fluxos") _f.pageFlows.OpenOn(null, null, false);
@@ -547,14 +586,19 @@ namespace MacroTouch
                 if (_ask == null && _missed == null) DrawLive(look);
             }
 
-            private void Acted(FlowRunReaction r, string what)
+            private void Acted(FlowRunReaction r, string what, FlowSeen seen)
             {
                 if (_ended) return;
                 var t = TallyOf(r);
                 if (what == "fez" || what == "viu")
                 {
+                    // "Deixou passar" can replace the image list while the
+                    // previous answer is finishing. Do not transfer its proof.
+                    if (t.ApprovedImages != r.Images || seen.Images != r.Images || seen.Index != r.Index) return;
+                    t.Confirmed = true;
+                    t.Pending = false;
                     t.Seen++;
-                    int score = ScoreOf(r);
+                    int score = seen.Score;
                     if (score >= 0) { t.Low = Math.Min(t.Low, score); t.High = Math.Max(t.High, score); }
                     _bar.SetStatus(what == "fez"
                         ? RunName(r) + " apareceu: " + (string.IsNullOrEmpty(r.DoSay) ? "agiu" : r.DoSay) + ThenSay(r) + "."
@@ -563,13 +607,6 @@ namespace MacroTouch
                 }
                 UpdateScore();
                 UpdateChips();
-            }
-
-            private int ScoreOf(FlowRunReaction r)
-            {
-                if (_lastLook == null) return -1;
-                foreach (var s in _lastLook.Seen) if (s.Index == r.Index && s.Found) return s.Score;
-                return -1;
             }
 
             // The macro that runs where it lives (the one that was running, for a global).
@@ -634,8 +671,9 @@ namespace MacroTouch
                 string head = (string.IsNullOrEmpty(r.NodeName) ? "" : r.NodeName + " · ") + (r.Number > 0 ? r.Number + ". " : "") + r.Name + " apareceu · " + ask.Seen.Score + "% parecida";
                 string text = MainPlays ? "Vou " + WhatItDoes(r) + "." : "Você joga: aqui eu " + WhatItWouldDo(r) + ". Nada vai ser clicado.";
                 string note = AskNote();
+                if (ask.Seen.Partial) note = "Alguns recortes não puderam ser comparados. " + note;
                 bool canAdjust = _clickRef.ContainsKey(r.Id) && r.Response != null && r.Response.Count > 0 && ask.Look.Picture != null;
-                _bar.ShowAsk(head, text, note, canAdjust, !MainPlays ? "Certo, é esta" : r.Then == "stop" && (r.Response == null || r.Response.Count == 0) ? "Certo, pode parar" : "Certo, pode fazer");
+                _bar.ShowAsk(head, text, note, canAdjust, !MainPlays ? "Certo, é esta" : r.Then == "stop" && (r.Response == null || r.Response.Count == 0) ? "Certo, pode parar" : "Certo, pode fazer", r.RecoveryClick);
                 DrawAsk(ask);
                 UpdateChips();
                 Place();
@@ -679,11 +717,13 @@ namespace MacroTouch
             {
                 var ask = _ask;
                 if (ask == null) return;
+                if (_checkingSize && a != FlowAnswer.Stop) return;
                 var t = TallyOf(ask.R);
                 if (a == FlowAnswer.Go)
                 {
-                    t.Confirmed = true;
-                    _bar.SetStatus(ask.R.Name + " conferida. Nas próximas vezes ela age sozinha.");
+                    t.Pending = true;
+                    t.ApprovedImages = ask.Seen.Images;
+                    _bar.SetStatus(MainPlays ? "Conferindo se " + ask.R.Name + " ainda está na tela…" : "Imagem reconhecida. Você continua jogando.");
                 }
                 else if (a == FlowAnswer.Deny)
                 {
@@ -707,13 +747,48 @@ namespace MacroTouch
                 if (_lastLook != null) DrawLive(_lastLook);
             }
 
+            private bool CheckPictureSize(Size size)
+            {
+                if (_run.AcceptsSize(size)) return true;
+                _slot.StopReason = "Ensaio parado: a resolução do Android mudou";
+                _slot.StopInfo = "Mantive a configuração anterior. Confira a resolução e inicie outro ensaio.";
+                _bar.SetStatus(_slot.StopReason);
+                _slot.Player.Stop();
+                return false;
+            }
+
+            // A frozen question can stay open through an Android rotation.
+            // Read the logical screen again off the UI thread before writing.
+            private void CheckSizeThenSave(Func<bool> stillEditing, Action save)
+            {
+                if (_run.AndroidSize.IsEmpty) { save(); return; }
+                if (_checkingSize) return;
+                _checkingSize = true;
+                _bar.SetStatus("Conferindo a resolução do Android…");
+                var view = _slot.Player.View;
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    Pixels current = null;
+                    Point origin;
+                    try { if (view == null || !view.Grab(out current, out origin)) current = null; }
+                    catch { current = null; }
+                    _f.TryPost(delegate
+                    {
+                        _checkingSize = false;
+                        if (_ended || !_slot.Player.IsRunning || !stillEditing()) return;
+                        if (current == null) { _bar.SetStatus("Não consegui conferir a resolução. Mantive a configuração anterior."); return; }
+                        if (CheckPictureSize(current.Size)) save();
+                    });
+                });
+            }
+
             // "Ajustar o clique": the picture of the question, frozen, with the
             // clicks where they are; what is saved goes to the flow and to
             // this run at once, and the question stays for the answer.
             private void AdjustClicks()
             {
                 var ask = _ask;
-                if (ask == null || ask.Look.Picture == null) return;
+                if (ask == null || ask.Look.Picture == null || _checkingSize || !CheckPictureSize(ask.Look.Picture.Size)) return;
                 Size refSize;
                 if (!_clickRef.TryGetValue(ask.R.Id, out refSize)) return;
                 var pic = ask.Look.Picture;
@@ -723,13 +798,13 @@ namespace MacroTouch
                         start.Add(new Point((int)Math.Round(st.X * (double)pic.Width / refSize.Width), (int)Math.Round(st.Y * (double)pic.Height / refSize.Height)));
                 var req = new CaptureRequest
                 {
-                    Title = "Ajustar o clique · " + ask.R.Name,
+                    Title = (ask.R.RecoveryClick ? "Reposicionar clique · " : "Ajustar o clique · ") + ask.R.Name,
                     Owner = ask.R.Name,
                     Purpose = "ajustar o clique, na imagem do ensaio",
                     What = "a tela de " + ask.R.Name,
                     ClicksOnly = true,
                     WantClicks = true,
-                    MaxClicks = Flow.MaxClicks,
+                    MaxClicks = ask.R.RecoveryClick ? 1 : Flow.MaxClicks,
                     NeedClicks = true,
                     Frozen = pic,
                     StartCut = ask.Seen.Match.IsEmpty ? ask.Seen.Area : ask.Seen.Match,
@@ -743,16 +818,35 @@ namespace MacroTouch
                 GiveGameTheFront();
                 if (_ended || _ask != ask) return;
                 if (res == null) { if (why != null) _bar.SetStatus(why); return; }
-                var id = ask.R.Id;
                 var clicks = new List<Point>(res.Clicks);
+                if (clicks.Count == 0 || clicks.Count > req.MaxClicks)
+                {
+                    _bar.SetStatus("Escolha " + (req.MaxClicks == 1 ? "um único clique" : "até " + req.MaxClicks + " cliques") + ". Mantive a configuração anterior.");
+                    return;
+                }
+                CheckSizeThenSave(delegate { return _ask == ask; }, delegate { SaveClicks(ask, refSize, clicks); });
+            }
+
+            private void SaveClicks(Asking ask, Size refSize, List<Point> clicks)
+            {
+                var pic = ask.Look.Picture;
+                var id = ask.R.Id;
+                var delays = new List<int>();
                 string error = ChangeFlow(delegate(Flow f)
                 {
                     var r = f.FindReaction(id);
-                    if (r == null) return;
+                    if (r == null || r.Act != "clicks") throw new InvalidDataException("Esta reação mudou. Inicie outro ensaio.");
+                    var before = r.Clicks;
                     r.Clicks = new List<ReactionClick>();
-                    foreach (var p in clicks) r.Clicks.Add(new ReactionClick { X = p.X, Y = p.Y, DelayAfterMs = 800 });
+                    foreach (var p in clicks)
+                    {
+                        int delay = delays.Count < before.Count ? before[delays.Count].DelayAfterMs : 800;
+                        delays.Add(delay > 0 ? delay : 500);
+                        r.Clicks.Add(new ReactionClick { X = p.X, Y = p.Y, DelayAfterMs = delay });
+                    }
                     r.ClickRefW = pic.Width;
                     r.ClickRefH = pic.Height;
+                    r.ClearCheck();
                 });
                 if (error != null) { _bar.SetStatus("Não consegui guardar o clique no fluxo: " + error); return; }
                 // The run's input maps from the size the clicks had when it
@@ -763,11 +857,15 @@ namespace MacroTouch
                     int x = (int)Math.Round(p.X * (double)refSize.Width / pic.Width), y = (int)Math.Round(p.Y * (double)refSize.Height / pic.Height);
                     x = Math.Max(0, Math.Min(refSize.Width - 1, x));
                     y = Math.Max(0, Math.Min(refSize.Height - 1, y));
-                    steps.Add(new Step { X = x, Y = y, X2 = x, Y2 = y, DelayAfterMs = 800 });
+                    steps.Add(new Step { X = x, Y = y, X2 = x, Y2 = y, DelayAfterMs = delays[steps.Count], Source = steps.Count });
                 }
                 ask.R.Response = steps;
                 ask.R.DoSay = steps.Count == 1 ? "clicar em 1 ponto" : "clicar em " + steps.Count + " pontos";
-                TallyOf(ask.R).ClicksAdjusted = true;
+                var tally = TallyOf(ask.R);
+                tally.RequireNewProof();
+                tally.ClicksAdjusted = true;
+                UpdateScore();
+                UpdateChips();
                 _f.LogLine(_slot, "ensaio: " + ask.R.Name + " · clique ajustado (" + steps.Count + ")");
                 ShowAsk(ask);
             }
@@ -804,7 +902,7 @@ namespace MacroTouch
                         foreach (var r in reactions)
                         {
                             try { looks.Add(Player.LookFor(r, pic, null)); }
-                            catch { looks.Add(new LookResult()); }
+                            catch { looks.Add(new LookResult { Unusable = true }); }
                         }
                     _f.TryPost(delegate { ShowMissed(m, pic, origin, looks); });
                 });
@@ -821,6 +919,7 @@ namespace MacroTouch
                     Place();
                     return;
                 }
+                if (!CheckPictureSize(pic.Size)) return;
                 m.Picture = pic;
                 m.Origin = origin;
                 m.Looks = looks;
@@ -830,8 +929,8 @@ namespace MacroTouch
                 {
                     var r = _all[i];
                     var l = looks[i];
-                    m.Items.Add(new MissedItem { Index = i, Number = r.Number, Name = RunName(r), Score = l.Score, Min = r.MinScore, Found = l.Found });
-                    if (!TallyOf(r).Denied && (best < 0 || l.Score > looks[best].Score)) best = i;
+                    m.Items.Add(new MissedItem { Index = i, Number = r.Number, Name = RunName(r), Score = l.Score, Min = r.MinScore, Found = l.Found, Unusable = l.Unusable });
+                    if (!TallyOf(r).Denied && !l.Unusable && (best < 0 || l.Score > looks[best].Score)) best = i;
                 }
                 if (best < 0 && m.Items.Count > 0) best = 0;
                 _bar.ShowMissed("O que ele deixou passar? Escolha a reação que devia ter visto esta imagem.", m.Items, best,
@@ -846,7 +945,13 @@ namespace MacroTouch
                 if (m == null || !m.Ready || _bar == null) return;
                 int i = _bar.MissedSelection;
                 // 3.5.6: the name whole (it was cut at 22 letters).
-                _bar.SetAddCaption(i >= 0 && i < _all.Count ? "Esta também é " + _all[i].Name : "Esta também é ...");
+                bool selected = i >= 0 && i < _all.Count;
+                bool replace = selected && _all[i].RecoveryClick;
+                bool denied = selected && TallyOf(_all[i]).Denied;
+                bool unavailable = selected && (i >= m.Looks.Count || m.Looks[i].Unusable);
+                bool partial = selected && !unavailable && m.Looks[i].Partial;
+                _bar.SetAddCaption(replace ? "Substituir imagem" : selected ? "Esta também é " + _all[i].Name : "Esta também é ...",
+                    replace, denied, unavailable, partial);
                 DrawMissed(m, i);
             }
 
@@ -867,40 +972,53 @@ namespace MacroTouch
             private void AddToChosen(Rectangle? cut)
             {
                 var m = _missed;
-                if (m == null || !m.Ready) return;
+                if (m == null || !m.Ready || _checkingSize || !CheckPictureSize(m.Picture.Size)) return;
                 int i = _bar.MissedSelection;
                 if (i < 0 || i >= _all.Count) return;
                 var r = _all[i];
+                if (TallyOf(r).Denied)
+                {
+                    _bar.SetStatus("Esta reação foi desligada neste ensaio. Ajuste a imagem na página do fluxo ou inicie outro ensaio.");
+                    return;
+                }
                 string why;
                 var image = ReactionForm.ImageFrom(m.Picture, cut ?? CutFor(m, i), out why);
                 if (image == null) { _bar.SetStatus(why + " Use \"Capturar de novo\" para recortar à mão."); return; }
+                var img = FlowRunReaction.ImageOf(image);
+                if (img == null) { _bar.SetStatus("Não consegui ler o recorte. Mantive a imagem anterior."); return; }
+                CheckSizeThenSave(delegate { return _missed == m && _bar.MissedSelection == i; }, delegate { SaveImage(r, image, img); });
+            }
+
+            private void SaveImage(FlowRunReaction r, ReactionImage image, FlowRunImage img)
+            {
                 bool full = false;
                 var id = r.Id;
                 string error = ChangeFlow(delegate(Flow f)
                 {
                     var fr = f.FindReaction(id);
-                    if (fr == null) return;
+                    if (fr == null) throw new InvalidDataException("Esta reação mudou. Inicie outro ensaio.");
+                    if (r.RecoveryClick) fr.Images.Clear();
                     if (fr.Images.Count >= Flow.MaxImagesPerReaction) { full = true; return; }
                     fr.Images.Add(image);
+                    fr.ClearCheck();
                 });
                 if (full) { _bar.SetStatus(r.Name + " já tem " + Flow.MaxImagesPerReaction + " imagens. Troque uma na página do fluxo."); return; }
                 if (error != null) { _bar.SetStatus("Não consegui guardar a imagem no fluxo: " + error); return; }
-                var img = FlowRunReaction.ImageOf(image);
-                if (img != null)
-                {
-                    var list = new List<FlowRunImage>(r.Images ?? new List<FlowRunImage>());
-                    list.Add(img);
-                    r.Images = list;   // replaced whole: the run reads it once per look
-                }
-                TallyOf(r).ImagesAdded++;
-                _f.LogLine(_slot, "ensaio: " + r.Name + " ganhou mais uma imagem");
-                CloseMissed(true, r.Name + " ganhou mais uma imagem e vale para as duas telas. O ensaio segue.");
+                var list = r.RecoveryClick ? new List<FlowRunImage>() : new List<FlowRunImage>(r.Images);
+                list.Add(img);
+                r.Images = list;   // replace atomically; the new list needs fresh proof
+                var t = TallyOf(r);
+                t.RequireNewProof();
+                if (!r.RecoveryClick) t.ImagesAdded++;
+                string change = r.RecoveryClick ? "Imagem substituída" : "Imagem adicionada";
+                _f.LogLine(_slot, "ensaio: " + r.Name + " · " + change);
+                CloseMissed(true, change + ". Confirme a reação quando aparecer novamente.");
             }
 
             private void Recapture()
             {
                 var m = _missed;
-                if (m == null || !m.Ready) return;
+                if (m == null || !m.Ready || _checkingSize) return;
                 int i = _bar.MissedSelection;
                 if (i < 0 || i >= _all.Count) return;
                 var r = _all[i];
@@ -955,8 +1073,16 @@ namespace MacroTouch
                 {
                     var f = Flow.Load(FlowPath);
                     if (f == null) return "o arquivo do fluxo não pôde ser lido";
+                    if (FlowEditHistory.Signature(f) != _document) return "o fluxo mudou fora do ensaio. Inicie outro ensaio.";
                     change(f);
+                    foreach (var trigger in f.EnabledReactions())
+                    {
+                        if (trigger.StallAfterMinutes <= 0) continue;
+                        string problem = Flow.RecoveryBranchProblem(trigger);
+                        if (problem != null) return problem;
+                    }
                     FlowLibrary.SaveOver(f, FlowPath);
+                    _document = FlowEditHistory.Signature(f);
                     return null;
                 }
                 catch (Exception ex) { return ex.Message; }
@@ -1106,7 +1232,7 @@ namespace MacroTouch
                     {
                         Area = has ? l.Area : Rectangle.Empty,
                         Match = CutFor(m, chosen),
-                        Label = r.Number + " " + r.Name + (has ? " · " + l.Score + "%" : ""),
+                        Label = r.Number + " " + r.Name + (has && !l.Unusable ? " · " + l.Score + "%" : " · sem comparação"),
                         Hot = true
                     });
                 }

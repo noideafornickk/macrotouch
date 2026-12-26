@@ -12,6 +12,7 @@ namespace MacroTouch
     {
         public string Path;
         public string Name;
+        public string Recording = "";
         public string Main;              // the main macro's file name ("" when none)
         public string MainName;          // its name as the library shows it
         public bool MainMissing;         // named, but not in the library
@@ -62,21 +63,35 @@ namespace MacroTouch
 
         public static List<FlowEntry> All()
         {
-            var list = new List<FlowEntry>();
+            List<FlowEntry> list;
+            string error;
+            if (TryAll(out list, out error)) return list;
+            throw new IOException(error);
+        }
+
+        public static bool TryAll(out List<FlowEntry> list, out string error)
+        {
+            list = new List<FlowEntry>();
+            error = null;
             try
             {
-                if (!Directory.Exists(Dir)) return list;
-                foreach (var path in Directory.GetFiles(Dir, "*" + Extension))
+                foreach (var path in MacroLibrary.LibraryFiles(Dir, Extension))
                     list.Add(Describe(path));
             }
-            catch { }
+            catch (Exception ex)
+            {
+                list = null;
+                error = "Não consegui ler a pasta de fluxos. " + ex.Message;
+                return false;
+            }
             list.Sort(delegate(FlowEntry a, FlowEntry b) { return b.Saved.CompareTo(a.Saved); });
-            return list;
+            return true;
         }
 
         public static FlowEntry Describe(string path)
         {
             var e = new FlowEntry { Path = path, Name = System.IO.Path.GetFileNameWithoutExtension(path) };
+            if (MacroLibrary.IsRedirecting(path)) { e.Broken = true; return e; }
             try
             {
                 e.Saved = File.GetLastWriteTime(path);
@@ -84,6 +99,7 @@ namespace MacroTouch
                 if (f == null) { e.Broken = true; return e; }
                 if (!string.IsNullOrEmpty(f.Name)) e.Name = f.Name;
                 e.Main = f.Main;
+                e.Recording = f.Recording;
                 e.Macros = f.MacroNames();
                 e.Reactions = f.AllReactions().Count;
                 e.Checked = f.CheckedCount;
@@ -119,8 +135,18 @@ namespace MacroTouch
         // with no main macro yet has macros to hold too.
         public static List<LibraryEntry> AsGroups()
         {
+            string error;
+            return AsGroups(out error);
+        }
+
+        public static List<LibraryEntry> AsGroups(out string error)
+        {
             var list = new List<LibraryEntry>();
-            foreach (var f in All())
+            List<FlowEntry> flows;
+            // Grouping is optional decoration in the macro picker. The
+            // actual macro list remains usable when grouping is unavailable.
+            if (!TryAll(out flows, out error)) return list;
+            foreach (var f in flows)
                 if (!f.Broken) list.Add(AsEntry(f));
             return list;
         }
@@ -148,26 +174,40 @@ namespace MacroTouch
         // removing them does not require the stricter execution picker gate.
         internal static List<LibraryEntry> ManagementEntries(bool trash)
         {
-            var result = new List<LibraryEntry>();
+            List<LibraryEntry> result;
+            string error;
+            if (TryManagementEntries(trash, out result, out error)) return result;
+            throw new IOException(error);
+        }
+
+        internal static bool TryManagementEntries(bool trash, out List<LibraryEntry> result, out string error)
+        {
+            result = new List<LibraryEntry>();
+            error = null;
             var folder = trash ? TrashDir : Dir;
             try
             {
-                if (!Directory.Exists(folder)) return result;
-                foreach (var path in Directory.GetFiles(folder, "*" + Extension))
+                foreach (var path in MacroLibrary.LibraryFiles(folder, Extension))
                 {
                     var f = Describe(path);
                     result.Add(new LibraryEntry
                     {
                         Path = f.Path, Name = f.Name, IsFlow = true, InTrash = trash,
                         Broken = f.Broken, FlowReady = f.Usable, FlowMain = MacroPath(f.Main) ?? "",
+                        FlowMacros = new List<string>(f.Macros),
                         Reactions = f.Reactions, Target = f.Target ?? "", AppName = f.AppName ?? "",
                         AppProcess = f.AppProcess ?? "", AppExe = f.AppExe ?? "", Saved = f.Saved
                     });
                 }
             }
-            catch { }
+            catch (Exception ex)
+            {
+                result = null;
+                error = (trash ? "Não consegui ler a Lixeira de fluxos. " : "Não consegui ler a pasta de fluxos. ") + ex.Message;
+                return false;
+            }
             result.Sort(delegate(LibraryEntry a, LibraryEntry b) { return b.Saved.CompareTo(a.Saved); });
-            return result;
+            return true;
         }
 
         private static string RequireTrashPath(string path)
@@ -262,9 +302,10 @@ namespace MacroTouch
         {
             Ensure();
             f.Name = UniqueName(name, null);
-            var path = PathFor(f.Name);
+            string path;
+            if (!TryNormalizeFlowPath(PathFor(f.Name), out path)) throw new IOException("A pasta do fluxo não está disponível.");
             AutomationCatalog.ForgetFreshFlowName(path);
-            f.Save(path);
+            f.SaveNew(path);
             return path;
         }
 
@@ -354,20 +395,48 @@ namespace MacroTouch
         // The flows that use this macro (as main or as an answer).
         public static List<FlowEntry> UsersOf(string macroPath)
         {
-            var result = new List<FlowEntry>();
-            var file = MacroFileOf(macroPath);
-            if (file == null) return result;
-            foreach (var e in All())
-            {
-                if (e.Broken) continue;
-                try
+            List<FlowEntry> result;
+            string error;
+            if (TryUsersOf(macroPath, out result, out error)) return result;
+            throw new IOException(error);
+        }
+
+        // An absent dependency is still spoken for. Do not fill it with
+        // someone else's commands on import, even in a restorable flow.
+        internal static HashSet<string> ReferencedMacros(string flowsDir)
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var folder in new[] { flowsDir, Path.Combine(flowsDir, "Lixeira") })
+                foreach (var path in MacroLibrary.LibraryFiles(folder, Extension))
                 {
-                    var f = Flow.Load(e.Path);
-                    if (f != null && f.Uses(file)) result.Add(e);
+                    var flow = MacroLibrary.IsRedirecting(path) ? null : Flow.Load(path);
+                    if (flow == null)
+                        throw new IOException("Não consegui conferir os macros do fluxo “" + Path.GetFileNameWithoutExtension(path) + "”.");
+                    names.UnionWith(flow.MacroNames());
                 }
-                catch { }
+            return names;
+        }
+
+        public static bool TryUsersOf(string macroPath, out List<FlowEntry> result, out string error)
+        {
+            error = null;
+            result = null;
+            var file = MacroFileOf(macroPath);
+            if (file == null) { error = "Não consegui conferir o caminho do macro."; return false; }
+            List<FlowEntry> all;
+            if (!TryAll(out all, out error)) return false;
+            var found = new List<FlowEntry>();
+            foreach (var e in all)
+            {
+                if (e.Broken)
+                {
+                    error = "Não consegui conferir os usos do macro. O fluxo “" + e.Name + "” está ilegível.";
+                    return false;
+                }
+                if (e.Macros.Exists(name => string.Equals(name, file, StringComparison.OrdinalIgnoreCase))) found.Add(e);
             }
-            return result;
+            result = found;
+            return true;
         }
 
         // The flows waiting for a macro of the Lixeira: they keep pointing at
@@ -375,32 +444,30 @@ namespace MacroTouch
         // of that name is in the library (they run that one).
         public static List<FlowEntry> WaitingFor(string trashPath)
         {
-            var result = new List<FlowEntry>();
+            List<FlowEntry> result;
+            string error;
+            if (TryWaitingFor(trashPath, out result, out error)) return result;
+            throw new IOException(error);
+        }
+
+        public static bool TryWaitingFor(string trashPath, out List<FlowEntry> result, out string error)
+        {
+            error = null;
+            result = null;
             string stem = null;
             try
             {
                 var m = Macro.Load(trashPath);
                 if (m != null && !string.IsNullOrEmpty(m.Name)) stem = m.Name;
             }
-            catch { }
+            catch (Exception ex) { error = "Não consegui ler o macro da Lixeira. " + ex.Message; return false; }
             if (stem == null) stem = System.IO.Path.GetFileNameWithoutExtension(trashPath ?? "");
-            if (string.IsNullOrEmpty(stem)) return result;
+            if (string.IsNullOrEmpty(stem)) { error = "Não consegui identificar o macro da Lixeira."; return false; }
             string back;
             try { back = MacroLibrary.PathFor(stem); }
-            catch { return result; }
-            if (System.IO.File.Exists(back)) return result;
-            var file = System.IO.Path.GetFileName(back);
-            foreach (var e in All())
-            {
-                if (e.Broken) continue;
-                try
-                {
-                    var f = Flow.Load(e.Path);
-                    if (f != null && f.Uses(file)) result.Add(e);
-                }
-                catch { }
-            }
-            return result;
+            catch (Exception ex) { error = ex.Message; return false; }
+            if (System.IO.File.Exists(back)) { result = new List<FlowEntry>(); return true; }
+            return TryUsersOf(back, out result, out error);
         }
 
         private sealed class RetargetEdit
@@ -470,9 +537,7 @@ namespace MacroTouch
             // rename cannot: an unreadable file may depend on the old name.
             foreach (var dir in new[] { Dir, TrashDir })
             {
-                if (!Directory.Exists(dir)) continue;
-                if (MacroLibrary.IsRedirecting(dir)) throw new IOException("A pasta de fluxos leva para outro lugar: " + dir);
-                foreach (var path in Directory.GetFiles(dir, "*" + Extension))
+                foreach (var path in MacroLibrary.LibraryFiles(dir, Extension))
                 {
                     if (MacroLibrary.IsRedirecting(path)) throw new IOException("O fluxo leva para outro lugar: " + path);
                     byte[] before = ReadFlowBytes(path);
@@ -540,8 +605,15 @@ namespace MacroTouch
         // named in `missing`.
         public static string ExportBundle(Flow flow, out List<string> missing)
         {
+            string ignored;
+            return ExportBundle(flow, out missing, out ignored);
+        }
+
+        public static string ExportBundle(Flow flow, out List<string> missing, out string imageSummary)
+        {
             missing = new List<string>();
             var macros = new Dictionary<string, string>();
+            int references = 0, crops = 0, cameras = 0;
             foreach (var file in flow.MacroNames())
             {
                 var path = MacroPath(file);
@@ -549,6 +621,10 @@ namespace MacroTouch
                 if (m == null) { missing.Add(file); continue; }
                 var copy = m.Clone();
                 copy.AppExe = "";
+                copy.FrameRecordingId = "";
+                if (copy.VisualReference != null) references++;
+                if (copy.Camera != null) cameras++;
+                foreach (var step in copy.Steps) if (step != null && step.HasFind) crops++;
                 // As its file is written: a macro with keys keeps them out of
                 // Steps, so an older version reads nothing to play, not clicks.
                 macros[file] = copy.ToJson();
@@ -557,7 +633,20 @@ namespace MacroTouch
             // its macros, whose reactions keep their own pictures.
             var sent = flow.Clone();
             sent.Recording = "";
-            foreach (var r in sent.AllReactions()) { r.SourceRecording = ""; r.SourceMs = -1; }
+            sent.LastRehearsal = "";
+            if (sent.MainReference != null) references++;
+            foreach (var node in sent.AllNodes()) if (node.VisualReference != null) references++;
+            foreach (var r in sent.AllReactions())
+            {
+                r.ClearCheck();
+                r.SourceRecording = "";
+                r.SourceMs = -1;
+                if (r.VisualReference != null) references++;
+                crops += r.Images.Count;
+            }
+            imageSummary = "Recortes para reconhecimento: " + crops + ". Fotos de referência: " + references + "." +
+                (cameras == 0 ? "" : " Perfis de câmera com imagens: " + cameras + ".") +
+                " Gravações e resultados de ensaio ficam neste PC.";
             var bundle = new Dictionary<string, object>
             {
                 { "MacroTouchFluxo", 1 },
@@ -657,10 +746,11 @@ namespace MacroTouch
             // Each macro of the file: usable, or why not. Nothing is written yet.
             var incomingMacros = new Dictionary<string, Macro>(StringComparer.OrdinalIgnoreCase);
             var unusable = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var referenced = new HashSet<string>(flow.MacroNames(), StringComparer.OrdinalIgnoreCase);
             foreach (var kv in macros)
             {
                 var file = Flow.CleanFileName(kv.Key);
-                if (file.Length == 0 || file != kv.Key) continue;   // not a macro's file name: no valid reference names it
+                if (file.Length == 0 || file != kv.Key || !referenced.Contains(file)) continue;
                 if (incomingMacros.ContainsKey(file) || unusable.ContainsKey(file))
                 {
                     // Two by the same Windows name: which one was meant cannot be told.
@@ -697,22 +787,32 @@ namespace MacroTouch
             foreach (var r in flow.AllReactions()) { r.SourceRecording = ""; r.SourceMs = -1; }
 
             var renames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            referenced = new HashSet<string>(flow.MacroNames(), StringComparer.OrdinalIgnoreCase);
+            foreach (var file in referenced)
+                if (!incomingMacros.ContainsKey(file))
+                    throw new InvalidDataException("Não consegui conferir todas as referências do pacote.");
+            Ensure();
             MacroLibrary.Ensure();
-            if (incomingMacros.Count > 0)
+            var reserved = referenced.Count == 0 ? null : ReferencedMacros(Dir);
+            var created = new Dictionary<string, Macro>(StringComparer.OrdinalIgnoreCase);
+            try
             {
                 foreach (var kv in incomingMacros)
                 {
                     var file = kv.Key;
+                    if (!referenced.Contains(file)) continue;
                     var incoming = kv.Value;
                     var here = MacroPath(file);
-                    if (here != null && File.Exists(here))
+                    bool existing = here != null && File.Exists(here);
+                    if (existing || reserved.Contains(file))
                     {
-                        var mine = SafeLoadMacro(here);
+                        var mine = existing ? SafeLoadMacro(here) : null;
                         if (mine != null && SameContent(mine, incoming)) { result.MacrosSame++; continue; }
                         var twin = SameContentNumbered(System.IO.Path.GetFileNameWithoutExtension(file), incoming);
                         if (twin != null) { renames[file] = twin; result.MacrosSame++; continue; }
                     }
-                    var saved = MacroLibrary.Save(incoming, System.IO.Path.GetFileNameWithoutExtension(file));
+                    var saved = MacroLibrary.SaveImported(incoming, System.IO.Path.GetFileNameWithoutExtension(file), reserved);
+                    created.Add(saved, incoming);
                     var savedFile = System.IO.Path.GetFileName(saved);
                     result.MacrosAdded++;
                     if (!string.Equals(savedFile, file, StringComparison.OrdinalIgnoreCase))
@@ -721,9 +821,34 @@ namespace MacroTouch
                         result.Renamed.Add(System.IO.Path.GetFileNameWithoutExtension(file) + " → " + System.IO.Path.GetFileNameWithoutExtension(savedFile));
                     }
                 }
+                flow.RetargetAll(renames);
+                result.FlowPath = Save(flow, string.IsNullOrEmpty(flow.Name) ? "Fluxo importado" : flow.Name);
             }
-            flow.RetargetAll(renames);
-            result.FlowPath = Save(flow, string.IsNullOrEmpty(flow.Name) ? "Fluxo importado" : flow.Name);
+            catch (Exception ex)
+            {
+                // Never roll back a reused file or a new file that another
+                // editor/flow may have claimed since the import began.
+                var kept = new List<string>();
+                foreach (var newFile in created)
+                {
+                    try
+                    {
+                        if (!ReferencedMacros(Dir).Contains(Path.GetFileName(newFile.Key)) &&
+                            newFile.Value.MatchesFile(newFile.Key))
+                        {
+                            File.Delete(newFile.Key);
+                            continue;
+                        }
+                    }
+                    catch (FileNotFoundException) { continue; }
+                    catch (Exception) { }
+                    kept.Add(System.IO.Path.GetFileName(newFile.Key));
+                }
+                if (kept.Count > 0)
+                    throw new IOException("O fluxo não foi importado. Confira estes arquivos na Biblioteca: " +
+                        string.Join(", ", kept.ToArray()) + ". " + ex.Message, ex);
+                throw;
+            }
             result.FlowName = flow.Name;
             return result;
         }
@@ -802,6 +927,7 @@ namespace MacroTouch
             var y = b.Clone();
             x.Name = y.Name = "";
             x.AppExe = y.AppExe = "";
+            x.FrameRecordingId = y.FrameRecordingId = "";
             x.AppName = y.AppName = "";
             return JsonCanon.Same(ser, x, y);
         }

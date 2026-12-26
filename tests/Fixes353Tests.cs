@@ -387,11 +387,15 @@ namespace MacroTouch.Tests
             Assert(!r.IsChecked, "mudar a espera antes de agir manteve o ensaio");
             r.ActDelayMs = 0;
             Assert(r.IsChecked && r.Signature() == sig0, "sem espera, a assinatura do ensaio mudou");
-            // The one the 3.5.2 wrote and checked (tests/evidence/3.5.3/compat-352):
-            // with no wait, the same signature, so it stays checked here.
+            // The old signature cannot tell continue from restart or stop.
+            // Keep this evidence in the file without claiming fresh proof.
             var old = new Reaction { Name = "Aviso", Act = "none", Then = "continue" };
             old.Images.Add(new ReactionImage { Png = "x", X = 10, Y = 10, W = 40, H = 30, RefW = 640, RefH = 360 });
-            Equal("605BAAF5AEE8BF94", old.Signature(), "sem espera, a assinatura não é a da 3.5.2 (os ensaios feitos nela deixariam de valer)");
+            old.Checked = "ok";
+            old.CheckedSig = "605BAAF5AEE8BF94";
+            Assert(!old.IsChecked, "um selo ambíguo da 3.5.2 dispensou uma nova conferência");
+            old.MarkChecked(true, "nova conferência");
+            Assert(old.IsChecked, "a conferência atual não foi preservada");
             // The copies keep them: the Avançado's (Clone), a flow's.
             Equal(2000, FlowsPage.Clone(new Reaction { ActDelayMs = 2000 }).ActDelayMs, "a cópia do Avançado perdeu a espera antes de agir");
             var k = BossFlow35();

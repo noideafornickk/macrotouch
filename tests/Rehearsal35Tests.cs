@@ -329,6 +329,7 @@ namespace MacroTouch.Tests
             try
             {
                 var re = Activator.CreateInstance(type, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, new object[] { null, 0, path, true }, null);
+                type.GetField("_document", flags).SetValue(re, FlowEditHistory.Signature(Flow.Load(path)));
                 var tallyType = type.GetNestedType("Tally", BindingFlags.NonPublic);
                 var tally = (IDictionary)type.GetField("_tally", flags).GetValue(re);
                 var defeat = boss.Reactions[1].Next.Reactions[1];   // "Derrota", in the Luta
@@ -345,6 +346,11 @@ namespace MacroTouch.Tests
                 Equal(1, rows.Count, "linhas do resumo");
                 StringContains((string)rows[0].GetType().GetField("Name").GetValue(rows[0]), "Luta do boss · Derrota", "o resumo não disse de qual nó é a reação");
                 Equal(2, (int)rows[0].GetType().GetField("Number").GetValue(rows[0]), "o número do resumo não é o da lista da Luta (o mapa e as fichas dizem 2)");
+                tallyType.GetField("High").SetValue(t, 92);
+                tallyType.GetMethod("RequireNewProof").Invoke(t, null);
+                Assert(!(bool)tallyType.GetField("Confirmed").GetValue(t) && (bool)tallyType.GetField("Pending").GetValue(t) &&
+                       (int)tallyType.GetField("Seen").GetValue(t) == 0 && (int)tallyType.GetField("High").GetValue(t) == -1,
+                       "alterar os pontos preservou a aprovação ou a pontuação da configuração anterior");
             }
             finally { FreshFlows(); DeleteMacros("Enel-Portal", "Luta do boss"); }
         }

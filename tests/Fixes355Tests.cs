@@ -604,6 +604,7 @@ namespace MacroTouch.Tests
                     CheckPage35(form, page, "mapa com o Próximo passo na frente do último");
                     // 3.5.9: it asks how the step starts first (by a screen, as before).
                     var how = Answering("Por uma tela", delegate { ClickMap(map, map.CenterOfNextStep(0)); });
+                    ChooseInMenu3515(page.MenuShown, "pick", "próximo passo");
                     Assert(how != null, "o Próximo passo na frente do passo não perguntou como o passo começa");
                     Assert(opened != null && onLine, "o Próximo passo não abriu a gravação no fim da linha (aberta: " + (opened ?? "nada") + ", na linha: " + onLine + ")");
 
@@ -620,6 +621,7 @@ namespace MacroTouch.Tests
                     opened = null;
                     onLine = false;
                     how = Answering("Por uma tela", delegate { ClickMap(map, map.CenterOfNodeAdd(w)); });
+                    ChooseInMenu3515(page.MenuShown, "pick", "próximo passo na espera");
                     Assert(how != null, "o Próximo passo da caixa vazia não perguntou como o passo começa");
                     Assert(opened == w && onLine, "o Próximo passo da caixa não abriu a gravação nela, no fim da linha (aberta: " + (opened ?? "nada") + ")");
 
@@ -627,7 +629,7 @@ namespace MacroTouch.Tests
                     open(emptyPath);
                     Equal(1, map.MainNextStep, "o principal vazio não é o primeiro passo");
                     Equal("Primeiro passo", map.AddText, "a linha nova do principal vazio");
-                    Equal("grave uma rodada primeiro", map.AddNote, "sem gravação, a linha nova não disse o que falta");
+                    Equal("capturar no jogo ou gravar", map.AddNote, "sem gravação, deve oferecer captura direta");
                     CheckPage35(form, page, "mapa com o Primeiro passo");
 
                     // A fork: numbers on the way there, no next step anywhere.
@@ -701,7 +703,7 @@ namespace MacroTouch.Tests
                     Equal("Barra do chefe,Carta", LineNames355(f.Line()), "a linha depois de Levar");
                     int row = map.Rows.FindIndex(x => x.Name == "Carta");
                     Equal(2, map.Rows[row].Step, "no mapa, a Carta não virou o passo 2");
-                    Assert(PaneHeading3515(page).StartsWith("Carta | passo 2 ", StringComparison.Ordinal), "depois de Levar, a página não ficou na Carta (ou o topo do painel não disse o passo): " + PaneHeading3515(page));
+                    Assert(PaneHeading3515(page).StartsWith("Carta | Etapa 2 ", StringComparison.Ordinal), "depois de Levar, a página não ficou na Carta (ou o topo do painel não disse o passo): " + PaneHeading3515(page));
                     StringContains(PageField<TextLabel>(page, "_msg").Text, "agora é o passo 2", "a página não disse o que aconteceu");
                     // Copiar a step: Levar is not offered (it is step 2), the copy is step 3.
                     string cardId = f.Reactions.Find(x => x.Name == "Barra do chefe").Next.Reactions[0].Id;
@@ -811,7 +813,8 @@ namespace MacroTouch.Tests
                     PumpFor(40);
                     Assert(Flow.Load(path).MainOnce, "o principal de uma vez não foi gravado");
                     Equal("roda 1 vez e espera", map.MainLoop, "o principal no mapa não diz que roda uma vez");
-                    StringContains(nodeCard.SayText, "roda uma vez e espera as reações dele", "o cartão do principal não disse que roda uma vez");
+                    StringContains(nodeCard.SayText, "Roda uma vez e espera.", "o cartão do principal não disse que roda uma vez");
+                    StringContains(nodeCard.SayText, "As reações podem agir enquanto o macro roda.", "o cartão do principal omitiu reações durante o macro");
                     CheckPage35(form, page, "cartão do principal com Uma vez e espera");
                     // A "Só olhar": nothing to run, nothing to choose.
                     string dc = Flow.Load(path).Reactions.Find(x => x.Name == "Desconectou").Next.Id;

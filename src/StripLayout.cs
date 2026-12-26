@@ -42,6 +42,15 @@ namespace MacroTouch
         // words end this far before the key (or the button, without a key).
         public const int KeyGap = 5, WordsGap = 6;
 
+        // The preparation shortcut sits immediately before the key, so the
+        // key/play/expand positions remain familiar and unchanged.
+        public const int PreparationGap = 5;
+        public static Rectangle Preparation(bool two, int beforeX, int middle, Func<int, int> px)
+        {
+            int side = px(two ? 22 : 26);
+            return new Rectangle(beforeX - px(PreparationGap) - side, middle - side / 2, side, side);
+        }
+
         // Room kept after a name for "· [logo] Roblox" (two slots).
         public const int AppReserve = 46;
 
@@ -82,6 +91,7 @@ namespace MacroTouch
         public bool Running;           // a green dot and the stop button; else a grey dot and Rodar
         public bool Enabled = true;    // Rodar (nothing to run: dimmed)
         public bool FlowName;          // its words are a flow's name: never cut, the strip widens
+        public bool Preparation = false; // stopped PC macro: eye beside the play key
     }
 
     // 3.5.20: the strip of a sample, placed as MainForm places the real one
@@ -95,7 +105,7 @@ namespace MacroTouch
         public Size Size;
         public int Corner;
         public readonly Rectangle[] Dots = new Rectangle[2], Stops = new Rectangle[2], Keys = new Rectangle[2],
-                                    Mains = new Rectangle[2], Subs = new Rectangle[2], Logos = new Rectangle[2];
+                                    Mains = new Rectangle[2], Subs = new Rectangle[2], Logos = new Rectangle[2], Preparations = new Rectangle[2];
         public readonly string[] MainTexts = { "", "" }, SubTexts = { "", "" };
         public Rectangle Expand;
         public Rectangle Line;         // empty: no line
@@ -123,7 +133,9 @@ namespace MacroTouch
         {
             var stop = StripLayout.Stop(s.Two, row);
             int keyW = s.Rows[row].Key.Length > 0 ? LabelSize(s.Rows[row].Key, Fonts.SmallBold).Width + px(StripLayout.KeyGap) : 0;
-            return px(StripLayout.Base(s.Two).Width) - px(stop.X) + keyW + px(StripLayout.WordsGap);
+            int guideW = s.Rows[row].Preparation && !s.Rows[row].Running
+                ? px(s.Two ? 22 : 26) + px(StripLayout.PreparationGap) : 0;
+            return px(StripLayout.Base(s.Two).Width) - px(stop.X) + keyW + guideW + px(StripLayout.WordsGap);
         }
 
         // A flow's name whole on its line (MainForm.RowNeed).
@@ -174,7 +186,13 @@ namespace MacroTouch
                 int middle = px(StripLayout.Middle(two, i));
                 var keySize = LabelSize(r.Key, Fonts.SmallBold);
                 sc.Keys[i] = r.Key.Length > 0 ? new Rectangle(stop.Left - keySize.Width - px(StripLayout.KeyGap), middle - keySize.Height / 2, keySize.Width, keySize.Height) : Rectangle.Empty;
-                int limit = (r.Key.Length > 0 ? sc.Keys[i].Left : stop.Left) - px(StripLayout.WordsGap);
+                int before = r.Key.Length > 0 ? sc.Keys[i].Left : stop.Left;
+                if (r.Preparation && !r.Running)
+                {
+                    sc.Preparations[i] = StripLayout.Preparation(two, before, middle, px);
+                    before = sc.Preparations[i].Left;
+                }
+                int limit = before - px(StripLayout.WordsGap);
                 // The name gives way before the key, never under it (FillCompactLine).
                 int reserve = r.App.Length > 0 ? px(StripLayout.AppReserve) : 0;
                 string main = r.Main;
@@ -236,6 +254,8 @@ namespace MacroTouch
                 }
                 if (SubTexts[i].Length > 0) Draw.Text(g, SubTexts[i], Fonts.Body, t.Muted, Subs[i], ContentAlignment.MiddleLeft);
                 if (r.Key.Length > 0) Draw.Text(g, r.Key, Fonts.SmallBold, t.TextSecondary, Keys[i], ContentAlignment.MiddleLeft);
+                if (!Preparations[i].IsEmpty)
+                    PaintButton(g, t, Preparations[i], 6, t.Surface, t.Text, Icons.Eye, true, t.Border);
                 if (r.Running) PaintButton(g, t, Stops[i], StripLayout.StopRadius(Two), t.Danger, Color.White, Icons.Stop, true);
                 else PaintButton(g, t, Stops[i], StripLayout.StopRadius(Two), t.Accent, t.AccentText, Icons.Play, r.Enabled);
             }

@@ -170,6 +170,7 @@ namespace MacroTouch
         private uint _gamePid;
         private bool _active;
         private long _pausedMs, _pauseStartedMs;
+        private long? _stoppedAtMs;
         private bool _chooseFirst;
         private System.Windows.Forms.Timer _frontTimer;
 
@@ -182,6 +183,12 @@ namespace MacroTouch
         // that, the recording has not begun (a pause comes only after).
         public bool HasStarted { get { return _started || !_chooseFirst; } }
         private bool _started;
+        // Opt-in preparation of an initial picture. The window-selection hook
+        // only announces the target; the UI captures later, outside the hook.
+        // No actions or elapsed recording time enter before that preparation.
+        public bool PrepareGameBeforeRecording { get; set; }
+        private bool _preparingGame;
+        public bool PreparingGame { get { return _preparingGame && IsRecording; } }
         // A take whose exact key timing cannot fit around indivisible mouse
         // actions is kept raw, but must not replace the person's old macro.
         // Cleared by Start and by each Build (KeepOnWindow can remove a clash).
@@ -236,6 +243,8 @@ namespace MacroTouch
             _travelBaseMs = 0;
             _lastKeptX = int.MinValue;
             _clock = Stopwatch.StartNew();
+            _stoppedAtMs = null;
+            _preparingGame = false;
             _pausedMs = 0;
             _chooseFirst = chooseFirst;
             _proc = HookProc;
@@ -259,7 +268,7 @@ namespace MacroTouch
                 if (!_desktop && surface != null) ChooseGame(RootOf(surface.MainHwnd), (uint)surface.Pid, false);
                 else if (game != IntPtr.Zero) ChooseGame(RootOf(game), PidOf(game), false);
                 _active = _gameRoot != IntPtr.Zero && ForegroundRoot() == _gameRoot;
-                _started = _active;
+                _started = _active && !_preparingGame;
                 if (!_active) _pauseStartedMs = RawMs();
                 // Keys already down (the record key itself, a Shift held) were
                 // pressed before the recording: their repeats are no press,
@@ -300,6 +309,10 @@ namespace MacroTouch
 
         public List<Step> Stop()
         {
+            // Freeze the active recording clock before unhooking or saving.
+            // KeepOnWindow may rebuild this take later, after a dialog or disk
+            // operation: that time must never be appended to its final pause.
+            if (!_stoppedAtMs.HasValue) _stoppedAtMs = Now();
             StopHooks();
             // Keys still down when recording stops are released there.
             long now = Now();
@@ -331,6 +344,8 @@ namespace MacroTouch
         // The recording's clock: frozen while the game is away.
         private long Now()
         {
+            if (_stoppedAtMs.HasValue) return _stoppedAtMs.Value;
+            if (_preparingGame) return 0;
             if (_clock == null) return 0;
             long raw = RawMs();
             if (!_active && _chooseFirst) raw = _pauseStartedMs;
@@ -371,9 +386,36 @@ namespace MacroTouch
             if (root == IntPtr.Zero || pid == 0 || pid == _ownPid) return;
             _gameRoot = root;
             _gamePid = pid;
+            if (_desktop && _chooseFirst && PrepareGameBeforeRecording)
+            {
+                _preparingGame = true;
+                _started = false;
+            }
             // A recording of keys only has no click to name its game by.
             if (_desktop) Tally(root, pid);
             if (announce) RaiseState();
+        }
+
+        // Called on the UI thread after the photograph, never by a hook. The
+        // first game choice was deliberately not an action; any physical key
+        // already held at this boundary belongs to preparation, not the take.
+        public bool CompleteGamePreparation()
+        {
+            if (!PreparingGame || _stoppedAtMs.HasValue || _gameRoot == IntPtr.Zero ||
+                ForegroundRoot() != _gameRoot || PidOf(_gameRoot) != _gamePid)
+                return false;
+            _pausedMs = RawMs();
+            _pauseStartedMs = _pausedMs;
+            _preparingGame = false;
+            _active = true; _started = true;
+            _haveDown = _haveRightDown = false;
+            _travel.Clear(); _pendingPath = _rightPath = null;
+            _travelBaseMs = 0; _lastKeptX = int.MinValue;
+            _physical.Clear(); _unrecorded.Clear();
+            for (int vk = 1; vk < 255; vk++)
+                if (!IsMouseButton(vk) && IsDown(vk)) { _physical.Add(vk); _unrecorded.Add(vk); }
+            RaiseState();
+            return true;
         }
 
         // The keys released there when the game last left the front ("W", "D").
@@ -384,6 +426,7 @@ namespace MacroTouch
         internal void CheckFront()
         {
             if (!IsRecording || !_chooseFirst) return;
+            if (_preparingGame) return;
             // A release the hook never saw (a key held into a UAC prompt)
             // would leave that key taken for a repeat for good.
             var gone = new List<int>();
@@ -743,7 +786,7 @@ namespace MacroTouch
                     var info = (Native.MSLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(Native.MSLLHOOKSTRUCT));
                     try { Handle(msg, info.pt); } catch { }
                 }
-                else if (msg == Native.WM_MOUSEMOVE && _desktop && (_active || !_chooseFirst))
+                else if (msg == Native.WM_MOUSEMOVE && _desktop && !_preparingGame && (_active || !_chooseFirst))
                 {
                     // With the game away the mouse is the person's: its travel
                     // is no approach to any click.
@@ -759,6 +802,7 @@ namespace MacroTouch
 
         private void Handle(int msg, Native.POINT pt)
         {
+            if (_preparingGame) return;
             bool right = msg == Native.WM_RBUTTONDOWN || msg == Native.WM_RBUTTONUP;
             bool down = msg == Native.WM_LBUTTONDOWN || msg == Native.WM_RBUTTONDOWN;
             long now = Now();
@@ -971,6 +1015,7 @@ namespace MacroTouch
         {
             if (vk <= 0 || vk > 254 || IsMouseButton(vk)) return;
             if (!_physical.Add(vk)) return;   // the keyboard's own repeat
+            if (_preparingGame) { _unrecorded.Add(vk); return; }
             uint mods = ModifiersDown(vk);
             bool leftOut = false;
             var filter = AppKeyFilter;
@@ -1062,9 +1107,9 @@ namespace MacroTouch
         }
 
         // Turns raw press/release pairs and keys into steps. The pause after a
-        // step is the real quiet gap from its end to the next thing; the last
-        // step gets the average gap so the loop repeats at the same rhythm it
-        // was recorded in.
+        // step is the real quiet gap from its end to the next thing. The last
+        // step keeps the quiet gap up to Stop, including an intentional wait
+        // with the game in front. No interval is guessed from earlier actions.
         //
         // An isolated key under 200 ms is a tap. Overlapping keys, however
         // short, use Down/Up: a modifier must still be held for its action.
@@ -1201,8 +1246,6 @@ namespace MacroTouch
             }
 
             var steps = new List<Step>(events.Count);
-            long gaps = 0;
-            int gapCount = 0;
             for (int i = 0; i < events.Count; i++)
             {
                 var e = events[i];
@@ -1214,17 +1257,19 @@ namespace MacroTouch
                     // before 3.4; around a key it is what it was ("Solta D",
                     // 30 ms, "Solta W").
                     e.Step.DelayAfterMs = e.Mouse && next.Mouse ? ClampDelay(gap) : ClampKeyDelay(gap);
-                    gaps += Math.Max(0, gap);
-                    gapCount++;
                 }
                 steps.Add(e.Step);
             }
 
             if (steps.Count > 0)
             {
-                int loopGap = 1000;
-                if (gapCount > 0) loopGap = ClampDelay(gaps / gapCount);
-                steps[steps.Count - 1].DelayAfterMs = loopGap;
+                // Event times include any shifts needed to serialize held
+                // actions. Such shifts consume available quiet time instead
+                // of extending the final wait. A raw Build without Stop has
+                // no recorded endpoint and therefore invents no trailing gap.
+                long lastEnd = events[events.Count - 1].End;
+                long stoppedAt = _stoppedAtMs ?? lastEnd;
+                steps[steps.Count - 1].DelayAfterMs = ClampKeyDelay(stoppedAt - lastEnd);
             }
             return steps;
         }

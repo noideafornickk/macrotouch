@@ -227,13 +227,9 @@ namespace MacroTouch
             pid = front.Pid;
             if (players.Count == 1)
             {
-                // One window, more than one instance set up: its own device, by
-                // its name, as with several open. Another instance's Android can
-                // still be listed with its window put away, and "the only one"
-                // then kept that one's device. Not told apart, or a single
-                // instance: the only one, as always.
-                int own = instances != null && instances.Count > 1 ? PortFor(front.Title, instances) : -1;
-                port = own > 0 ? own : 0;
+                // A hidden second instance may be the only Android listed.
+                // Preserve PortFor's refusal instead of falling back to it.
+                port = instances != null && instances.Count > 0 ? PortFor(front.Title, instances) : 0;
                 adb.AimAt(port, pid);
                 return null;
             }
@@ -254,7 +250,10 @@ namespace MacroTouch
                 matches++;
                 port = it.Port;
             }
-            return matches == 1 && port > 0 ? port : -1;
+            if (matches != 1 || port <= 0) return -1;
+            foreach (var it in instances)
+                if (it.Port == port && !string.Equals(it.Display, title.Trim(), StringComparison.OrdinalIgnoreCase)) return -1;
+            return port;
         }
 
         // Null when BlueStacks is not running or the Android size cannot be

@@ -1011,11 +1011,19 @@ namespace MacroTouch
         // ask directly. `score`: the best likeness seen (0..100).
         internal static Point? LocateFind(StepFind find, Pixels needle, Pixels view, Func<Pixels, int, int, Pixels> scaled, out int score)
         {
+            bool usable;
+            return LocateFind(find, needle, view, scaled, out score, out usable);
+        }
+
+        private static Point? LocateFind(StepFind find, Pixels needle, Pixels view, Func<Pixels, int, int, Pixels> scaled, out int score, out bool usable)
+        {
             score = 0;
+            usable = false;
             if (find == null || needle == null || view == null || find.RefW <= 0 || find.RefH <= 0) return null;
             // The window may have been resized since the cut, never reshaped.
             var hit = ImageFind.Look(view, needle, new Rectangle(find.X, find.Y, find.W, find.H),
                                      new Size(find.RefW, find.RefH), find.Where == "near", find.MinScore, scaled);
+            usable = !hit.Unusable;
             score = hit.Score;
             if (!hit.Found) return null;
             double s = view.Width / (double)find.RefW;
@@ -1044,24 +1052,25 @@ namespace MacroTouch
         // step with a picture: a copy at the picture's place when found;
         // not found, the step itself ("click": where recorded), null ("skip":
         // no action, the pause still runs) or `failure` set ("stop").
-        private Step ResolveFind(Step st, int idx, IMacroInput input, out string failure)
-        {
-            bool yielded;
-            return ResolveFind(st, idx, input, out failure, null, out yielded);
-        }
-
-        // A flow may yield an unexecuted step to a reaction, pause or lost
-        // target. Such a yield must never be interpreted as "not found": on
-        // return the step searches afresh instead of applying its fallback.
+        // A yielded or unreadable search is never "not found". A flow owns
+        // its retries, so it can release held keys and observe all reactions.
         private Step ResolveFind(Step st, int idx, IMacroInput input, out string failure,
-                                 Func<bool> checkpoint, out bool yielded)
+                                 Func<bool> checkpoint, out bool yielded, out bool unreadable, FlowRun flow = null)
         {
             failure = null;
-            yielded = false;
-            if (st == null || !st.HasFind || View == null) return st;
+            yielded = unreadable = false;
+            if (st == null || !st.HasFind) return st;
             int score;
-            var where = FindTarget(st, input, out score, checkpoint, out yielded);
+            var where = FindTarget(st, input, out score, checkpoint, out yielded, out unreadable, flow);
             if (CancelRequested || yielded) return null;
+            if (unreadable)
+            {
+                if (flow != null) return null;
+                string problem = "Passo " + (idx + 1) + ": não consegui conferir a imagem do botão";
+                if (st.Find.Else == "skip") Say(problem + "; pulei o clique.");
+                else failure = problem + ". Parei sem clicar.";
+                return null;
+            }
             if (where.HasValue)
             {
                 var run = st.Clone();
@@ -1074,7 +1083,7 @@ namespace MacroTouch
             string why = "Passo " + (idx + 1) + ": não achei o botão" +
                          (score > 0 ? " (o mais parecido ficou em " + score + "%, o mínimo é " + st.Find.MinScore + "%)" : "");
             if (st.Find.Else == "stop") { failure = why + "."; return null; }
-            if (st.Find.Else == "click") { Say(why + "; cliquei onde foi gravado."); return st; }
+            if (st.Find.Else == "click") { Say(why + "; vou usar o ponto gravado."); return st; }
             Say(why + "; pulei o clique.");
             return null;
         }
@@ -1083,13 +1092,13 @@ namespace MacroTouch
         // coordinates, looking for up to Find.WaitMs. Null: not found (or no
         // picture to look at); `score` says how close the best try came.
         private Point? FindTarget(Step st, IMacroInput input, out int score,
-                                  Func<bool> checkpoint, out bool yielded)
+                                  Func<bool> checkpoint, out bool yielded, out bool unreadable, FlowRun flow)
         {
             score = 0;
             yielded = false;
-            var view = View;
+            unreadable = true;
             var find = st.Find;
-            if (view == null || find == null) return null;
+            if (View == null || find == null) return null;
             var needle = NeedleOf(find);
             if (needle == null) return null;
             var clock = Stopwatch.StartNew();
@@ -1098,14 +1107,15 @@ namespace MacroTouch
                 if (checkpoint != null && checkpoint()) { yielded = true; return null; }
                 Pixels picture;
                 Point origin;
-                bool grabbed;
-                try { grabbed = view.Grab(out picture, out origin); }
-                catch { grabbed = false; picture = null; origin = Point.Empty; }
+                unreadable = !GrabGame(flow, out picture, out origin);
+                if (unreadable && flow != null) return null;
                 if (checkpoint != null && checkpoint()) { yielded = true; return null; }
-                if (grabbed && picture != null)
+                if (!unreadable)
                 {
                     int tryScore;
-                    var hit = LocateFind(find, needle, picture, ScaledNeedle, out tryScore);
+                    bool usable;
+                    var hit = LocateFind(find, needle, picture, ScaledNeedle, out tryScore, out usable);
+                    if (!usable) { unreadable = true; return null; }
                     if (checkpoint != null && checkpoint()) { yielded = true; return null; }
                     score = Math.Max(score, tryScore);
                     if (hit.HasValue)
@@ -1115,6 +1125,8 @@ namespace MacroTouch
                         if (mapped == null) return onScreen;
                         Point logical;
                         if (mapped.TryScreenToLogical(onScreen, out logical)) return logical;
+                        unreadable = true;
+                        return null;
                     }
                 }
                 if (clock.ElapsedMilliseconds >= find.WaitMs) return null;
@@ -1274,7 +1286,6 @@ namespace MacroTouch
                 BeginHeld(input);
                 var clock = _runClock;
                 long lastHealth = -healthIntervalMs;
-                int failures = 0;
                 long actionTotal = 0;
                 int actionCount = 0;
                 bool fatal = false;
@@ -1331,7 +1342,7 @@ namespace MacroTouch
                         // A step that looks for its button clicks where the
                         // button is now; not found, it does what it was told.
                         string findFailure;
-                        bool searchYielded;
+                        bool searchYielded, unreadable;
                         Func<bool> searchCheck = delegate
                         {
                             if (CancelRequested) return true;
@@ -1342,7 +1353,7 @@ namespace MacroTouch
                             lastHealth = clock.ElapsedMilliseconds;
                             try { return !healthy(); } catch { return true; }
                         };
-                        var runStep = ResolveFind(st, st.Source, input, out findFailure, searchCheck, out searchYielded);
+                        var runStep = ResolveFind(st, st.Source, input, out findFailure, searchCheck, out searchYielded, out unreadable);
                         if (CancelRequested) break;
                         if (searchYielded)
                         {
@@ -1358,11 +1369,12 @@ namespace MacroTouch
                         }
                         if (findFailure != null)
                         {
-                            reason = "Parado: botão não encontrado";
+                            reason = unreadable ? "Parado: busca sem imagem válida" : "Parado: botão não encontrado";
                             LastDetail = findFailure;
                             fatal = true;
                             break;
                         }
+                        int dispatchMs = 0;
                         if (runStep != null)
                         {
                         bool actionHealthLost = false;
@@ -1382,7 +1394,9 @@ namespace MacroTouch
                                 return !fine;
                             };
                         }
+                        long beforeDispatch = clock.ElapsedMilliseconds;
                         bool ok = Execute(runStep, s, input, jx, jy, actionCancelled);
+                        dispatchMs = EmulatorOverhead(input, runStep, clock.ElapsedMilliseconds - beforeDispatch);
                         if (CancelRequested) break;
                         if (actionHealthLost)
                         {
@@ -1396,7 +1410,6 @@ namespace MacroTouch
                         }
                         if (ok)
                         {
-                            failures = 0;
                             if (!st.IsKey)
                             {
                                 actionTotal += input.LastActionMs;
@@ -1434,23 +1447,17 @@ namespace MacroTouch
                                 fatal = true;
                                 break;
                             }
-                            failures++;
-                            if (failures >= 3 && healthy != null)
-                            {
-                                ReleaseHeldForPause();
-                                if (WaitUntil(healthy, pausedMessage)) break;
-                                failures = 0;
-                                if (CancelRequested) break;
-                                if (recovered != null) recovered();
-                                RepressHeldAfterPause();
-                                Emit(PlayerState.Running, "Rodando");
-                            }
+                            reason = UncertainTouch;
+                            LastDetail = TouchFailure(null, st.Source);
+                            fatal = true;
+                            break;
                         }
                         }
 
                         // With a key held the pause keeps its recorded time.
                         bool exact = _held.Count > 0;
                         int delay = exact ? st.DelayAfterMs : JitterDelay(ScaleDelay(st.DelayAfterMs, s.Speed), s.JitterPercent, 0);
+                        if (!exact && idx + 1 < steps.Count) delay = Math.Max(0, delay - dispatchMs);
 
                         // The pause is where the mouse travels to the next
                         // step. A recorded approach is replayed inside it; the
@@ -1459,7 +1466,8 @@ namespace MacroTouch
                         // A key has no place for the mouse to go.
                         var next = steps[(idx + 1) % steps.Count];
                         RollJitter(s, out jx, out jy);
-                        if (follow && !next.IsKey)
+                        bool finalCycle = idx + 1 == steps.Count && s.LoopMode == "count" && CyclesDone + 1 >= s.LoopCount;
+                        if (follow && !next.IsKey && !finalCycle)
                         {
                             bool wrap = idx == steps.Count - 1;
                             var motion = !wrap && next.HasPath
@@ -1473,7 +1481,7 @@ namespace MacroTouch
                             // checks it in full, as every step does.
                             if (motion == MotionResult.Cancelled) break;
                         }
-                        else if (exact && s.Watchdog && healthy != null)
+                        else if (s.Watchdog && healthy != null)
                         {
                             if (SleepHeld(delay, healthy, recovered, pausedMessage, healthIntervalMs, clock, ref lastHealth)) break;
                         }
@@ -1637,6 +1645,21 @@ namespace MacroTouch
             }
         }
 
+        private const string UncertainTouch = "Parado: toque não confirmado no emulador";
+        private static string TouchFailure(string name, int source)
+        {
+            return (string.IsNullOrEmpty(name) ? "" : name + " · ") + "Passo " + (source + 1) +
+                ". O comando pode ter chegado. Confira o jogo antes de reiniciar. Não repeti o toque.";
+        }
+
+        // The emulator's transport time is already part of the elapsed
+        // interval. Only consume the excess over the modeled action, never
+        // the explicit final wait or a later step's budget.
+        private static int EmulatorOverhead(IMacroInput input, Step step, long elapsed)
+        {
+            return input is AdbInput ? ClampWait(elapsed - step.ActionMs()) : 0;
+        }
+
         private static int ScaleDelay(int delayMs, double speed)
         {
             if (delayMs <= 0) return 0;
@@ -1710,7 +1733,8 @@ namespace MacroTouch
                 if (!WaitTravelUntil(sw, due, ref pausedMs, healthy, recovered, pausedMessage)) return MotionResult.Cancelled;
                 double f = t <= tailFrom || total == tailFrom ? 0.0 : (t - tailFrom) / (double)(total - tailFrom);
                 if (!MoveJit(input, path[i * 3], path[i * 3 + 1], (int)Math.Round(jx * f), (int)Math.Round(jy * f)))
-                    return MotionResult.Failed;
+                    return budgetMs < 0 || WaitTravelUntil(sw, budgetMs, ref pausedMs, healthy, recovered, pausedMessage)
+                        ? MotionResult.Failed : MotionResult.Cancelled;
             }
             if (budgetMs >= 0)
             {
@@ -1751,7 +1775,8 @@ namespace MacroTouch
                     long due = (long)Math.Round(dur * u);
                     if (!WaitTravelUntil(sw, due, ref pausedMs, healthy, recovered, pausedMessage)) return MotionResult.Cancelled;
                     if (!input.Move(from.X + (int)Math.Round(dx * e), from.Y + (int)Math.Round(dy * e)))
-                        return MotionResult.Failed;
+                        return WaitTravelUntil(sw, budgetMs, ref pausedMs, healthy, recovered, pausedMessage)
+                            ? MotionResult.Failed : MotionResult.Cancelled;
                 }
             }
             if (!WaitTravelUntil(sw, budgetMs, ref pausedMs, healthy, recovered, pausedMessage)) return MotionResult.Cancelled;
@@ -1996,7 +2021,7 @@ namespace MacroTouch
 
         private string CancelReason(Settings s) { return !_stop && DeadlineReached ? TimeReason(s) : "Parado"; }
 
-        private bool EnsureHealthy(Func<bool> healthy, Action recovered, string message)
+        private bool EnsureHealthy(Func<bool> healthy, Action recovered, string message, bool resumeKeys = true)
         {
             if (healthy == null || healthy()) return !CancelRequested;
             // A key held while the game is away would press into whatever
@@ -2004,7 +2029,7 @@ namespace MacroTouch
             ReleaseHeldForPause();
             if (WaitUntil(healthy, message)) return false;
             if (recovered != null) recovered();
-            RepressHeldAfterPause();
+            if (resumeKeys) RepressHeldAfterPause();
             Emit(PlayerState.Running, "Rodando");
             return !CancelRequested;
         }

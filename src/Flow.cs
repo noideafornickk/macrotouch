@@ -544,15 +544,73 @@ namespace MacroTouch
             return list;
         }
 
-        private static void AddEnabled(List<Reaction> source, List<Reaction> result, int depth)
+        private void AddEnabled(List<Reaction> source, List<Reaction> result, int depth)
         {
             if (source == null || depth > MaxDepth) return;
             foreach (var r in source)
             {
-                if (r == null || r.Off) continue;
+                if (!FlowScope.Enabled(this, r)) continue;
                 result.Add(r);
-                if (r.Then == "switch" && r.Next != null) AddEnabled(r.Next.Reactions, result, depth + 1);
+                if (r.Then == "switch" && FlowScope.Ready(r)) AddEnabled(r.Next.Reactions, result, depth + 1);
             }
+        }
+
+        // The editor may keep a draft. A rehearsal, the preview and a real
+        // run must agree on the actions that a recovery can actually use.
+        internal static string RecoveryRule(Reaction r)
+        {
+            if (r == null || !r.IsReady || r.StallAfterMinutes != 0 || r.Everywhere || r.Where == "all" ||
+                r.Act == "macro" || r.ActDelayMs != 0 || r.Then == "restart")
+                return "A recuperação só observa perto do recorte, sem macro, atraso ou reinício.";
+            if (r.Act == "clicks" && (r.Clicks == null || r.Clicks.Count != 1 || r.Images == null || r.Images.Count != 1))
+                return "Use uma imagem e um único clique na recuperação. Para outra posição, crie outra reação.";
+            if (r.Then == "back" && (r.Act != "none" || !string.IsNullOrEmpty(r.BackTo)))
+                return "Para confirmar o retorno, reconheça o lobby sem clicar e volte ao principal.";
+            if (r.Then == "switch" && (r.Next == null || !r.Next.IsWatch))
+                return "A recuperação só pode passar para outra espera visual.";
+            return null;
+        }
+
+        internal static string RecoveryBranchProblem(Reaction trigger)
+        {
+            if (trigger == null || trigger.Off || !trigger.IsReady || trigger.Act != "none" ||
+                trigger.Then != "switch" || trigger.Next == null || !trigger.Next.IsWatch || trigger.ActDelayMs != 0)
+                return "A recuperação precisa estar ligada, reconhecer uma imagem e passar para uma espera sem clicar nem aguardar.";
+            bool returns = false;
+            var pending = new Stack<FlowNode>();
+            pending.Push(trigger.Next);
+            int remaining = MaxNodes;
+            while (pending.Count > 0)
+            {
+                var node = pending.Pop();
+                if (--remaining < 0) return "Há ramificações demais na recuperação.";
+                bool hasExit = false;
+                if (node.Reactions != null)
+                    foreach (var r in node.Reactions)
+                    {
+                        if (r == null || r.Off) continue;
+                        var problem = RecoveryRule(r);
+                        if (problem != null) return problem;
+                        if (r.Then == "back")
+                        {
+                            // An intermediate click may use the trigger itself.
+                            // None of the alternatives proving a return may do so.
+                            foreach (var scene in trigger.Images)
+                                foreach (var lobby in r.Images)
+                                    if (scene != null && lobby != null && !string.IsNullOrEmpty(scene.Png) &&
+                                        scene.X == lobby.X && scene.Y == lobby.Y && scene.W == lobby.W && scene.H == lobby.H &&
+                                        scene.RefW == lobby.RefW && scene.RefH == lobby.RefH && scene.Png == lobby.Png)
+                                        return "Use uma imagem do lobby diferente da que inicia a recuperação.";
+                            returns = true;
+                        }
+                        if (r.Then == "switch") pending.Push(r.Next);
+                        if (r.Then == "back" || r.Then == "switch" || r.Then == "stop") hasExit = true;
+                    }
+                // The structure is a tree. Requiring an exit in every reachable
+                // watch box also rules out a dead leaf hidden by a valid sibling.
+                if (!hasExit) return "Uma espera da recuperação não tem saída ativa. Ligue uma reação que avance, volte ao principal ou pare o fluxo.";
+            }
+            return returns ? null : "A recuperação precisa reconhecer o lobby e voltar ao principal sem clicar.";
         }
 
         // ---- 3.5.5: the line of steps ("uma linha reta") ----
@@ -561,13 +619,16 @@ namespace MacroTouch
         // out) or, of several, the only one that passes on; each followed by
         // the list of the box it passes to. Where it ends is where the next
         // step goes (FlowLine).
-        public FlowLine Line()
+        public FlowLine Line() { return Line(false); }
+
+        public FlowLine Line(bool activeOnly)
         {
             var line = new FlowLine();
             var list = Reactions == null ? new List<Reaction>() : Reactions.FindAll(x => x != null && !x.Everywhere);
             string at = "";
             for (int guard = 0; guard <= MaxDepth + 1; guard++)
             {
+                if (activeOnly) list = list.FindAll(FlowScope.Ready);
                 Reaction step = null;
                 if (list.Count == 1) step = list[0];
                 else
@@ -604,7 +665,7 @@ namespace MacroTouch
         public bool AddAtLineEnd(Reaction r)
         {
             if (r == null) return false;
-            var line = Line();
+            var line = Line(true);
             r.Everywhere = false;
             if (line.EndAfter != null)
             {
@@ -632,7 +693,7 @@ namespace MacroTouch
         {
             var list = ReactionsOf(nodeId ?? "");
             if (list == null || r == null) return false;
-            var line = Line();
+            var line = Line(true);
             var last = line.EndAfter;
             var box = string.IsNullOrEmpty(nodeId) ? null : FindNode(nodeId);
             bool passes = r.Then == "switch" && r.Next != null;
@@ -664,6 +725,16 @@ namespace MacroTouch
 
         public void Save(string path)
         {
+            SaveCore(path, false);
+        }
+
+        internal void SaveNew(string path)
+        {
+            SaveCore(path, true);
+        }
+
+        private void SaveCore(string path, bool createOnly)
+        {
             if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("Caminho de fluxo vazio.", "path");
             var json = ToJson();
             if (Encoding.UTF8.GetByteCount(json) > MaxFlowFileBytes)
@@ -682,7 +753,7 @@ namespace MacroTouch
                     w.Flush();
                     fs.Flush(true);
                 }
-                if (!File.Exists(path)) FileRetry.Run(delegate { File.Move(tmp, path); });
+                if (createOnly || !File.Exists(path)) FileRetry.Run(delegate { File.Move(tmp, path); });
                 else FileRetry.Run(delegate { File.Replace(tmp, path, null, true); });
             }
             finally
@@ -871,9 +942,19 @@ namespace MacroTouch
         [ScriptIgnore]
         public bool HasImage { get { return Images != null && Images.Count > 0; } }
         [ScriptIgnore]
-        public bool IsChecked { get { return Checked == "ok" && CheckedSig == Signature(); } }
+        public bool IsChecked { get { return Checked == "ok" && EvidenceMatches; } }
         [ScriptIgnore]
-        public bool IsBad { get { return Checked == "bad" && CheckedSig == Signature(); } }
+        public bool IsBad { get { return Checked == "bad" && EvidenceMatches; } }
+        internal bool EvidenceMatches
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(CheckedSig)) return false;
+                if (Checked == "bad" && CheckedSig.StartsWith("image:", StringComparison.Ordinal))
+                    return CheckedSig == ImageSignature();
+                return CheckedSig == Signature();
+            }
+        }
         // Has everything it needs to be watched and to act.
         [ScriptIgnore]
         public bool IsReady
@@ -891,19 +972,35 @@ namespace MacroTouch
         // for, and what is done. Changing any of it asks for a new rehearsal.
         public string Signature()
         {
+            return SignatureFor(Act == "macro" ? MacroTouch.Macro.StoredExecutionVersion(Macro) : null,
+                Then == "switch" && Next != null && !Next.IsWatch ? MacroTouch.Macro.StoredExecutionVersion(Next.Macro) : null);
+        }
+
+        internal string SignatureFor(string responseVersion, string destinationVersion)
+        {
             var sb = new StringBuilder();
-            sb.Append(Where).Append('|').Append(MinScore).Append('|').Append(Act).Append('|').Append(Macro ?? "").Append('|');
-            if (Images != null) foreach (var i in Images) sb.Append(i.X).Append(',').Append(i.Y).Append(',').Append(i.W).Append(',').Append(i.H).Append(',').Append(i.Png ?? "").Append(';');
+            // Old signatures conflated continue, restart and stop. Keep the
+            // evidence in the file, but require a new check for ambiguous marks.
+            sb.Append("v2|").Append(Then).Append('|').Append(Where).Append('|').Append(MinScore).Append('|').Append(Act).Append('|').Append(Macro ?? "").Append('|');
+            if (Images != null) foreach (var i in Images) sb.Append(i.X).Append(',').Append(i.Y).Append(',').Append(i.W).Append(',').Append(i.H).Append(',').Append(i.RefW).Append(',').Append(i.RefH).Append(',').Append(i.Png ?? "").Append(';');
             sb.Append('|');
+            if (Act == "clicks") sb.Append(ClickRefW).Append('x').Append(ClickRefH).Append('|');
             if (Clicks != null) foreach (var c in Clicks) sb.Append(c.X).Append(',').Append(c.Y).Append(',').Append(c.DelayAfterMs).Append(';');
-            // 3.5: where it leads and where it is looked for, when not as in a
-            // 3.4 (so a 3.4 flow keeps its marks): another macro (or "Só
-            // olhar"), a way back, every node.
-            if (Then == "switch" && Next != null) sb.Append("|next=").Append(Next.Id).Append(',').Append(Next.Kind).Append(',').Append(Next.Macro ?? "");
+            if (Then == "switch" && Next != null) sb.Append("|next=").Append(Next.Id).Append(',').Append(Next.Kind).Append(',').Append(Next.Macro ?? "").Append(',').Append(Next.Once).Append(',').Append(Next.ArriveMs);
             else if (Then == "back") sb.Append("|back=").Append(BackTo ?? "");
             if (Everywhere) sb.Append("|everywhere");
             if (ActDelayMs > 0) sb.Append("|wait=").Append(ActDelayMs);   // 3.5.3
             if (StallAfterMinutes > 0) sb.Append("|stall=").Append(StallAfterMinutes).Append(',').Append(RecoveryMaxMinutes);
+            if (Act == "macro")
+            {
+                if (responseVersion == null) return null;
+                sb.Append("|response=").Append(responseVersion);
+            }
+            if (Then == "switch" && Next != null && !Next.IsWatch)
+            {
+                if (destinationVersion == null) return null;
+                sb.Append("|destination=").Append(destinationVersion);
+            }
             using (var sha = SHA1.Create())
             {
                 var h = sha.ComputeHash(Encoding.UTF8.GetBytes(sb.ToString()));
@@ -911,10 +1008,22 @@ namespace MacroTouch
             }
         }
 
+        // A rejected match only judges detection. No response was executed.
+        private string ImageSignature()
+        {
+            var detection = new Reaction { Where = Where, MinScore = MinScore, Images = Images, Act = "none" };
+            return "image:" + detection.SignatureFor(null, null);
+        }
+
         public void MarkChecked(bool ok, string note)
         {
+            MarkWithSignature(ok, note, ok ? Signature() : null);
+        }
+
+        internal void MarkWithSignature(bool ok, string note, string signature)
+        {
             Checked = ok ? "ok" : "bad";
-            CheckedSig = Signature();
+            CheckedSig = ok ? (signature ?? "") : ImageSignature();
             CheckedNote = Flow.Clean(note, 240);
             if (ok) BadImage = "";
         }

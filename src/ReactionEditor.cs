@@ -665,7 +665,8 @@ namespace MacroTouch
                 q.NextName = n.IsWatch || string.IsNullOrEmpty(n.Macro) ? "" : System.IO.Path.GetFileNameWithoutExtension(n.Macro);
                 var path = q.NextName.Length > 0 ? FlowLibrary.MacroPath(n.Macro) : null;
                 q.NextMissing = q.NextName.Length > 0 && (path == null || !System.IO.File.Exists(path));
-                q.NextReactions = FlowsPage.CountBranch(n);
+                q.NextOnce = !n.IsWatch && n.Once;
+                q.NextReactions = p.NextReactions < 0 ? n.Reactions.FindAll(x => !x.Off && x.StallAfterMinutes >= 0 && x.IsReady).Count : p.NextReactions;
             }
             return q;
         }
@@ -1002,11 +1003,14 @@ namespace MacroTouch
         {
             if (pic == null) { Say("Não consegui a imagem do jogo agora. Deixe-o aberto e visível."); return; }
             var look = Player.LookFor(FlowRunReaction.LookOnly(r), pic, null);
-            if (look.Unusable) { Say("A imagem guardada ficou lisa nesta escala. Capture de novo."); return; }
-            Say(look.Found
-                ? "Achei na tela de agora, " + look.Score + "% parecida. Numa rodada, a reação agiria agora."
+            if (look.Unusable) { Say("Não foi possível comparar nesta janela. Confira o formato e a escala ou capture o recorte novamente."); return; }
+            Say((look.Found
+                ? "Imagem encontrada · " + look.Score + "% de semelhança. Este teste só compara a imagem. A etapa, a prioridade e as esperas determinam quando a reação pode agir." +
+                  (r.Off ? " Esta reação está desligada." : "") +
+                  (r.Act == "clicks" && r.Where == "all" ? " O clique permanece no ponto gravado." : "")
                 : "Não achei na tela de agora (o mais parecido ficou em " + look.Score + "%; o mínimo é " + r.MinScore + "%). " +
-                  "Deixe a tela aparecer e teste de novo.");
+                  "Deixe a tela aparecer e teste de novo.") +
+                (look.Partial ? " Algumas imagens não puderam ser comparadas nesta janela." : ""));
         }
 
         private void Accept()

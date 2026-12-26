@@ -9,6 +9,7 @@ namespace MacroTouch.Tests
     {
         private static void RunFlowDiagnosticTests()
         {
+            Run("Fluxos: trocar o principal só considera macros de reações alcançáveis", TestMainClashActiveScope);
             Run("3.5.12 diagnóstico: configuração não inventa reconhecimento e respeita escopo, exclusão e ancestral desligado", TestDiagnosticConfig);
             Run("3.5.12 diagnóstico: snapshots imutáveis, troca de trecho limpa a imagem antiga e rodada encerrada não atualiza", TestDiagnosticLifetime);
             Run("3.5.12 diagnóstico: captura derrubada limpa Found/Score e mantém parada fail-closed sem clique", TestDiagnosticCaptureBoundary);
@@ -34,6 +35,36 @@ namespace MacroTouch.Tests
             return row != null && row.State == state;
         }
 
+        private static void TestMainClashActiveScope()
+        {
+            string name = "Outro-" + Guid.NewGuid().ToString("N");
+            try
+            {
+                var main = ClientMacro("Principal", 2);
+                string file = System.IO.Path.GetFileName(SaveMacro(ClientMacro(name, 2, "outro.exe"), name));
+                var entry = Reaction35("Entrada", "switch");
+                var child = Reaction35("Filha", "continue");
+                child.Act = "macro";
+                child.Macro = file;
+                entry.Next = new FlowNode { Kind = "macro", Macro = file, Reactions = { child } };
+                var flow = new Flow { Reactions = { entry } };
+                entry.Off = true;
+                Assert(FlowsPage.MainClash(flow, main) == null, "uma ramificação desligada impediu a troca de principal");
+                entry.Off = false;
+                entry.Act = "clicks";
+                Assert(FlowsPage.MainClash(flow, main) == null, "um gatilho sem clique fez o seletor verificar o ramo inacessível");
+                entry.Act = "none";
+                child.Off = true;
+                StringContains(FlowsPage.MainClash(flow, main), "ramificação", "o macro incompatível de destino sumiu da checagem");
+                entry.Next.Kind = "watch";
+                entry.Next.Macro = "";
+                Assert(FlowsPage.MainClash(flow, main) == null, "a resposta desligada ainda impediu a troca");
+                child.Off = false;
+                StringContains(FlowsPage.MainClash(flow, main), "Filha", "a resposta incompatível não voltou ao reativar a reação");
+            }
+            finally { DeleteMacros(name); }
+        }
+
         private static void TestDiagnosticConfig()
         {
             var global = new Reaction { Name = "Geral", Act = "none", Everywhere = true, Then = "switch", Next = new FlowNode { Kind = "watch" } };
@@ -49,8 +80,16 @@ namespace MacroTouch.Tests
             Assert(FlowDiagnostics.Describe(flow, local.Id, branch.Next.Id).Contains("de outra caixa"), "reação local virou geral");   // 3.5.15 (I4): "caixa"
             Assert(FlowDiagnostics.Describe(flow, global.Id, global.Next.Id).Contains("ela mesma abriu"), "geral valeu na própria ramificação");
             branch.Next.SkipGlobals.Add(global.Id);
+            int disabled;
+            var scope = FlowScope.In(flow, branch.Next.Id, false, out disabled);
+            Assert(disabled == 1 && scope.Count == 1 && scope[0] == child, "a etapa ignorou a suspensão da reação geral");
+            Assert(!FlowScope.In(flow, global.Next.Id, false).Contains(global), "a reação geral entrou no próprio ramo");
+            Assert(FlowDiagnostics.Describe(flow, null, branch.Next.Id).Contains("gatilho anterior está incompleto"),
+                   "o diagnóstico descreveu uma espera que não pode ser alcançada");
             Assert(FlowDiagnostics.Describe(flow, global.Id, branch.Next.Id).Contains("desligada na caixa"), "exclusão no nó não foi respeitada");   // 3.5.15: the Também olha switch's word
             branch.Off = true;
+            Assert(FlowDiagnostics.Describe(flow, null, branch.Next.Id).Contains("ramificação desativada"),
+                "a etapa de entrada desligada foi anunciada como ativa");
             Assert(FlowDiagnostics.Describe(flow, child.Id, branch.Next.Id).Contains("ramificação desativada"), "filha de desligada pareceu alcançável");
             branch.Off = false;
             Assert(FlowDiagnostics.Describe(flow, child.Id, branch.Next.Id).Contains("gatilho anterior está incompleto"), "filha de pai sem imagem pareceu elegível");
@@ -59,8 +98,21 @@ namespace MacroTouch.Tests
             Assert(FlowDiagnostics.Describe(flow, child.Id, branch.Next.Id).Contains("gatilho anterior está incompleto"), "filha de pai sem clique pareceu elegível");
             branch.Act = "macro";
             branch.Macro = "";
-            Assert(FlowDiagnostics.Describe(flow, child.Id, branch.Next.Id).Contains("gatilho anterior está incompleto"), "filha de pai sem macro pareceu elegível");
+            child.StallAfterMinutes = 1;
+            Assert(!flow.ActiveGuardUsed, "uma recuperação atrás de uma resposta incompleta bloqueou a execução");
+            branch.StallAfterMinutes = -1;
             branch.Act = "none";
+            Assert(!flow.ActiveGuardUsed, "uma recuperação desativada armou sua filha");
+            branch.StallAfterMinutes = 0;
+            Assert(flow.ActiveGuardUsed, "a proteção não voltou ao reativar a entrada");
+            branch.Act = "macro";
+            child.StallAfterMinutes = 0;
+            Assert(FlowDiagnostics.Describe(flow, child.Id, branch.Next.Id).Contains("gatilho anterior está incompleto"), "filha de pai sem macro pareceu elegível");
+            Equal(0, flow.Line(true).NumberOf(branch), "entrada sem macro de resposta recebeu número");
+            branch.Act = "none";
+            Equal(1, flow.Line(true).NumberOf(branch), "completar a entrada não restaurou a etapa");
+            Assert(FlowDiagnostics.Describe(flow, null, branch.Next.Id).Contains("Aguarda uma reação"),
+                "o diagnóstico não reconheceu a espera após completar a entrada");
             Assert(FlowDiagnostics.Describe(flow, child.Id, branch.Next.Id).Contains("Vale nesta caixa"), "filha de pai completo continuou marcada como inalcançável");
             local.Off = true;
             Assert(FlowDiagnostics.Describe(flow, local.Id, "").Contains("desligada"), "Off não teve explicação");
@@ -73,6 +125,18 @@ namespace MacroTouch.Tests
             local.Images.Clear();
             Equal(before, local.Signature(), "diagnóstico alterou a configuração");
             Assert(FlowDiagnostics.Describe(flow, local.Id, "inexistente").Contains("não existe"), "nó inválido virou principal");
+
+            var ignored = Reaction35("Geral suspensa", "continue");
+            ignored.Everywhere = true;
+            ignored.Act = "macro";
+            ignored.Macro = "ausente.json";
+            var isolated = new Flow { Reactions = { ignored }, MainSkipGlobals = { ignored.Id } };
+            int left;
+            string why;
+            var run = new FlowRun();
+            Assert(MainForm.BuildRunTree(run, isolated, new Macro { Target = "emulator" }, true, Rectangle.Empty,
+                null, null, new Size(640, 360), null, out left, out why) && run.Globals.Count == 0,
+                "uma reação suspensa em todas as caixas bloqueou o início: " + why);
         }
 
         private static void TestDiagnosticLifetime()
@@ -85,6 +149,10 @@ namespace MacroTouch.Tests
             var run = new FlowRun { MainName = "Início", Reactions = { r } };
             var session = new FlowDiagnosticSession(run);
             session.Stack(-2);
+            session.Observe(new FlowLook { Seen = { new FlowSeen { Index = 0, Watched = true, WaitReason = "incompatible-image" } } });
+            var incompatible = session.Snapshot.ForReaction("r");
+            Assert(!incompatible.Measured && !incompatible.Found && incompatible.Detail.Contains("Não foi possível comparar"),
+                   "uma imagem incompatível recebeu uma medida falsa");
             session.Observe(new FlowLook { Seen = { new FlowSeen { Index = 0, Watched = true, Armed = true, Found = true, Score = 92, WaitReason = "matched" } } });
             var pictureSnapshot = session.Snapshot;
             Assert(pictureSnapshot.ForReaction("r").Measured && pictureSnapshot.ForReaction("r").Found, "não copiou a leitura medida");

@@ -24,7 +24,7 @@ namespace MacroTouch.Tests
             Run("3.5.1 folhas: Ir para o jogo e a tecla, só com a tecla de gravar", TestSheetsSayKey351);
             Run("3.5.1 gravação: o segundo passo é a Ação (Clicar, Rodar um macro, Nada), com os macros do tipo do principal", TestViewerAct351);
             Run("3.5.1 captura no jogo pelo cartão: o último passo é a Ação", TestCaptureAct351);
-            Run("3.5.1 Ação no lugar de Faz, no cartão e no Avançado; a escolha na gravação volta ao Avançado com a Ação", TestActLabel351);
+            Run("3.5.1 Ação no cartão e no Avançado, com retorno da escolha na gravação", TestActLabel351);
             Run("3.5.1 mapa: o depois diz o nome do macro, com as palavras do cartão", TestMapThenNames351);
             Run("3.5.1 mapa: as etiquetas de cada leque em colunas de uma largura", TestMapColumns351);
             Run("3.5.1 linhas: o depois com o nome do macro no Controle e na linha do cartão (a mesma classe do mapa)", TestThenLines351);
@@ -365,6 +365,9 @@ namespace MacroTouch.Tests
             MacroLibrary.Ensure();
             SaveMacro(ClientMacro("Principal PC", 3), "Principal PC");
             SaveMacro(ClientMacro("Luta PC", 2), "Luta PC");
+            var square = ClientMacro("Janela quadrada", 2);
+            square.WindowHeight = 640;
+            SaveMacro(square, "Janela quadrada");
             var emu = new Macro { Name = "Farm Emu", Target = "emulator", Resolution = "1280x720", Speed = 1, LoopMode = "infinite" };
             emu.Steps.Add(new Step { X = 100, Y = 100, X2 = 100, Y2 = 100, DelayAfterMs = 80 });
             SaveMacro(emu, "Farm Emu");
@@ -426,9 +429,29 @@ namespace MacroTouch.Tests
                         Assert(!v.CanSave, "Rodar um macro, sem o macro escolhido, deixou salvar");
                         StringContains(v.VerdictText, "Nenhum macro escolhido", "sem macro, o quadro não disse o que falta");
                         CheckLayout(v, "janela da gravação com a lista dos macros");
+                        v.ActMacroControl.SelectedIndex = IndexOfItem(v.ActMacroControl.Items, "Janela quadrada");
+                        Assert(!v.CanSave && v.VerdictText.Contains("noutra forma"), "aceitou o mesmo jogo em janela incompatível");
                         v.ActMacroControl.SelectedIndex = IndexOfItem(v.ActMacroControl.Items, "Luta PC");
                         Assert(v.CanSave, "com o macro escolhido, Salvar não ficou ativo");
                         StringContains(v.VerdictText, "a reação roda o Luta PC", "o quadro não disse o macro que roda");
+                        using (var held = new FileStream(MacroLibrary.PathFor("Principal PC"), FileMode.Open, FileAccess.Read, FileShare.None))
+                        {
+                            Assert(v.Save() != null && !v.CanSave && v.VerdictText.Contains("macro principal"),
+                                "a falha de leitura do principal validou o candidato contra ele mesmo");
+                            Assert(Flow.Load(flowPath).Reactions.Count == 0, "o macro entrou sem validar o principal");
+                            Assert(FlowsPage.CheckActMacro("", "Luta PC.json") == null, "um rascunho sem principal deixou de aceitar uma resposta");
+                        }
+                        v.ActMacroControl.SelectedIndex = 0;
+                        v.ActMacroControl.SelectedIndex = IndexOfItem(v.ActMacroControl.Items, "Luta PC");
+                        Assert(v.CanSave, "liberar o principal e escolher novamente não permitiu recuperar a edição");
+                        var changed = ClientMacro("Luta PC", 2);
+                        changed.WindowHeight = 640;
+                        SaveMacro(changed, "Luta PC");
+                        Assert(v.Save() != null && !v.CanSave && Flow.Load(flowPath).Reactions.Count == 0,
+                            "gravou a resposta que mudou depois da escolha");
+                        SaveMacro(ClientMacro("Luta PC", 2), "Luta PC");
+                        v.ActMacroControl.SelectedIndex = 0;
+                        v.ActMacroControl.SelectedIndex = IndexOfItem(v.ActMacroControl.Items, "Luta PC");
                         string err = v.Save();
                         Assert(err == null, "salvar com Rodar um macro falhou: " + err);
                         macroId = v.SavedReactionId;
@@ -502,7 +525,7 @@ namespace MacroTouch.Tests
             finally
             {
                 FreshFlows();
-                DeleteMacros("Principal PC", "Luta PC", "Farm Emu", "Auto clique");
+                DeleteMacros("Principal PC", "Luta PC", "Farm Emu", "Auto clique", "Janela quadrada");
                 ResetFormState();
             }
         }
@@ -634,7 +657,7 @@ namespace MacroTouch.Tests
                 WithFlowsPage35(delegate(MainForm form, FlowsPage page)
                 {
                     var card = PageField<ReactionCard>(page, "_card");
-                    Equal("FAZ", PageField<TextLabel>(card, "_actCap").Text, "o cartão não usa o rótulo do editor Quando/Faz/Depois");   // 3.5.15 (I4)
+                    Equal("FAZER", PageField<TextLabel>(card, "_actCap").Text, "o cartão não usa Quando aparecer / Fazer / Depois");
                 });
                 var s = new Settings();
                 var r = Reaction35("Aviso", "continue");
@@ -656,7 +679,7 @@ namespace MacroTouch.Tests
                 using (var f = Quiet<ReactionForm>(delegate { return new ReactionForm(Theme.Resolve(s), s, 1, r, new List<LibraryEntry>(), null, null, extras); }))
                 {
                     var label = PageField<TextLabel>(f, "_capDo");
-                    Equal("Faz", label.Text, "o Avançado não usa o glossário do cartão (Quando / Faz / Depois)");   // 3.5.15 (I4): one word in both
+                    Equal("Faz", label.Text, "o Avançado perdeu a indicação de ação");
                     CallHidden(f, "Pick");
                     var now = PageField<Reaction>(f, "_r");
                     Equal("macro", now.Act, "a Ação escolhida na gravação não voltou ao Avançado");
@@ -695,12 +718,12 @@ namespace MacroTouch.Tests
                     var map = PageField<FlowMap>(page, "_map");
                     MapComplete3515(page);   // 3.5.15: the complete map's cards say what comes after
                     Func<string, string> thenOf = delegate(string name) { return map.Rows.Find(x => x.Name == name).Then; };
-                    Equal("nada (segue o Enel-Portal)", thenOf("Recompensa"), "o Nada do principal não disse o nome dele");
+                    Equal("continuar com o Enel-Portal", thenOf("Recompensa"), "o Nada do principal não disse o nome dele");
                     Equal("volta ao Enel-Portal ↩", thenOf("Boss derrotado"), "a volta não disse para onde, com as palavras do cartão");
                     Equal("recomeça o Luta do boss", thenOf("Derrota"), "o Recomeça da Luta não disse o nome dela");
                     Equal("volta ao Enel-Portal ↩", thenOf("Tela inicial"), "a volta do Só olhar");
-                    Equal("nada (continua esperando)", thenOf("Ainda desconectado"), "o Nada do Só olhar falou de um macro");
-                    Equal("nada (segue o que estava rodando)", thenOf("Aviso global"), "o Nada de uma global falou de um macro só");
+                    Equal("continuar esperando", thenOf("Ainda desconectado"), "o Nada do Só olhar falou de um macro");
+                    Equal("continuar com o que estava rodando", thenOf("Aviso global"), "o Nada de uma global falou de um macro só");
                     // The same words as the card's Depois.
                     ClickMap(map, map.CenterOfRow(map.Rows.FindIndex(x => x.Name == "Derrota")));
                     var card = PageField<ReactionCard>(page, "_card");
@@ -710,7 +733,7 @@ namespace MacroTouch.Tests
                     int rec = map.Rows.FindIndex(x => x.Name == "Recompensa");
                     map.ZoomAt(map.CenterOfRow(rec), 100.0 / map.ZoomPercent);
                     using (var bmp = new Bitmap(map.Width, map.Height)) map.DrawToBitmap(bmp, new Rectangle(0, 0, map.Width, map.Height));
-                    Equal("nada (segue o Enel-Portal)", map.ThenDrawnAt(rec), "o nome do principal não coube no mapa");
+                    Equal("continuar com o Enel-Portal", map.ThenDrawnAt(rec), "o nome do principal não coube no mapa");
                 });
             }
             finally
@@ -815,11 +838,11 @@ namespace MacroTouch.Tests
                 Equal(" · o fluxo para", MainForm.ThenWords(new FlowRunReaction { Then = "stop" }, "Enel-Portal"), "o Controle, no Para o fluxo");
                 // The card's one line (many reactions): the Depois's own words.
                 var here = new ReactionPlace { Here = "Enel-Portal" };
-                Equal("nada (segue o Enel-Portal)", ReactionCard.ThenShort(new Reaction { Then = "continue" }, here), "a linha do cartão, no Nada");
+                Equal("continuar com o Enel-Portal", ReactionCard.ThenShort(new Reaction { Then = "continue" }, here), "a linha do cartão, no Nada");
                 Equal("recomeça o Enel-Portal", ReactionCard.ThenShort(new Reaction { Then = "restart" }, here), "a linha do cartão, no Recomeça");
                 Equal("para o fluxo", ReactionCard.ThenShort(new Reaction { Then = "stop" }, here), "a linha do cartão, no Para o fluxo");
-                Equal("nada (segue o que estava rodando)", ReactionCard.ThenShort(new Reaction { Then = "continue", Everywhere = true }, new ReactionPlace { Here = "Enel-Portal", Global = true }), "a linha do cartão, numa global");
-                Equal("nada (continua esperando)", ReactionCard.ThenShort(new Reaction { Then = "continue" }, new ReactionPlace { Here = "Só olhar", HereWatch = true }), "a linha do cartão, num Só olhar");
+                Equal("continuar com o que estava rodando", ReactionCard.ThenShort(new Reaction { Then = "continue", Everywhere = true }, new ReactionPlace { Here = "Enel-Portal", Global = true }), "a linha do cartão, numa global");
+                Equal("continuar esperando", ReactionCard.ThenShort(new Reaction { Then = "continue" }, new ReactionPlace { Here = "Só olhar", HereWatch = true }), "a linha do cartão, num Só olhar");
             }
             finally
             {

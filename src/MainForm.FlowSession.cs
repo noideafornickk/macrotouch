@@ -165,10 +165,49 @@ namespace MacroTouch
             if (!force) { RefreshAll(); UpdateCompact(); }
         }
 
+        // Both the label and the command must follow the same run. The
+        // Controle descriptor has already been restored when a flow ends.
+        private int DisplayedFlowChannel
+        {
+            get
+            {
+                if (_flowSession != null) return _flowSessionIndex;
+                if (!_compact || _recording || !_resultPending || _lastFlowSession == null ||
+                    _flowResult == null || !ReferenceEquals(_flowResult, _lastFlowSession.LastResult)) return -1;
+                return _lastFlowSessionIndex;
+            }
+        }
+
         private Slot StripSlot(int index)
         {
-            return _compact && !_recording && _flowSession == null && _lastFlowSession != null &&
-                   _flowResult != null && index == _lastFlowSessionIndex ? _lastFlowSession : _slots[index];
+            return _flowSession == null && index == DisplayedFlowChannel ? _lastFlowSession : _slots[index];
+        }
+
+        // Never redirect the second shortcut to an unrelated automation
+        // when the flow temporarily owns the second channel.
+        private int SlotPlayKeyId(int index)
+        {
+            int flow = DisplayedFlowChannel;
+            if (index == flow) return HotkeyManager.IdPlay;
+            if (index == 0 && flow == 1) return -1;
+            return index == 1 ? HotkeyManager.IdPlay2 : HotkeyManager.IdPlay;
+        }
+
+        private void RunDisplayedFlow(string path)
+        {
+            string why;
+            if (((IPageHost)this).RunFlow(path, out why)) return;
+            if (string.IsNullOrEmpty(why)) why = "Selecione o fluxo novamente.";
+            if (_page == "fluxos") { pageFlows.Notice(why, false); return; }
+            if (_compact && DisplayedFlowChannel >= 0)
+            {
+                var slot = StripSlot(DisplayedFlowChannel);
+                slot.RefusedWhy = "Não foi possível iniciar";
+                slot.RefusedDetail = why;
+                UpdateCompact();
+            }
+            else if (OnPage && RunningCount == 0) BackToFlowPage(path, why, "");
+            else { SetStatus("Fluxo indisponível", _theme.Warning); lblInfo.Text = why; }
         }
 
         private void PreparedFlowMoved(string from, string to)
@@ -178,6 +217,7 @@ namespace MacroTouch
             {
                 _settings.PreparedFlow = to == null ? "" : Path.GetFileName(to);
                 if (to == null) _flowStartContext = false;
+                RefreshShortcutContext();
             }
             if (_lastFlowSession == null || !SamePath(_lastFlowSession.FlowPath, from)) return;
             if (to == null)
@@ -206,12 +246,33 @@ namespace MacroTouch
             if (string.Equals(_settings.PreparedFlow ?? "", file, StringComparison.OrdinalIgnoreCase)) return;
             _settings.PreparedFlow = file;
             string why;
-            ((IPageHost)this).SaveSettings(out why);
+            if (!((IPageHost)this).SaveSettings(out why) && _page == "fluxos" && pageFlows.MessageText.Length == 0)
+                pageFlows.Notice("A seleção vale até fechar o aplicativo. " + why, false);
         }
 
+        private void RefreshShortcutContext()
+        {
+            if (!OnPage || _pages == null || !_pages.ContainsKey(_page)) return;
+            if (_page == "fluxos" && pageFlows != null) pageFlows.RefreshFlowShortcut();
+            Bar.Subtitle = PageSubtitle();
+            Bar.Invalidate();
+        }
+
+        private string PageSubtitle()
+        {
+            if (!OnPage) return WideNow ? "Controle" : "";
+            string title = _pages[_page].Title;
+            if (_page == "fluxos" || !_flowStartContext || string.IsNullOrEmpty(_settings.PreparedFlow)) return title;
+            if (pageFlows.ShortcutBlock.Length != 0) return title + "   ·   Fluxos · " + pageFlows.ShortcutBlock;
+            string key = ((IPageHost)this).FlowPlayKeyText;
+            return title + "   ·   " + (key.Length == 0 ? "Atalho de fluxo indisponível" :
+                "No jogo, " + key + " inicia " + Path.GetFileNameWithoutExtension(_settings.PreparedFlow));
+        }
+
+        private bool _flowPlayKeyUnavailable;
         string IPageHost.FlowPlayKeyText
         {
-            get { return _settings.PlayKey != null && _settings.PlayKey.IsBound ? _settings.PlayKey.Display() : ""; }
+            get { return !_flowPlayKeyUnavailable && _settings.PlayKey != null && _settings.PlayKey.IsBound ? _settings.PlayKey.Display() : ""; }
         }
 
         bool IPageHost.FlowIsRunning(string path)
@@ -262,12 +323,25 @@ namespace MacroTouch
         // if the user opened another area; preparing Fluxos never edits a slot.
         private bool FlowTakesPlayKey(int id)
         {
+            int flow = DisplayedFlowChannel;
+            if (id == HotkeyManager.IdPlay2 && flow == 1) return true;
             if (id != HotkeyManager.IdPlay) return false;
-            if (_flowSession != null) { TogglePlay(_flowSessionIndex); return true; }
-            if (!_flowStartContext || string.IsNullOrEmpty(_settings.PreparedFlow)) return false;
-            string why;
-            ((IPageHost)this).RunFlow(Path.Combine(FlowLibrary.Dir, _settings.PreparedFlow), out why);
-            if (why != null && _page == "fluxos") pageFlows.Notice(why, false);
+            if (flow >= 0) { TogglePlay(flow); return true; }
+            if (!OnPage) return false;
+            // A failed list refresh cannot re-arm an older selection just
+            // because the user looked at another settings page.
+            if ((_page == "fluxos" || _flowStartContext) && !Taking && pageFlows.ShortcutBlock.Length != 0)
+            {
+                if (_page == "fluxos") pageFlows.Notice(pageFlows.ShortcutBlock, false);
+                return true;
+            }
+            if (!_flowStartContext || string.IsNullOrEmpty(_settings.PreparedFlow))
+            {
+                if (_page != "fluxos" || Taking) return false;
+                pageFlows.Notice("Escolha um fluxo antes de usar o atalho de rodar.", false);
+                return true;
+            }
+            RunDisplayedFlow(Path.Combine(FlowLibrary.Dir, _settings.PreparedFlow));
             return true;
         }
     }

@@ -315,15 +315,16 @@ namespace MacroTouch.Tests
                     // is used with the keyboard as in Trocar.
                     ClickControl(PageField<Control>(page, "_emptyNew"));
                     PumpFor(80);
-                    var all = FlowLibrary.All();
-                    Equal(1, all.Count, "Novo fluxo não criou o arquivo");
-                    string path = all[0].Path;
-                    Assert(picker.Visible && PageField<string>(page, "_pickerFor") == "main", "o fluxo novo não abriu a lista do macro principal");
+                    Equal(0, FlowLibrary.All().Count, "a lista aberta criou um arquivo sem confirmação");
+                    Assert(picker.Visible && PageField<string>(page, "_pickerFor") == "new", "o fluxo novo não abriu a lista do macro principal");
                     check("Fluxos com um fluxo novo");
                     PickWithKeys(picker, "Farm PC");
+                    var all = FlowLibrary.All();
+                    Equal(1, all.Count, "confirmar o macro inicial não criou o fluxo");
+                    string path = all[0].Path;
                     Equal("Farm PC.json", Flow.Load(path).Main, "o macro principal não foi salvo na hora");
                     Equal("Farm PC", map.MainName, "o mapa não mostrou o macro principal");
-                    Assert(!card.Visible && !PageField<Control>(page, "_cta").Visible, "sem reações, um convite antigo cobriu o mapa");
+                    Assert(!card.Visible && map.MainSelected, "sem reações, o início deve estar selecionado");
                     showRunSettings();
                     var recordInPane = PageField<IconButton>(page, "_paneRecord");
                     Assert(recordInPane.Visible && recordInPane.Enabled && recordInPane.Caption == "Gravar uma rodada", "Como rodar não ofereceu gravar a primeira rodada");
@@ -377,6 +378,23 @@ namespace MacroTouch.Tests
                     ClickControl(OrderButton3515(card, true));
                     Equal("R3", Flow.Load(path).Reactions[1].Name, "↑ não subiu a reação (a ordem é a prioridade)");
                     Equal("R3", map.Rows[1].Name, "o mapa não seguiu a ordem nova");
+                    // Read succeeds, but Windows cannot replace this open file.
+                    // The card must recover before navigating to another stage.
+                    var savedChoice = Flow.Load(path).Reactions[1];
+                    int savedThen = card.ThenControl.SelectedIndex;
+                    using (var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        card.ActControl.SelectedIndex = 2;
+                        Equal(0, card.ActControl.SelectedIndex, "Só olhar ficou destacado após recusa do salvamento");
+                        StringContains(PageField<TextLabel>(page, "_msg").Text, "Não consegui salvar", "o cartão apagou o aviso");
+                        card.ThenControl.SelectedIndex = 1;
+                        Equal(savedThen, card.ThenControl.SelectedIndex, "Depois ficou diferente do arquivo após a recusa");
+                        CallHidden(page, "ChangeMinScore", savedChoice.MinScore == 90 ? 95 : 90);
+                        Equal("Precisão " + savedChoice.MinScore + "%", card.ScoreButton.Caption, "precisão recusada continuou visível");
+                    }
+                    var unchanged = Flow.Load(path).FindReaction(savedChoice.Id);
+                    Assert(unchanged.Act == "clicks" && unchanged.Then == savedChoice.Then && unchanged.MinScore == savedChoice.MinScore,
+                        "o arquivo reaberto divergiu dos controles restaurados");
                     // Faz and Depois, right on the card.
                     card.ThenControl.SelectedIndex = 1;
                     Equal("restart", Flow.Load(path).Reactions[1].Then, "Depois: do começo não foi salvo");
@@ -564,7 +582,7 @@ namespace MacroTouch.Tests
                     Equal(MainForm.TakeClock(1000) + " na gravação", card.Preview.Tag2, "o cartão não disse em que ponto da gravação ela foi recortada");
                     StringContains(MenuText3515(OpenCardMenu3515(card, "image")), "pick=Escolher na gravação", "com gravação, Trocar a imagem não ofereceu escolher nela");
                     card.MenuShown.Close();
-                    Equal("Nova reação da gravação", map.AddText, "com gravação, a nova reação não vem dela");
+                    Equal("Nova reação", map.AddText, "a criação deve permitir escolher a fonte");
                     // 3.3.1: the card on the map shows the whole screen it came from, and which photo.
                     Equal("foto de " + MainForm.TakeClock(1000), map.Rows[0].From, "o mapa não disse de que foto da gravação a reação veio");
                     Assert(map.Rows[0].Frame != null, "o mapa não mostrou a tela inteira de onde a reação veio");
@@ -596,6 +614,8 @@ namespace MacroTouch.Tests
                         return cut.Id;
                     };
                     ClickMap(map, map.CenterOfAdd);
+                    Assert(page.MenuShown.Items["live"] != null, "o mapa não oferece captura direta");
+                    ChooseInMenu3515(page.MenuShown, "pick", "nova reação pelo mapa");
                     Equal(3, opened.Count, "a nova reação do mapa não abriu a gravação");
                     Equal(3, map.Rows.Count, "a reação salva na gravação não apareceu no mapa");
                     Equal("Da gravação", PaneTitle3515(card), "a reação salva na gravação não ficou escolhida");
@@ -638,6 +658,7 @@ namespace MacroTouch.Tests
                     Key(map, Keys.End, false);
                     Equal(-2, map.KeyboardCursor, "End no mapa não foi para a nova reação");
                     Key(map, Keys.Enter, false);
+                    ChooseInMenu3515(page.MenuShown, "pick", "nova reação pelo teclado");
                     Equal(4, opened.Count, "Enter na nova reação não abriu a gravação");
 
                     // The recording gone (by hand, by the cleanup) while the page still
@@ -716,7 +737,9 @@ namespace MacroTouch.Tests
 
                     // Export: the flow and its macros, never the recording of this PC.
                     FlowsPage.ExportPathForTests = delegate { return exported; };
-                    ClickFlowOptionWorkspace(page, "export");
+                    Answering("Cancelar", delegate { ClickFlowOptionWorkspace(page, "export"); });
+                    Assert(!File.Exists(exported), "cancelar a confirmação de imagens criou um arquivo");
+                    Answering("Exportar", delegate { ClickFlowOptionWorkspace(page, "export"); });
                     Assert(File.Exists(exported), "Exportar não gravou o arquivo");
                     string bundle = File.ReadAllText(exported);
                     StringContains(bundle, "MacroTouchFluxo", "o arquivo exportado não é um fluxo");
@@ -753,12 +776,13 @@ namespace MacroTouch.Tests
                     // Novo fluxo in the header: the list of the main macro opens by itself too.
                     ClickControl(PageField<Control>(page, "_new"));
                     PumpFor(80);
-                    Equal(2, FlowLibrary.All().Count, "Novo fluxo, no alto, não criou o arquivo");
-                    Assert(picker.Visible && PageField<string>(page, "_pickerFor") == "main", "Novo fluxo, no alto, não abriu a lista do macro principal");
+                    Equal(1, FlowLibrary.All().Count, "Novo fluxo, no alto, criou um arquivo antes da confirmação");
+                    Assert(picker.Visible && PageField<string>(page, "_pickerFor") == "new", "Novo fluxo, no alto, não abriu a lista do macro principal");
                     Key(picker, Keys.Escape, false);
                     Assert(!picker.Visible, "Esc não fechou a lista do macro principal");
-                    Assert(map.MainMissing, "sem principal, o mapa não ofereceu escolher um");
-                    check("Fluxos com um fluxo novo sem principal");
+                    Equal(1, FlowLibrary.All().Count, "Esc deixou um fluxo vazio no disco");
+                    Assert(!map.MainMissing, "Esc trocou o fluxo que já estava aberto");
+                    check("Fluxos após cancelar um fluxo novo");
                     GoTo(form, "controle");
                     form.Hide();
                 }
@@ -848,7 +872,8 @@ namespace MacroTouch.Tests
                     Assert(asked.WantClicks && asked.NeedClicks, "com Fazer = Clicar, a captura não pediu os cliques");
                     ClickControl(PageField<Control>(f, "_test"));
                     var result = PageField<TextLabel>(f, "_result");
-                    Assert(PumpUntil(delegate { return result.Text.Contains("Achei"); }, 3000), "Testar agora não achou a imagem na tela de agora: " + result.Text);
+                    Func<bool> found = delegate { return result.Text.StartsWith("Imagem encontrada", StringComparison.Ordinal) && result.Text.Contains("100%"); };
+                    Assert(PumpUntil(found, 3000), "Testar agora não achou a imagem na tela de agora: " + result.Text);
                     CheckLayout(f, "reação com imagem");
                     // A slow picture (the emulator's, over ADB) never holds the window.
                     slow = 700;
@@ -856,7 +881,8 @@ namespace MacroTouch.Tests
                     ClickControl(PageField<Control>(f, "_test"));
                     long held = clock.ElapsedMilliseconds;
                     Assert(held < 300, "Testar agora segurou a janela " + held + " ms esperando a imagem do jogo");
-                    Assert(PumpUntil(delegate { return result.Text.Contains("Achei"); }, 4000), "com a imagem lenta, Testar agora não respondeu: " + result.Text);
+                    Assert(!found(), "o novo teste manteve na tela o resultado anterior");
+                    Assert(PumpUntil(found, 4000), "com a imagem lenta, Testar agora não respondeu: " + result.Text);
                     slow = 0;
                     ClickControl(PageField<Control>(f, "_grab"));
                     Equal(new Rectangle(200, 120, 70, 34), asked.StartCut, "capturar de novo não trouxe o recorte de antes");
@@ -1207,6 +1233,50 @@ namespace MacroTouch.Tests
 
         // ---------------- the rehearsal, end to end ----------------
 
+        private static void TestRehearsalAndroidEdit()
+        {
+            ResetFormState();
+            var settings = new Settings();
+            var initial = new Size(1280, 720);
+            try
+            {
+                using (var form = new MainForm())
+                using (var bar = new RehearsalBar(Theme.Resolve(settings), settings, "Ensaio", "F5", "F6"))
+                {
+                    Assert(form.Handle != IntPtr.Zero, "sem destinatário para o retorno da captura");
+                    var type = typeof(MainForm).GetNestedType("Rehearsal", BindingFlags.NonPublic);
+                    foreach (var size in new[] { initial, new Size(1920, 1080), new Size(720, 1280) })
+                    {
+                        var slot = Activator.CreateInstance(typeof(MainForm).GetNestedType("Slot", BindingFlags.NonPublic));
+                        var player = (Player)slot.GetType().GetField("Player").GetValue(slot);
+                        var run = new FlowRun { AndroidSize = initial };
+                        var rehearsal = Activator.CreateInstance(type, new object[] { form, 0, "ensaio.json", true });
+                        SetField(type, rehearsal, "_slot", slot);
+                        SetField(type, rehearsal, "_run", run);
+                        SetField(type, rehearsal, "_bar", bar);
+                        // The worker is waiting, as during an edit. Only the
+                        // save callback may ask for a fresh Android picture.
+                        var view = new MotorReviewView { Read = delegate { return new Pixels(size.Width, size.Height); } };
+                        player.View = view;
+                        player.GoByKey = true;
+                        int writes = 0;
+                        try
+                        {
+                            player.StartFlow(run, FlowFixSettings(false), null, null, "", 0);
+                            Assert(WaitUntil(delegate { return player.WaitingForGo; }, 2000), "ensaio não aguardou a edição");
+                            CallHidden(rehearsal, "CheckSizeThenSave", (Func<bool>)delegate { return true; }, (Action)delegate { writes++; });
+                            Assert(PumpUntil(delegate { return writes > 0 || !player.IsRunning; }, 2500), "a edição ficou pendente");
+                            Equal(1, view.Grabs, "não conferiu a tela atual antes de salvar");
+                            Equal(size == initial ? 1 : 0, writes, "gravou o ajuste na resolução errada");
+                            if (size != initial) StringContains(SlotString(slot, "StopReason"), "Android", "não informou a mudança de resolução");
+                        }
+                        finally { player.StopAndWait(3000); }
+                    }
+                }
+            }
+            finally { ResetFormState(); }
+        }
+
         // On a game drawn by the test: the reward shows, the rehearsal asks
         // and nothing is clicked meanwhile; Certo lets it click where marked
         // and then it acts alone; "Sem energia" is not it: off for the rest,
@@ -1484,8 +1554,12 @@ namespace MacroTouch.Tests
                         Assert(!player.PauseRequested, "o ensaio não seguiu depois de juntar a imagem");
                         Equal(2, Flow.Load(flowPath).Reactions[0].Images.Count, "a imagem nova não foi guardada no fluxo");
                         Equal(2, run.Reactions[0].Images.Count, "a imagem nova não valeu na rodada");
+                        Assert(PumpUntil(delegate { return bar.Asking; }, 3000), "a imagem nova herdou uma aprovação anterior");
+                        int beforeRare = mainInput.Count;
+                        CallHidden(reh, "Answer", FlowAnswer.Go);
                         Assert(PumpUntil(delegate { return respInput.Count >= 3; }, 3000), "com a 2ª imagem, a Recompensa não agiu na rara");
                         view.Hide("rare");
+                        Assert(PumpUntil(delegate { return !bar.Asking && mainInput.Count > beforeRare; }, 3000), "não concluiu a nova resposta");
                     }
                     catch
                     {
@@ -1503,6 +1577,11 @@ namespace MacroTouch.Tests
                     Assert(said != null, "o resultado do ensaio não apareceu");
                     var saved = Flow.Load(flowPath);
                     Assert(saved.Reactions[0].IsChecked, "a Recompensa não ficou conferida no fluxo");
+                    StringContains(saved.Reactions[0].CheckedNote, "100%", "perdeu a pontuação durante a resposta da Recompensa");
+                    Assert(said.Exists(t => t.Contains("100%")), "o resultado do ensaio não mostrou o percentual da resposta");
+                    var log = Path.Combine(MacroLibrary.WatchDir, MacroLibrary.Sanitize(flow.Name) + " " + DateTime.Now.ToString("yyyy-MM-dd") + ".txt");
+                    StringContains(File.ReadAllText(log), "ensaio: " + MainForm.RunName(run.Reactions[0]) + " apareceu (100%) · fez",
+                        "o registro não usou o percentual da ocorrência aceita");
                     Assert(saved.Reactions[1].IsBad, "Sem energia não ficou marcada como viu errado");
                     Assert(saved.Reactions[1].BadImage.Length > 0, "a imagem em que ela se confundiu não foi guardada");
                     StringContains(saved.Reactions[1].CheckedNote, "%", "a nota de Sem energia não diz o quanto parecia");
@@ -1920,7 +1999,9 @@ namespace MacroTouch.Tests
                     Answering("Salvar nos dois", delegate { answer = (string)InvokeForm(form, "AskSharedSave", askType, Slot(form, 0), "Salvar os passos"); });
                     Equal("both", answer, "Salvar nos dois não foi a resposta");
                     Answering(null, delegate { answer = (string)InvokeForm(form, "AskSharedSave", askType, Slot(form, 0), "Salvar os passos"); });
-                    Equal("copy", answer, "fechar a pergunta sem escolher mexeu no arquivo compartilhado");
+                    Equal("cancel", answer, "fechar a pergunta sem escolher autorizou uma mudança");
+                    Answering("Cancelar", delegate { answer = (string)InvokeForm(form, "AskSharedSave", askType, Slot(form, 0), "Salvar os passos"); });
+                    Equal("cancel", answer, "Cancelar autorizou uma mudança");
 
                     // Passos saved as a copy: the slot takes it; the original and the flows stay.
                     byte[] before = File.ReadAllBytes(enel);

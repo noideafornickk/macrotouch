@@ -13,27 +13,27 @@ namespace MacroTouch
         {
             if (flow == null) return "Nenhum fluxo selecionado.";
             var reaction = flow.FindReaction(reactionId);
-            if (reaction == null) return "Escolha uma reação no mapa para ver onde ela vale e o que está configurado. Nenhuma imagem está sendo avaliada.";
             nodeId = nodeId ?? "";
             var node = flow.FindNode(nodeId);
             if (nodeId.Length > 0 && node == null) return "A caixa selecionada não existe neste fluxo. Nenhuma imagem foi avaliada.";
+            if (reaction == null)
+            {
+                if (!string.IsNullOrEmpty(reactionId)) return "Esta reação já não existe no fluxo. Selecione outra no mapa.";
+                string blocked = FlowScope.BlockedPath(flow, nodeId);
+                if (blocked != null) return blocked;
+                string runs = node != null && node.IsWatch ? "Aguarda uma reação sem executar comandos." :
+                    (node == null ? flow.MainOnce : node.Once)
+                    ? "Executa uma vez. As reações podem agir durante o macro e continuam ativas depois."
+                    : "Repete o macro enquanto observa as reações desta etapa.";
+                return runs + " Nenhuma imagem foi avaliada neste diagnóstico.";
+            }
             string owner = flow.NodeOf(reaction.Id);
             if (reaction.Off) return "Esta reação está desligada. Não será observada enquanto permanecer assim.";
-            // An enabled child of an Off parent is not reachable by the run.
-            string ancestor = owner;
-            for (int guard = 0; !string.IsNullOrEmpty(ancestor) && guard <= Flow.MaxDepth + 1; guard++)
-            {
-                var parent = flow.ReactionInto(ancestor);
-                if (parent == null) break;
-                if (parent.Off || parent.StallAfterMinutes < 0) return "Esta reação está em uma ramificação desativada; não será observada nesta configuração.";
-                if (!parent.IsReady) return "Esta reação está em uma ramificação cujo gatilho anterior está incompleto; ela não será alcançada até terminar a configuração dele.";
-                if (parent.Then != "switch") return "A configuração anterior não entra nesta ramificação; esta reação não será alcançada por ela.";
-                ancestor = flow.NodeOf(parent.Id);
-            }
             if (reaction.StallAfterMinutes < 0) return "Esta recuperação está desativada; suas imagens não podem disparar a reação.";
             string scope;
             if (reaction.Everywhere)
             {
+                if (FlowScope.InRecovery(flow, nodeId)) return "As reações gerais ficam suspensas durante a recuperação.";
                 var skip = node == null ? flow.MainSkipGlobals : node.SkipGlobals;
                 if (skip != null && skip.Contains(reaction.Id)) return "Esta reação do fluxo todo foi desligada na caixa selecionada (Também olha).";
                 bool ownBranch = reaction.Next != null && (reaction.Next.Id == nodeId || flow.NodesBefore(nodeId).Contains(reaction.Next.Id));
@@ -45,11 +45,23 @@ namespace MacroTouch
                 if ((owner ?? "") != nodeId) return "Esta reação é de outra caixa; não é olhada na caixa selecionada.";
                 scope = "Vale nesta caixa, na ordem do mapa (a de cima é olhada primeiro).";
             }
+            string pathProblem = FlowScope.BlockedPath(flow, nodeId);
+            if (pathProblem != null) return pathProblem;
             if (!reaction.HasImage) return "Falta uma imagem para reconhecer esta reação. O motor não a observa enquanto a configuração estiver incompleta.";
             if (!reaction.IsReady) return "A ação está incompleta. O motor não observa esta reação até terminar a configuração.";
-            if (reaction.Then == "switch" && reaction.Next == null) return scope + " Falta escolher a caixa para onde ela passa.";
+            if (reaction.Then == "switch" && (reaction.Next == null || (!reaction.Next.IsWatch && string.IsNullOrEmpty(reaction.Next.Macro))))
+                return "Falta escolher o destino da reação. O fluxo não poderá iniciar com esta etapa incompleta.";
             if (reaction.StallAfterMinutes > 0)
+            {
+                string problem = Flow.RecoveryBranchProblem(reaction);
+                if (problem != null) return problem;
                 scope += " A recuperação exige " + reaction.StallAfterMinutes + " min ativos sem progresso e a imagem ensinada reconhecida.";
+            }
+            else if (FlowScope.InRecovery(flow, nodeId))
+            {
+                string problem = Flow.RecoveryRule(reaction);
+                if (problem != null) return problem;
+            }
             return scope + " Somente uma execução ou ensaio real pode informar o reconhecimento da imagem; esta explicação não testa cliques nem tempos.";
         }
     }
@@ -173,10 +185,11 @@ namespace MacroTouch
                     if (look != null) foreach (var candidate in look.Seen) if (candidate.Index == reaction.Index) { seen = candidate; break; }
                     state = seen == null ? unavailable : seen.WaitReason;
                     if (string.IsNullOrEmpty(state)) state = seen != null && seen.Watched ? (seen.Found ? (seen.Armed ? "matched" : "rearm") : "not-found") : "unobserved";
-                    measured = seen != null && seen.Watched && state != "no-image";
+                    measured = seen != null && seen.Watched && state != "no-image" && state != "incompatible-image";
                     found = measured && seen.Found;
                     score = measured ? seen.Score : 0;
                     detail = Words(state);
+                    if (measured && seen.Partial) detail += " Alguns recortes não puderam ser comparados.";
                 }
                 result.Add(new FlowReactionDiagnostic(reaction, state, detail, measured, found, score));
             }
@@ -187,9 +200,10 @@ namespace MacroTouch
         {
             switch (state)
             {
+                case "incompatible-image": return "Não foi possível comparar a imagem nesta janela. Confira a proporção da tela ou capture o recorte novamente.";
                 case "not-found": return "Nenhuma imagem atingiu o reconhecimento configurado na última leitura.";
                 case "matched": return "Imagem reconhecida na última leitura; isso, sozinho, não confirma execução da ação.";
-                case "rearm": return "Aguardando o rearme após a última ocorrência.";
+                case "rearm": return "Aguardando a imagem sumir ou o intervalo para reagir novamente.";
                 case "trigger-clear": return "Esperando sumir a imagem que trouxe o fluxo para esta caixa.";
                 case "recovery-stability": return "Aguardando confirmação da imagem em leituras consecutivas da recuperação.";
                 case "recovery-time": return "Imagem reconhecida, mas o prazo sem progresso desta recuperação ainda não venceu.";

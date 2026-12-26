@@ -114,13 +114,14 @@ namespace MacroTouch
     {
         internal readonly string NodeId, ReactionId;
         internal readonly ReadOnlyCollection<string> Ancestors;
-        internal readonly bool Arrival, Completed;
+        internal readonly bool Arrival, Completed, WaitForClear;
         internal readonly int Recoveries;
-        internal FlowPreviewBookmark(string node, string reaction, List<string> ancestors, bool arrival, bool completed, int recoveries)
+        internal FlowPreviewBookmark(string node, string reaction, List<string> ancestors, bool arrival, bool completed, int recoveries, bool waitForClear = false)
         {
             NodeId = node ?? ""; ReactionId = reaction ?? "";
             Ancestors = new List<string>(ancestors).AsReadOnly();
             Arrival = arrival; Completed = completed; Recoveries = recoveries;
+            WaitForClear = waitForClear;
         }
     }
 
@@ -129,7 +130,11 @@ namespace MacroTouch
         internal const int HistoryLimit = 64;
         private readonly Flow _flow;
         private readonly Dictionary<string, FlowPreviewMacro> _macros = new Dictionary<string, FlowPreviewMacro>(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, bool> _pictures = new Dictionary<string, bool>();
+        private readonly Size _recordedSize;
+        private readonly Dictionary<string, int> _pictures = new Dictionary<string, int>();
+        private readonly Dictionary<string, string> _skippedImages = new Dictionary<string, string>();
+        private readonly Dictionary<string, string> _targetProblems = new Dictionary<string, string>();
+        private readonly string _startWarning;
         private readonly List<State> _history = new List<State>();
         private State _state;
         private readonly State _initial;
@@ -139,7 +144,7 @@ namespace MacroTouch
             // 3.5.15 (D2): the arrival wait, apart: the Prévia says it once (its badge).
             internal string ArrivalNote = "";
             internal FlowPreviewStage Stage;
-            internal bool Completed, Recovery, Arrival;
+            internal bool Completed, Recovery, Arrival, WaitForClear, KeepStageSelection;
             internal int Recoveries;
             internal State Copy() { return (State)MemberwiseClone(); }
         }
@@ -156,6 +161,7 @@ namespace MacroTouch
                     // ToJson(), which is a persistence boundary, not a snapshot.
                     _flow = original.Clone();
                     problem = _flow.Damage();
+                    Macro main = null;
                     if (problem == null)
                         foreach (var file in _flow.MacroNames())
                         {
@@ -164,8 +170,26 @@ namespace MacroTouch
                             string missing = m == null ? "Macro ausente ou ilegível: " + file :
                                              m.IsAutoClick ? "Autoclique não é um macro de passos do fluxo." :
                                              m.Steps == null || m.Steps.Count == 0 ? "O macro não tem passos." : "";
+                            // MacroNames yields the entry point first. The preview
+                            // checks saved geometry only and never probes a live game.
+                            if (string.Equals(file, _flow.Main, StringComparison.OrdinalIgnoreCase)) main = m;
+                            if (missing.Length == 0 && main != null)
+                            {
+                                if (main.IsDesktop && !main.IsBound)
+                                    missing = "O macro inicial precisa estar vinculado à janela do jogo.";
+                                else missing = MainForm.FlowMacroRefusal(main, m, "macro " + m.Name) ?? "";
+                            }
                             // Capture immutable text, not the resolver's object.
                             _macros[file] = new FlowPreviewMacro(file, m, missing);
+                        }
+                    _recordedSize = RecordedViewSize(main);
+                    if (problem == null && main != null)
+                        foreach (var r in _flow.EnabledReactions())
+                        {
+                            string why = MainForm.SavedReactionProblem(r, main);
+                            if (why == null) continue;
+                            _targetProblems[r.Id] = why;
+                            if (_startWarning == null) _startWarning = "Confira “" + ReactionName(r) + "” antes de rodar. " + why;
                         }
                 }
             }
@@ -293,70 +317,85 @@ namespace MacroTouch
         }
         private ReadOnlyCollection<FlowPreviewChoice> ChoicesAt(bool show)
         {
-                var rows = new List<FlowPreviewChoice>();
-                if (_flow == null || !show) return rows.AsReadOnly();
-                var n = Node;
-                var skips = n == null ? _flow.MainSkipGlobals : n.SkipGlobals;
-                if (!Recovery)
-                    foreach (var r in _flow.Reactions)
-                        if (r.Everywhere && !Flow.InBranchOf(r, _state.Node) && (skips == null || !skips.Contains(r.Id))) AddChoice(rows, r);
-                var local = n == null ? _flow.Reactions : n.Reactions;
-                foreach (var r in local) if (!r.Everywhere) AddChoice(rows, r);
-                return rows.AsReadOnly();
+            var rows = new List<FlowPreviewChoice>();
+            if (_flow == null || !show) return rows.AsReadOnly();
+            foreach (var r in FlowScope.In(_flow, NodeId, Recovery)) AddChoice(rows, r);
+            return rows.AsReadOnly();
+        }
+
+        internal int InactiveCount
+        {
+            get
+            {
+                if (_flow == null || Stage == FlowPreviewStage.Unavailable || Stage == FlowPreviewStage.Stopped) return 0;
+                int disabled;
+                FlowScope.In(_flow, NodeId, Recovery, out disabled);
+                var shown = _state.BlockedEntry.Length == 0 ? null : _flow.FindReaction(_state.BlockedEntry);
+                if (shown != null && (shown.Off || shown.StallAfterMinutes < 0 || shown.Everywhere) && disabled > 0) disabled--;
+                return disabled;
+            }
         }
         private void AddChoice(List<FlowPreviewChoice> rows, Reaction r)
         {
-            if (r.Off || r.StallAfterMinutes == -1) return;
-            string why = !r.IsReady ? "Faltam imagem ou ação configuradas; a execução não observa esta reação." : "";
-            if (why.Length == 0 && !HasReadableImage(r)) why = "Nenhuma imagem pôde ser lida.";
-            if (why.Length == 0 && r.Act == "macro")
-            {
-                var m = MacroOf(r.Macro);
-                if (m == null || m.Unavailable.Length > 0) why = m == null ? "Macro de resposta ausente." : m.Unavailable;
-            }
-            if (why.Length == 0 && r.StallAfterMinutes > 0) why = RecoveryConfigurationProblem(r);
+            string why = EntryConfigurationProblem(r);
             if (why.Length == 0 && r.StallAfterMinutes > 0 && _state.Recoveries >= _flow.MaxRecoveries)
                 why = "O cenário já atingiu o limite de recuperações desta rodada.";
-            string detail = r.Everywhere ? "Fluxo todo · olhada antes das da caixa" : "Desta caixa";
+            string detail = r.Everywhere ? "Fluxo todo · antes das reações locais" : "Desta etapa";
             if (r.StallAfterMinutes > 0) detail += " · sem progresso por " + r.StallAfterMinutes + " min";
+            if (why.Length == 0 && ImageWarning(r.Id).Length > 0) detail += " · " + ImageWarning(r.Id);
             rows.Add(new FlowPreviewChoice(r, ReactionName(r), detail, why));
         }
-        private static string RecoveryConfigurationProblem(Reaction trigger)
+        private string DestinationProblem(Reaction r)
         {
-            if (trigger.ActDelayMs != 0) return "A execução recusa espera antes de iniciar a recuperação.";
-            bool returns = false;
-            var pending = new Stack<FlowNode>(); pending.Push(trigger.Next);
-            while (pending.Count > 0)
-            {
-                var node = pending.Pop();
-                if (node == null || !node.IsWatch || node.Reactions == null || node.Reactions.Count == 0)
-                    return "A recuperação precisa de caixas de espera com reações visuais ensinadas.";
-                foreach (var r in node.Reactions)
-                {
-                    if (r.Off) continue;
-                    if (!r.IsReady || r.StallAfterMinutes != 0 || r.Everywhere || r.Where == "all" || r.Act == "macro" ||
-                        r.ActDelayMs != 0 || r.Then == "restart" || (r.Act == "clicks" && (r.Clicks.Count != 1 || r.Images.Count != 1)))
-                        return "A execução recusa este ramo: recuperação só observa ou usa um clique ensinado por tela, sem macros nem recomeço cego.";
-                    if (r.Then == "back")
-                    {
-                        if (r.Act != "none" || !string.IsNullOrEmpty(r.BackTo))
-                            return "O retorno da recuperação deve reconhecer o principal sem clicar.";
-                        returns = true;
-                    }
-                    if (r.Then == "switch") pending.Push(r.Next);
-                }
-            }
-            return returns ? "" : "A recuperação precisa reconhecer o retorno ao principal.";
+            if (r.Then != "switch" || r.Next == null || r.Next.IsWatch) return "";
+            var dest = MacroOf(r.Next.Macro);
+            return dest == null ? "Escolha o macro da próxima etapa." : dest.Unavailable;
         }
-        private bool HasReadableImage(Reaction r)
+        // Only dimensions are needed. The pixel limit for storing a guide
+        // photo does not limit a game window or an Android display.
+        private static Size RecordedViewSize(Macro main)
         {
-            bool readable;
-            if (_pictures.TryGetValue(r.Id, out readable)) return readable;
-            readable = false;
+            if (main == null) return Size.Empty;
+            int w = main.WindowWidth, h = main.WindowHeight;
+            if (!main.IsDesktop)
+            {
+                var parts = (main.Resolution ?? "").ToLowerInvariant().Split('x');
+                if (parts.Length != 2 || !int.TryParse(parts[0], out w) || !int.TryParse(parts[1], out h)) return Size.Empty;
+            }
+            return w > 0 && h > 0 && w <= Macro.MaxCoordinate && h <= Macro.MaxCoordinate ? new Size(w, h) : Size.Empty;
+        }
+
+        // ImageFind only considers pictures with a compatible aspect ratio.
+        // An unknown game size cannot disqualify an otherwise readable image.
+        private int FirstUsableImage(Reaction r)
+        {
+            int first;
+            if (_pictures.TryGetValue(r.Id, out first)) return first;
+            first = -1;
+            var skipped = new List<string>();
             for (int i = 0; i < r.Images.Count; i++)
-                using (var picture = LoadImage(r, i)) if (picture != null) { readable = true; break; }
-            _pictures[r.Id] = readable;
-            return readable;
+            {
+                var im = r.Images[i];
+                if (!_recordedSize.IsEmpty && im != null && im.RefW > 0 && im.RefH > 0 &&
+                    !WindowGeometry.HasCompatibleAspectRatio(new Rectangle(0, 0, im.RefW, im.RefH), new Rectangle(Point.Empty, _recordedSize)))
+                {
+                    skipped.Add((i + 1).ToString());
+                    continue;
+                }
+                if (first < 0)
+                    using (var picture = LoadImage(r, i)) if (picture != null) first = i;
+            }
+            if (skipped.Count > 0)
+                _skippedImages[r.Id] = (skipped.Count == 1 ? "Imagem " : "Imagens ") + string.Join(", ", skipped) +
+                    (skipped.Count == 1 ? " ignorada" : " ignoradas") + " por proporção diferente de " + _recordedSize.Width + "×" + _recordedSize.Height + ".";
+            _pictures[r.Id] = first;
+            return first;
+        }
+        internal int DisplayImage(Reaction r) { return Math.Max(0, FirstUsableImage(r)); }
+        internal string ImageWarning(string id)
+        {
+            string warning;
+            return _skippedImages.TryGetValue(id, out warning) ? warning : "";
         }
         private static Bitmap LoadImage(Reaction r, int index)
         {
@@ -369,15 +408,7 @@ namespace MacroTouch
         internal Bitmap LoadCurrentImage(int index) { return LoadImage(CurrentReaction, index); }
         internal ReadOnlyCollection<Point> ClickPointsOnCrop(int index)
         {
-            var points = new List<Point>();
-            var r = CurrentReaction;
-            if (Stage != FlowPreviewStage.Action || r == null || r.Act != "clicks" || index < 0 || index >= r.Images.Count) return points.AsReadOnly();
-            var im = r.Images[index];
-            if (r.ClickRefW != im.RefW || r.ClickRefH != im.RefH) return points.AsReadOnly();
-            foreach (var c in r.Clicks)
-                if (c.X >= im.X && c.Y >= im.Y && c.X < im.X + im.W && c.Y < im.Y + im.H)
-                    points.Add(new Point(c.X - im.X, c.Y - im.Y));
-            return points.AsReadOnly();
+            return CropPoints(Stage == FlowPreviewStage.Action ? CurrentReaction : null, index);
         }
 
         internal bool Choose(string reactionId)
@@ -403,16 +434,18 @@ namespace MacroTouch
                 else if (r.Then == "switch")
                 {
                     if (r.StallAfterMinutes > 0) { next.Recovery = true; next.Recoveries++; }
-                    Enter(next, r.Next.Id, true);
+                    Enter(next, r.Next.Id, true, r.StallAfterMinutes == 0);
                 }
                 else if (r.Then == "restart") Enter(next, _state.Node, true);
-                else if (r.Then == "back") { next.Recovery = false; Enter(next, r.BackTo ?? "", true); }
+                else if (r.Then == "back") { next.Recovery = false; Enter(next, r.BackTo ?? "", true, true); }
                 else { next.Stage = FlowPreviewStage.Waiting; next.Reaction = ""; next.Notice = ""; }
             }
             Push(next); return true;
         }
-        private void Enter(State state, string id, bool arrival)
+        private void Enter(State state, string id, bool arrival, bool waitForClear = false)
         {
+            state.WaitForClear = waitForClear;
+            state.KeepStageSelection = false;
             state.Node = id ?? ""; state.Reaction = ""; state.Completed = false; state.Arrival = arrival;
             state.BlockedEntry = state.BlockedReason = ""; state.ArrivalNote = "";
             var n = _flow.FindNode(state.Node);
@@ -470,9 +503,10 @@ namespace MacroTouch
         internal bool GuidedChoose(string reactionId)
         {
             foreach (var c in GuidedChoices)
-                if (c.Id == reactionId) { _state = _state.Copy(); _state.Reaction = reactionId; return true; }
+                if (c.Id == reactionId) { _state = _state.Copy(); _state.Reaction = reactionId; _state.KeepStageSelection = false; return true; }
             return false;
         }
+        internal bool KeepStageSelection { get { return _state.KeepStageSelection; } }
         internal bool GuidedCanAdvance { get { var c = GuidedSelectedChoice; return c != null && c.Enabled; } }
         internal string GuidedUnavailable
         {
@@ -482,7 +516,7 @@ namespace MacroTouch
                 var c = GuidedSelectedChoice; return c == null ? "" : c.Unavailable;
             }
         }
-        internal string GuidedNotice { get { return _state.Notice; } }
+        internal string GuidedNotice { get { return _state.Notice.Length > 0 ? _state.Notice : _startWarning ?? ""; } }
         internal string GuidedArrivalText
         {
             get
@@ -503,11 +537,11 @@ namespace MacroTouch
             get
             {
                 if (Stage == FlowPreviewStage.Unavailable || Stage == FlowPreviewStage.Stopped) return _state.Notice;
-                string text = IsWatch ? "Espera as reações desta caixa, sem rodar macro." :
+                string text = IsWatch ? "Aguarda as reações desta etapa sem rodar um macro." :
                     Once ? (_state.Completed ? "Terminou sua execução única e continua aguardando as reações." :
-                        "Executa uma vez e observa as reações; ao terminar, continua aguardando.") :
-                        "Repete o macro enquanto olha as reações. Uma delas pode tirar o fluxo desta caixa.";
-                if (Recovery) text += "\r\nRecuperação em andamento neste cenário; reações do fluxo todo ficam suspensas.";
+                        "Executa uma vez e observa as reações durante o macro. Ao terminar, continua aguardando.") :
+                        "Repete o macro e observa as reações. Uma delas pode mudar a etapa.";
+                if (Recovery) text += "\r\nDurante a recuperação, as reações do fluxo todo ficam suspensas.";
                 return text;
             }
         }
@@ -520,6 +554,7 @@ namespace MacroTouch
                     "Após " + Count(r.StallAfterMinutes, "minuto ativo", "minutos ativos") + " sem progresso, reconhece " + (r.Images.Count == 1 ? "a imagem ensinada" : "uma das imagens ensinadas") + " para iniciar a recuperação." :
                     (r.Images.Count == 1 ? "Reconhece a imagem ensinada para “" : "Reconhece uma das " + r.Images.Count + " imagens ensinadas para “") + ReactionName(r) + "”.";
                 text += "\r\nBusca " + (r.Where == "all" ? "na tela toda" : "perto da posição ensinada") + " · mínimo " + r.MinScore + "%.";
+                if (ImageWarning(r.Id).Length > 0) text += "\r\n" + ImageWarning(r.Id);
                 if (r.StallAfterMinutes > 0)
                     text += "\r\nRecuperação: até " + r.RecoveryMaxMinutes + " min; limite de " + _flow.MaxRecoveries + " por rodada. O retorno precisa reconhecer o principal.";
                 return text;
@@ -597,7 +632,11 @@ namespace MacroTouch
         { return LoadImage(_flow == null ? null : _flow.FindReaction(reactionId), index); }
         internal ReadOnlyCollection<Point> GuidedClickPointsOnCrop(int index)
         {
-            var points = new List<Point>(); var r = CurrentReaction;
+            return CropPoints(CurrentReaction, index);
+        }
+        internal static ReadOnlyCollection<Point> CropPoints(Reaction r, int index)
+        {
+            var points = new List<Point>();
             if (r == null || r.Act != "clicks" || index < 0 || index >= r.Images.Count) return points.AsReadOnly();
             var im = r.Images[index];
             if (r.ClickRefW != im.RefW || r.ClickRefH != im.RefH) return points.AsReadOnly();
@@ -616,14 +655,14 @@ namespace MacroTouch
             else if (r.Then == "switch")
             {
                 if (r.StallAfterMinutes > 0) { next.Recovery = true; next.Recoveries++; }
-                Enter(next, r.Next.Id, true);
+                Enter(next, r.Next.Id, true, r.StallAfterMinutes == 0);
             }
             else if (r.Then == "restart") Enter(next, NodeId, true);
-            else if (r.Then == "back") { next.Recovery = false; Enter(next, r.BackTo, true); }
+            else if (r.Then == "back") { next.Recovery = false; Enter(next, r.BackTo, true, true); }
             else
             {
                 next.Stage = IsWatch || _state.Completed ? FlowPreviewStage.Waiting : FlowPreviewStage.Macro;
-                next.Reaction = ""; next.Arrival = false;
+                next.Reaction = ""; next.Arrival = next.WaitForClear = false;
                 next.Notice = "Retomada de “" + ContextName + "”: " + GuidedDestinationText;
             }
             Push(next); return true;
@@ -671,7 +710,7 @@ namespace MacroTouch
                 var n = Node;
                 if (n == null) return "macro principal";
                 var into = _flow.ReactionInto(n.Id);
-                return (n.IsWatch ? "espera" : "caixa") + (into == null ? "" : " · entra pelo " + ReactionName(into));
+                return (n.IsWatch ? "espera" : "etapa") + (into == null ? "" : " · entrada por " + ReactionName(into));
             }
         }
 
@@ -692,12 +731,16 @@ namespace MacroTouch
             get
             {
                 if (Stage == FlowPreviewStage.Unavailable || Stage == FlowPreviewStage.Stopped) return _state.Notice;
-                int k = GuidedChoices.Count;
-                string text;
-                if (IsWatch) text = k == 0 ? "Nada roda aqui e não há reação: se chegar aqui, o fluxo fica parado." : "Nada roda aqui: espera " + (k == 1 ? "a imagem ao lado." : "uma das " + k + " imagens ao lado.");
-                else if (k == 0) text = Once ? "Roda uma vez. Depois não há nenhuma imagem para olhar." : "Repete até você parar: não há nenhuma imagem para olhar.";
-                else text = Once ? "Roda uma vez e fica olhando " + (k == 1 ? "a imagem ao lado." : "as " + k + " imagens ao lado.") : "Repete até " + (k == 1 ? "a imagem ao lado aparecer." : "uma das " + k + " imagens aparecer.");
-                if (Recovery) text += " Recuperação em andamento: as reações do fluxo todo ficam suspensas.";
+                bool active = false;
+                foreach (var c in GuidedChoices) if (c.Enabled) { active = true; break; }
+                if (!active)
+                    return IsWatch ? "Não há reação disponível para sair desta espera." :
+                        Once ? "Roda uma vez e fica à espera, sem reação disponível." : "O macro repete sem reação disponível.";
+                string text = GuidedNowText;
+                if (_state.WaitForClear)
+                    text += _flow.ActiveGuardUsed
+                        ? " As reações locais aguardam duas leituras sem a imagem anterior."
+                        : " Se a imagem anterior continuar visível, as reações locais podem esperar até 10 s.";
                 return text;
             }
         }
@@ -725,15 +768,17 @@ namespace MacroTouch
                 return wait + (m == null ? "macro ausente" : m.Unavailable.Length > 0 ? m.Unavailable : m.SummaryText + ", uma vez");
             }
             if (r.Act == "none") return wait + "não envia nada ao jogo";
-            return wait + (r.Clicks.Count == 1 ? "no ponto marcado na imagem" : "nos " + r.Clicks.Count + " pontos marcados, na ordem");
+            return wait + (r.Where == "all" ? "posição fixa, mesmo se a imagem mudar de lugar" :
+                r.Clicks.Count == 1 ? "no ponto gravado" : "nos pontos gravados, em ordem");
         }
 
         // "precisão 85% · perto do lugar".
         internal string ChoiceWhereText(string id)
         {
             var r = ReactionOf(id); if (r == null) return "";
-            return "precisão " + r.MinScore + "% · " + (r.Where == "all" ? "na tela toda" : "perto do lugar") +
-                   (r.Images.Count > 1 ? " · " + r.Images.Count + " imagens (vale qualquer uma)" : "");
+            if (r.StallAfterMinutes > 0) return r.StallAfterMinutes + " min sem progresso · até " + r.RecoveryMaxMinutes + " min para voltar";
+            return "mínimo " + r.MinScore + "% · " + (r.Where == "all" ? "tela toda" : "perto do recorte") +
+                   (r.Images.Count > 1 ? " · " + r.Images.Count + " imagens" + (ImageWarning(id).Length > 0 ? "" : " (vale qualquer uma)") : "");
         }
 
         // Where it leads, in the tile's words: a box's name, "continua aqui"...
@@ -751,7 +796,7 @@ namespace MacroTouch
         internal bool IsLineStep(string id)
         {
             var r = ReactionOf(id);
-            return r != null && _flow.Line().NumberOf(r) > 0;
+            return r != null && _flow.Line(true).NumberOf(r) > 0;
         }
 
         // Whether following it shows another box (Seguir).
@@ -785,11 +830,68 @@ namespace MacroTouch
             return a;
         }
 
+        // A shortcut from the map should preserve the route back. Traverse
+        // the same choices as the guided preview, stopping at a blocked edge.
+        internal void OpenSelection(string nodeId, string reactionId)
+        {
+            Restart();
+            if (_flow == null || Stage == FlowPreviewStage.Unavailable) return;
+            var route = new List<string>();
+            if (!FindAncestry(_flow, nodeId, route))
+            {
+                _state.KeepStageSelection = true;
+                _state.Notice = "A etapa escolhida não existe mais. Confira o mapa atualizado.";
+                return;
+            }
+            if (!string.IsNullOrEmpty(nodeId)) route.Add(nodeId);
+            for (int i = 1; i < route.Count; i++)
+            {
+                var entry = _flow.ReactionInto(route[i]);
+                if (entry == null || !SelectFromMap(entry.Id) || !GuidedAdvance())
+                {
+                    _state.KeepStageSelection = string.IsNullOrEmpty(ReactionId);
+                    _state.Notice = "A prévia parou na entrada desta etapa. " + GuidedUnavailable;
+                    return;
+                }
+            }
+            if (string.IsNullOrEmpty(reactionId)) _state.KeepStageSelection = true;
+            else if (!SelectFromMap(reactionId))
+            {
+                _state.KeepStageSelection = true;
+                _state.Notice = "A reação escolhida não está mais nesta etapa.";
+            }
+        }
+
+        private bool SelectFromMap(string id)
+        {
+            if (GuidedChoose(id)) return true;
+            var r = _flow.FindReaction(id);
+            if (r == null || (_flow.NodeOf(id) ?? "") != NodeId) return false;
+            if (r.Everywhere && !r.Off && r.StallAfterMinutes >= 0)
+            {
+                // A general reaction can be suspended at the start only.
+                // Walk real choices to its nearest available stage so Back
+                // still follows the route and no other reaction is selected.
+                var path = FlowScope.PathToGlobal(_flow, r, x => EntryConfigurationProblem(x).Length == 0);
+                if (path != null)
+                {
+                    foreach (var step in path)
+                        if (!GuidedChoose(step) || !GuidedAdvance()) return false;
+                    _state.Notice = "Esta reação geral está suspensa no início. A prévia abriu em “" + ContextName + "”, onde ela vale.";
+                    return GuidedChoose(id);
+                }
+                _state.BlockedReason = "Esta reação geral está suspensa no início e não há uma etapa acessível onde ela esteja ativa.";
+            }
+            else _state.BlockedReason = EntryConfigurationProblem(r);
+            _state.BlockedEntry = id;
+            return GuidedChoose(id);
+        }
+
         internal FlowPreviewBookmark CreateBookmark()
         {
             var ancestors = new List<string>();
             FindAncestry(_flow, NodeId, ancestors);
-            return new FlowPreviewBookmark(NodeId, ReactionId, ancestors, _state.Arrival, _state.Completed, _state.Recoveries);
+            return new FlowPreviewBookmark(NodeId, ReactionId, ancestors, _state.Arrival, _state.Completed, _state.Recoveries, _state.WaitForClear);
         }
         internal void RestoreBookmark(FlowPreviewBookmark bookmark)
         {
@@ -821,16 +923,16 @@ namespace MacroTouch
             var fresh = new State();
             // Derive recovery ownership from the NEW tree rather than trusting
             // a stale flag if editing moved or removed a recovery branch.
-            foreach (var r in _flow.AllReactions())
-                if (r.StallAfterMinutes > 0 && Flow.InBranchOf(r, target)) { fresh.Recovery = true; break; }
+            fresh.Recovery = FlowScope.InRecovery(_flow, target);
             fresh.Recoveries = Math.Max(fresh.Recovery ? 1 : 0, Math.Min(bookmark.Recoveries, 5));
-            Enter(fresh, target, !fallback && bookmark.Arrival);
+            Enter(fresh, target, !fallback && bookmark.Arrival, !fallback && bookmark.WaitForClear);
             fresh.BlockedEntry = forcedReaction; fresh.BlockedReason = entryProblem;
             var targetNode = _flow.FindNode(target);
             if (!fallback && bookmark.Completed && (targetNode == null || !targetNode.IsWatch) && fresh.Stage != FlowPreviewStage.Unavailable)
             { fresh.Completed = true; fresh.Stage = FlowPreviewStage.Waiting; }
             _state = fresh; _history.Clear();
             bool selected = forcedReaction.Length > 0 ? GuidedChoose(forcedReaction) : !fallback && GuidedChoose(bookmark.ReactionId);
+            if (!selected && bookmark.ReactionId.Length > 0) _state.KeepStageSelection = true;
             string message = entryProblem.Length > 0 ? "O caminho anterior não está disponível nesta configuração. Voltamos à entrada impedida: " + entryProblem :
                 fallback ? "A caixa de antes deixou de existir. A prévia voltou para a caixa mais próxima que ainda existe." :
                 bookmark.ReactionId.Length > 0 && !selected ? "A reação de antes não está disponível nesta caixa. Escolha outro caminho." :
@@ -842,14 +944,19 @@ namespace MacroTouch
             if (r == null) return "O gatilho de entrada não existe mais.";
             if (r.Off) return "Esta reação foi desligada e não pode abrir a ramificação.";
             if (r.StallAfterMinutes < 0) return "Esta recuperação está desativada.";
-            if (!r.IsReady) return "Faltam imagem ou ação configuradas para entrar na ramificação.";
-            if (!HasReadableImage(r)) return "Nenhuma imagem da entrada pôde ser lida.";
+            string target;
+            if (_targetProblems.TryGetValue(r.Id, out target)) return target;
+            if (!r.HasImage) return "Escolha a imagem que ativa esta reação.";
+            if (FirstUsableImage(r) < 0)
+                return ImageWarning(r.Id).Length == 0 ? "Nenhuma imagem pôde ser lida. Capture a imagem novamente."
+                    : ImageWarning(r.Id) + " Não há recorte compatível para usar.";
+            if (!r.IsReady) return r.Act == "macro" ? "Escolha o macro desta reação." : "Marque o ponto do clique.";
             if (r.Act == "macro")
             {
                 var m = MacroOf(r.Macro);
                 if (m == null || m.Unavailable.Length > 0) return m == null ? "Macro de resposta ausente." : m.Unavailable;
             }
-            return r.StallAfterMinutes > 0 ? RecoveryConfigurationProblem(r) : "";
+            return r.StallAfterMinutes > 0 ? Flow.RecoveryBranchProblem(r) ?? "" : DestinationProblem(r);
         }
         private static bool FindAncestry(Flow flow, string id, List<string> path)
         {

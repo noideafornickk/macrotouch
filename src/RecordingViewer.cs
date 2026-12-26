@@ -94,6 +94,7 @@ namespace MacroTouch
         private readonly MacroField _actMacro = new MacroField();   // 3.5.4: the list of Trocar
         private readonly List<LibraryEntry> _actMacros;
         private string _actNow = "clicks", _actFile = "";
+        private string _actProblem;
         private bool _actSyncing;
         // 3.5.2: "Gravar um macro novo", second in the list (not from the
         // reaction's window, which has to close first), and chosen.
@@ -131,15 +132,16 @@ namespace MacroTouch
         public string TargetNode
         {
             get { return _targetNode; }
-            set
-            {
-                string v = value ?? "";
-                _asked = v.StartsWith(StepTarget, StringComparison.Ordinal) ? StepTarget
-                       : v.StartsWith(LineTarget, StringComparison.Ordinal) ? LineTarget : "";
-                _targetNode = v.Substring(_asked.Length);
-                _place = DefaultPlace();
-                if (_built) { FillTargets(); ShowSide(); }
-            }
+            set { SetTarget(value, null); }
+        }
+        internal void SetTarget(string target, string expectedAfter)
+        {
+            string v = target ?? "";
+            _asked = v.StartsWith(StepTarget, StringComparison.Ordinal) ? StepTarget
+                   : v.StartsWith(LineTarget, StringComparison.Ordinal) ? LineTarget : "";
+            _targetNode = v.Substring(_asked.Length);
+            _place = DefaultPlace(expectedAfter);
+            if (_built) { FillTargets(); ShowSide(); }
         }
         private string _targetNode = "";
 
@@ -156,10 +158,24 @@ namespace MacroTouch
         // was asked for, or preferred and it stops no macro (a flow whose main
         // has one reaction that continues it is not a line: the main would stop
         // after it); else the box chosen on the page, or the main.
-        private string DefaultPlace()
+        private string DefaultPlace(string expectedAfter = null)
         {
             bool open = _line != null && _line.Open;
-            if (open && (_asked == StepTarget || (_asked == LineTarget && !FlowsPage.LineEndStopsMacro(_flow, _line)))) return StepTarget;
+            if (_asked == StepTarget)
+            {
+                // A first recording may have taken minutes. A new line ending
+                // elsewhere is not the step requested on the map.
+                if (!open) return null;
+                string after = _line.EndAfter == null ? "" : _line.EndAfter.Id;
+                if (expectedAfter != null && expectedAfter != after) return null;
+                string end = _line.EndNode ?? _flow.NodeOf(_line.EndAfter.Id);
+                return (end ?? "") == _targetNode ? StepTarget : null;
+            }
+            if (_asked == LineTarget)
+            {
+                if (open && !FlowsPage.LineEndStopsMacro(_flow, _line)) return StepTarget;
+                if (_flow != null && FlowScope.BlockedPath(_flow, _targetNode) != null) return null;
+            }
             // A box that is gone stays chosen: the side says so (it never falls
             // into the main without a word).
             return _targetNode;
@@ -309,6 +325,7 @@ namespace MacroTouch
                 _actRecordNew = _actRecordOffered && _actMacro.SelectedIndex == 1;
                 int k = _actMacro.SelectedIndex - FirstMacroItem;
                 _actFile = !_actRecordNew && k >= 0 && k < _actMacros.Count ? FlowLibrary.MacroFileOf(_actMacros[k].Path) ?? "" : "";
+                CheckActMacro(_flow);
                 ShowSide();
             };
             _again.Click += delegate { Rerecord(); };
@@ -352,7 +369,7 @@ namespace MacroTouch
             Location = new Point(wa.Left + (wa.Width - Width) / 2, wa.Top + (wa.Height - Height) / 2);
             ApplyChrome(theme, settings);
 
-            _line = _flow == null ? null : _flow.Line();
+            _line = _flow == null ? null : _flow.Line(true);
             _place = DefaultPlace();
             _strip.Pins = Pins();
             _built = true;
@@ -593,7 +610,7 @@ namespace MacroTouch
         // the list it joins there. Null: that branch is not in the flow any more.
         private List<Reaction> TargetList(Flow f)
         {
-            if (f == null) return null;
+            if (f == null || _place == null) return null;
             return string.IsNullOrEmpty(PlaceNode) ? f.Reactions : f.ReactionsOf(PlaceNode);
         }
 
@@ -931,6 +948,7 @@ namespace MacroTouch
         // marked stay (faint), for a way back to it.
         private void ApplyAct()
         {
+            CheckActMacro(_flow);
             bool clicking = _mode == Mode.Clicks && _actNow == "clicks";
             _marks.AllowClicks = clicking;
             _marks.FaintClicks = _mode == Mode.Clicks && !clicking;
@@ -944,10 +962,19 @@ namespace MacroTouch
             return null;
         }
 
+        // Check a selection on the actual file, not the entry's cached
+        // metadata. Never reload files on paint or while moving the mouse.
+        private void CheckActMacro(Flow flow)
+        {
+            _actProblem = _actNow != "macro" || _actRecordNew || _actFile.Length == 0 ? null
+                : flow == null ? "Não consegui ler o fluxo."
+                : FlowsPage.CheckActMacro(flow.Main, _actFile);
+        }
+
         // Whether what it does is complete: clicks marked, a macro chosen, or nothing.
         private bool ActReady
         {
-            get { return _actNow == "macro" ? _actFile.Length > 0 || _actRecordNew : _actNow == "none" || _marks.Clicks.Count > 0; }
+            get { return _actNow == "macro" ? (_actFile.Length > 0 && _actProblem == null) || _actRecordNew : _actNow == "none" || _marks.Clicks.Count > 0; }
         }
 
         // For the tests.
@@ -982,6 +1009,14 @@ namespace MacroTouch
         internal string Save()
         {
             if (_mode != Mode.Clicks || _cutFrame == null) return "nada para salvar";
+            Flow f = null;
+            if (_actNow == "macro" && !_actRecordNew && _actFile.Length > 0)
+            {
+                try { f = Flow.Load(_flowPath); }
+                catch (Exception ex) { Say("Não consegui ler o fluxo: " + ex.Message); return ex.Message; }
+                CheckActMacro(f);
+                if (_actProblem != null) { ShowSide(); return _actProblem; }
+            }
             // 3.5.1: what it does, complete (Salvar is off until it is).
             if (!ActReady) { ShowSide(); return "ação incompleta"; }
             string why;
@@ -1012,9 +1047,9 @@ namespace MacroTouch
                 if (kept != null) { Say("Não consegui pôr esta gravação no fluxo: " + kept); return kept; }
                 _kept = true;
                 FillBanner();
+                f = null; // linking changed the flow on disk
             }
-            Flow f;
-            try { f = Flow.Load(_flowPath); }
+            try { if (f == null) f = Flow.Load(_flowPath); }
             catch (Exception ex) { Say("Não consegui ler o fluxo: " + ex.Message); return ex.Message; }
             if (f == null) { Say("Não consegui ler o fluxo."); return "fluxo ilegível"; }
             Reaction r;
@@ -1030,6 +1065,7 @@ namespace MacroTouch
                     // 3.5.2: nothing of it changes until its new macro exists.
                     RecordMacroFor = new MacroForReaction
                     {
+                        Expected = FlowRecordTarget.ReactionBinding(_flow, _flow.FindReaction(_editId)),
                         ReactionId = r.Id,
                         Pending = new ReactionChange
                         {
@@ -1052,7 +1088,11 @@ namespace MacroTouch
                 r.Images.Add(image);
                 if (OnLine)
                 {
-                    // 3.5.5: the line's next step, on the line as the file has it now.
+                    if (!FlowsPage.SameRoute(_line, f.Line(true)))
+                    {
+                        Say("O fim do fluxo mudou. Abra a gravação novamente e escolha onde criar a reação.");
+                        return "linha alterada";
+                    }
                     string lineWhy = FlowsPage.CannotAddAtLineEnd(f);
                     if (lineWhy != null) { Say(lineWhy); return "cheio"; }
                     if (!f.AddAtLineEnd(r)) { Say("A linha do fluxo não tem mais fim (ela mudou na página)."); return "linha sem fim"; }
@@ -1092,7 +1132,10 @@ namespace MacroTouch
             catch (Exception ex) { Say("Não consegui salvar o fluxo: " + ex.Message); return ex.Message; }
             SavedReactionId = r.Id;
             if (one) _replaced = _editImage;
-            if (recordMacro) RecordMacroFor = new MacroForReaction { ReactionId = r.Id, NewReaction = true };
+            if (recordMacro) RecordMacroFor = new MacroForReaction
+            {
+                ReactionId = r.Id, NewReaction = true, Expected = FlowRecordTarget.ReactionBinding(f, r)
+            };
             // 3.5.5: a new one (not one cut again, nor one whose macro is
             // recorded next): the window stays, for the next step.
             if (_editId.Length > 0 || recordMacro) { Close(); return null; }
@@ -1102,7 +1145,7 @@ namespace MacroTouch
             _close.Caption = "Concluir";
             _close.Icon = Icons.Check;
             _close.Role = ButtonRole.Success;
-            int step = f.Line().NumberOf(r);
+            int step = f.Line(true).NumberOf(r);
             AfterNewSaved(f, step > 0 ? "Passo " + step + " salvo" + (name.Length > 0 && name != "Passo " + step ? " (" + name + ")" : "")
                            : (r.Everywhere ? "Reação extra salva" : "Reação salva") + (name.Length > 0 ? " (" + name + ")" : ""));
             return null;
@@ -1113,7 +1156,7 @@ namespace MacroTouch
         private void AfterNewSaved(Flow f, string what)
         {
             _flow = f;
-            _line = f.Line();
+            _line = f.Line(true);
             InvalidateSearch();
             _mode = Mode.Browse;
             _frame.Cutting = false;
@@ -1147,17 +1190,18 @@ namespace MacroTouch
         private void Say(string text) { _note.Text = text ?? ""; LayoutSide(); }
 
         // The branch chosen on the page is no longer in the flow.
-        private bool TargetGone { get { return !OnLine && !IsGlobal && !string.IsNullOrEmpty(PlaceNode) && (_flow == null || _flow.FindNode(PlaceNode) == null); } }
+        private bool TargetGone { get { return _place == null || (!OnLine && !IsGlobal && !string.IsNullOrEmpty(PlaceNode) && (_flow == null || _flow.FindNode(PlaceNode) == null)); } }
 
         // Why no other reaction fits where the new ones go.
         private string FullText()
         {
+            if (_place == null) return "O destino mudou. Escolha onde criar a reação.";
             if (OnLine) return FlowsPage.CannotAddAtLineEnd(_flow) ?? "";   // 3.5.5
             if (IsGlobal) return FlowsPage.CannotAddGlobal(_flow) ?? "";   // 3.5.6
             if (FlowsPage.TotalFull(_flow)) return "O fluxo já tem " + Flow.MaxAllReactions + " reações, o máximo de um fluxo.";
             if (string.IsNullOrEmpty(PlaceNode)) return "O fluxo já tem " + Flow.MaxReactions + " reações no principal, o máximo.";
             var n = _flow == null ? null : _flow.FindNode(PlaceNode);
-            if (n == null) return "Essa ramificação não está mais no fluxo.";
+            if (n == null) return "Essa ramificação não está mais no fluxo. Escolha onde criar a reação.";
             return "O " + FlowsPage.NodeName(n) + " já tem " + Flow.MaxReactions + " reações, contando as que valem no fluxo todo: o máximo.";
         }
 
@@ -1410,6 +1454,7 @@ namespace MacroTouch
                         _verdict.Set(VerdictBox.Kind.Ok, _editId.Length > 0
                             ? "Ao salvar, o app vai ao Controle gravar o macro novo. A reação só muda quando ele estiver gravado: se você desistir, ela fica como estava."
                             : "Ao salvar, a reação entra no fluxo e o app vai ao Controle gravar o macro dela. Se você desistir, ela fica sem macro.");
+                    else if (_actProblem != null) _verdict.Set(VerdictBox.Kind.Warn, _actProblem);
                     else if (m != null) _verdict.Set(VerdictBox.Kind.Ok, "Quando " + when + " aparecer, a reação roda o " + m.Name + ".");
                     else if (_actMacros.Count == 0) _verdict.Set(VerdictBox.Kind.Warn, _actRecordOffered
                         ? "Não há na Biblioteca um macro do mesmo tipo do principal: escolha Gravar um macro novo, na lista."

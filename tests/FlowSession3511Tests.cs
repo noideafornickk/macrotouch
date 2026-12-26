@@ -10,6 +10,8 @@ namespace MacroTouch.Tests
     {
         private static void RunFlowSession3511Tests()
         {
+            Run("revisão global: botão da pílula repete o fluxo exibido com uma vaga", TestDisplayedFlowReplay);
+            Run("revisão global: voltar do ensaio abre o mapa fora da pílula", TestReturnFromCompactRehearsal);
             Run("3.5.11 sessao: fluxo roda sem trocar escolha ou persistencia do Controle", TestFlowChoicePreserved3511);
             Run("3.5.11 sessao: atalho contextual inicia fluxo e para mesmo em outra pagina", TestFlowContextKey3511);
             Run("3.5.11 sessao: PC usa canal existente e deixa emulador independente", TestFlowChannels3511);
@@ -21,6 +23,42 @@ namespace MacroTouch.Tests
             Run("3.5.11 sessao: inicio interrompido limpa Rodar Ensaiar e Gravar rodada", TestFlowStartRollback3511);
             Run("3.5.11 sessao: capturas antigas nao atingem fluxo ou Controle devolvido", TestFlowCaptureGeneration3511);
             Run("3.5.11 shell: paginas cabem na area util a 100 125 150 sem mudar Controle", TestFlowShellWidth3511);
+        }
+
+        private static void TestReturnFromCompactRehearsal()
+        {
+            WithLiveGame358(true, delegate(MainForm form, QuietForm game, ScriptedView view)
+            {
+                string path = FlowLibrary.Save(LiveFlow358("posicionamento 1.json"), "Voltar do ensaio");
+                var type = typeof(MainForm).GetNestedType("Rehearsal", System.Reflection.BindingFlags.NonPublic);
+                var rehearsal = Activator.CreateInstance(type, new object[] { form, 0, path, true });
+                InvokeForm(form, "EnterCompact", new Type[0]);
+                CallHidden(rehearsal, "ActOn", "back");
+                Assert(!FormField<bool>(form, "_compact") && FormField<string>(form, "_page") == "fluxos", "a página ficou escondida atrás da pílula");
+                Equal(Path.GetFileName(path), ((IPageHost)form).Settings.PreparedFlow, "o retorno preparou outro fluxo");
+            });
+        }
+        private static void TestDisplayedFlowReplay()
+        {
+            WithLiveGame358(true, delegate(MainForm form, QuietForm game, ScriptedView view)
+            {
+                var host = (IPageHost)form;
+                string original = MacroLibrary.PathFor("portal 2");
+                InvokeForm(form, "LoadIntoSelected", new[] { typeof(string) }, original);
+                var path = FlowLibrary.Save(LiveFlow358("posicionamento 1.json"), "Fluxo da pílula");
+                string why;
+                Assert(host.RunFlow(path, out why), "não iniciou o cenário: " + why);
+                Unseen358(form);
+                Assert(PumpUntil(delegate { return host.FlowIsRunning(path); }, 3000), "fluxo não iniciou");
+                host.StopFlow();
+                Assert(PumpUntil(delegate { return !host.FlowIsRunning(path) && form.ResultPendingForTests; }, 5000), "resultado não exibido");
+                Equal(original, host.SlotPath(0), "a escolha do Controle foi perdida");
+                ClickControl(FormField<IconButton>(form, "btnCompactStop"));
+                Assert(PumpUntil(delegate { return host.FlowIsRunning(path); }, 3000), "o botão abriu o macro da vaga");
+                Equal(original, host.SlotPath(0), "repetir alterou a vaga");
+                SendMessage(form.Handle, Native.WM_HOTKEY, (IntPtr)HotkeyManager.IdPlay, IntPtr.Zero);
+                Assert(PumpUntil(delegate { return !host.FlowIsRunning(path); }, 5000), "o atalho não parou o fluxo exibido");
+            });
         }
 
         private static void TestFlowChoicePreserved3511()
@@ -77,7 +115,19 @@ namespace MacroTouch.Tests
                 var page = (FlowsPage)PageOf(form, "fluxos");
                 page.OpenOn(path, null, false);
                 GoTo(form, "fluxos");
+                host.PrepareFlow(null);
+                Assert((bool)InvokeForm(form, "FlowTakesPlayKey", new[] { typeof(int) }, HotkeyManager.IdPlay),
+                    "sem fluxo escolhido, o atalho não pode iniciar o macro do Controle");
                 host.PrepareFlow(path);
+                typeof(FlowsPage).GetField("_listFailed", Any358).SetValue(page, true);
+                GoTo(form, "aparencia");
+                StringContains((string)InvokeForm(form, "PageSubtitle", new Type[0]), "Atualize a lista",
+                    "a outra página anunciou como disponível um atalho bloqueado");
+                Assert((bool)InvokeForm(form, "FlowTakesPlayKey", new[] { typeof(int) }, HotkeyManager.IdPlay),
+                    "a falha de leitura desviou o atalho para o Controle");
+                Assert(!host.FlowIsRunning(path), "trocar de página rearmou um fluxo sem atualizar a lista");
+                GoTo(form, "fluxos");
+                Equal("", page.ShortcutBlock, "reler a lista não liberou o atalho");
                 SendMessage(form.Handle, Native.WM_HOTKEY, (IntPtr)HotkeyManager.IdPlay, IntPtr.Zero);
                 Unseen358(form);
                 Assert(PumpUntil(delegate { return host.FlowIsRunning(path); }, 3000), "atalho da area Fluxos nao iniciou fluxo");
@@ -116,6 +166,10 @@ namespace MacroTouch.Tests
                     Assert(host.FlowIsRunning(path), "fluxo PC nao iniciou");
                     Equal(1, FormField<int>(form, "_flowSessionIndex"), "PC nao usou canal PC existente");
                     Assert(ReferenceEquals(emuChoice, Slot(form, 0)), "fluxo substituiu emulador");
+                    Equal("", host.PlayKeyText(0), "duas linhas anunciam a mesma tecla");
+                    Equal(host.Settings.PlayKey.Display(), host.PlayKeyText(1), "a linha do fluxo não anuncia sua tecla");
+                    SendMessage(form.Handle, Native.WM_HOTKEY, (IntPtr)HotkeyManager.IdPlay2, IntPtr.Zero);
+                    Assert(host.FlowIsRunning(path), "atalho oculto parou o fluxo");
                     SendMessage(form.Handle, Native.WM_HOTKEY, (IntPtr)HotkeyManager.IdPlay, IntPtr.Zero);
                     Assert(PumpUntil(delegate { return !host.FlowIsRunning(path); }, 5000), "F7 nao parou fluxo do segundo canal");
                     Assert((bool)emuChoice.GetType().GetField("Running").GetValue(emuChoice), "atalho do fluxo parou emulador independente");

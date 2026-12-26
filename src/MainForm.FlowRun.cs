@@ -54,6 +54,7 @@ namespace MacroTouch
             // it must not silently play a camera-bound main/branch unchecked.
             if (macro.Camera != null)
             {
+                DropPendingRehearsal(index);
                 RefusePlay(slot, mine, "Câmera beta fora de Fluxos",
                     "Use este perfil num macro individual. Fluxos exigem calibração por caixa.");
                 return;
@@ -75,7 +76,7 @@ namespace MacroTouch
             {
                 MainName = macro.Name,
                 MainSpeed = macro.Speed,
-                CheckEveryMs = macro.IsDesktop ? 300 : 900,
+                CheckEveryMs = macro.IsDesktop ? 300 : FlowRun.AndroidCheckMs,
                 Rehearsal = rehearsal
             };
 
@@ -306,7 +307,7 @@ namespace MacroTouch
             if (mine && !IsFlowSession(slot)) SyncLoopFromUi();
             // Independent flows take the already-saved flow configuration,
             // never the Controle drawer values or its selection persistence.
-            bool savedBeforeRun = IsFlowSession(slot) || SaveSlot(index);
+            bool savedBeforeRun = IsFlowSession(slot) || !slot.Dirty || SaveSlot(index);
             slot.Anchors = null;             // flows interrupt the cycle: the step watcher does not apply
             slot.Player.Anchors = null;
             var notes = new List<string>();
@@ -404,6 +405,7 @@ namespace MacroTouch
                                   List<WindowMappedInput> mapped, out int left, out int behind, out string refusal)
         {
             refusal = null;
+            run.AndroidSize = desktopInput == null ? android : Size.Empty;
             run.Guarded = flow.ActiveGuardUsed;
             run.MaxRecoveries = flow.MaxRecoveries;
             if (run.Guarded && desktopInput == null)
@@ -425,13 +427,13 @@ namespace MacroTouch
             run.MainSkipGlobals = SkipSet(flow.MainSkipGlobals);   // 3.5.9
             var ctx = new RunBuild
             {
-                Flow = flow, Main = main, MainPlays = mainPlays, Locked = locked,
+                Flow = flow, Main = main, MainPlays = mainPlays, Locked = locked, Rehearsing = run.Rehearsal != null,
                 Desktop = desktopInput, Adb = adbInput, Android = android, Mapped = mapped
             };
             bool ok = true;
             foreach (var r in flow.Reactions)
             {
-                if (r.Off || r.StallAfterMinutes == -1) continue;
+                if (!FlowScope.Enabled(flow, r)) continue;
                 if (!r.IsReady) { ctx.Left++; if (r.Next != null) ctx.Behind++; continue; }
                 var fr = MakeRunReaction(r, ctx, null, out refusal);
                 if (fr == null) { ok = false; if (ctx.Culprit == null) ctx.Culprit = r.Id; break; }
@@ -450,6 +452,7 @@ namespace MacroTouch
             public Flow Flow;
             public Macro Main;
             public bool MainPlays;
+            public bool Rehearsing;
             public Rectangle Locked;
             public DesktopInput Desktop;
             public AdbInput Adb;
@@ -471,61 +474,33 @@ namespace MacroTouch
         // whole flow is refused at Run until this contract holds.
         private static bool RecoveryBranchReady(Flow flow, Reaction trigger, out string refusal)
         {
-            refusal = null;
-            string name = flow.DisplayNameOf(trigger);   // 3.5.16 (S1): an unnamed one by its name in the flow
-            bool returns = false;
-            if (trigger.Off || !trigger.IsReady || trigger.Next == null || !trigger.Next.IsWatch || trigger.ActDelayMs != 0)
+            var problem = Flow.RecoveryBranchProblem(trigger);
+            refusal = problem == null ? null : "A recuperação \"" + flow.DisplayNameOf(trigger) + "\" · " + problem;
+            return problem == null;
+        }
+
+        // Only use recorded geometry before launch. An actual run checks the
+        // connected device and the current window independently.
+        internal static string SavedReactionProblem(Reaction r, Macro main)
+        {
+            if (main == null || r == null || r.Off || r.StallAfterMinutes < 0) return null;
+            if (r.StallAfterMinutes > 0 && !main.IsDesktop)
+                return "A recuperação por progresso está disponível só para Tela do PC.";
+            if (r.Act != "clicks" || !r.IsReady) return null;
+            if (main.IsDesktop)
             {
-                refusal = "A recuperação \"" + name + "\" precisa estar ligada, ter imagem e passar para uma espera.";
-                return false;
+                var recorded = new Rectangle(0, 0, main.WindowWidth, main.WindowHeight);
+                if (!CanMapClicks(r, recorded)) return "A proporção dos cliques difere da janela do macro inicial. Marque os pontos novamente.";
             }
-            var pending = new Stack<FlowNode>();
-            pending.Push(trigger.Next);
-            while (pending.Count > 0)
-            {
-                var node = pending.Pop();
-                if (!node.IsWatch || node.Reactions == null || node.Reactions.Count == 0)
-                {
-                    refusal = "A recuperação \"" + name + "\" tem uma caixa sem reação visual.";
-                    return false;
-                }
-                foreach (var r in node.Reactions)
-                {
-                    if (r.Off) continue;
-                    if (!r.IsReady || r.StallAfterMinutes != 0 || r.Everywhere || r.Where == "all" || r.Act == "macro" || r.ActDelayMs != 0 ||
-                        (r.Act == "clicks" && (r.Clicks == null || r.Clicks.Count != 1)) || r.Then == "restart")
-                    {
-                        refusal = "A recuperação \"" + name + "\" só aceita telas conhecidas com um clique ensinado por vez, sem macros nem recomeço cego.";
-                        return false;
-                    }
-                    if (r.Act == "clicks" && (r.Images == null || r.Images.Count != 1))
-                    {
-                        refusal = "O clique de recuperação \"" + flow.DisplayNameOf(r) + "\" precisa de uma imagem ensinada naquele ponto. Para outra posição, crie outra reação.";
-                        return false;
-                    }
-                    if (r.Then == "back")
-                    {
-                        if (r.Act != "none" || !string.IsNullOrEmpty(r.BackTo))
-                        {
-                            refusal = "Para confirmar o retorno da recuperação, use uma imagem do lobby sem clique e Volta para o principal.";
-                            return false;
-                        }
-                        returns = true;
-                    }
-                    if (r.Then == "switch")
-                    {
-                        if (r.Next == null || !r.Next.IsWatch)
-                        {
-                            refusal = "A recuperação só pode passar para outra espera visual, nunca rodar um macro inteiro.";
-                            return false;
-                        }
-                        pending.Push(r.Next);
-                    }
-                }
-            }
-            if (!returns)
-                refusal = "A recuperação \"" + name + "\" precisa de uma reação que reconheça o lobby e volte ao principal sem clicar.";
-            return returns;
+            else if (!string.IsNullOrEmpty(main.Resolution) && main.Resolution != r.ClickRefW + "x" + r.ClickRefH)
+                return "Cliques em " + r.ClickRefW + "×" + r.ClickRefH + " e macro inicial em " + main.Resolution + ". Recapture na mesma resolução.";
+            return null;
+        }
+
+        private static bool CanMapClicks(Reaction r, Rectangle window)
+        {
+            var reference = new Rectangle(0, 0, r.ClickRefW, r.ClickRefH);
+            return WindowGeometry.CanMap(WindowGeometry.Classify(reference, window));
         }
 
         // A reaction ready to run: its pictures, its answer mapped onto the
@@ -547,6 +522,7 @@ namespace MacroTouch
                 NodeName = owner == null ? "" : owner.Name,
                 Everywhere = r.Everywhere,
                 InWatch = owner != null && owner.Watch,
+                RecoveryClick = owner != null && owner.Recovery && r.Act == "clicks",
                 ActDelayMs = r.ActDelayMs,  // 3.5.3
                 StallAfterMinutes = r.StallAfterMinutes,
                 RecoveryMaxMinutes = r.RecoveryMaxMinutes
@@ -590,7 +566,7 @@ namespace MacroTouch
                 if (ctx.Desktop != null)
                 {
                     var reference = new Rectangle(0, 0, r.ClickRefW, r.ClickRefH);
-                    if (!WindowGeometry.CanMap(WindowGeometry.Classify(reference, ctx.Locked)))
+                    if (!CanMapClicks(r, ctx.Locked))
                     {
                         refusal = "Os cliques da reação \"" + fr.Name + "\" foram marcados com a janela noutra forma (" + r.ClickRefW + "×" + r.ClickRefH + "). Capture de novo.";
                         return false;
@@ -616,7 +592,7 @@ namespace MacroTouch
             IMacroInput respInput;
             double speed;
             string name;
-            if (!LoadFlowMacro(r.Macro, fr.Name, false, ctx, out respSteps, out respInput, out speed, out name, out refusal)) return false;
+            if (!LoadFlowMacro(r.Macro, fr.Name, false, ctx, out respSteps, out respInput, out speed, out name, out fr.ResponseVersion, out refusal)) return false;
             fr.DoSay = "rodar " + name;
             fr.ResponseSpeed = speed;
             fr.ResponseInput = respInput;
@@ -654,7 +630,7 @@ namespace MacroTouch
                 IMacroInput input;
                 double speed;
                 string name;
-                if (!LoadFlowMacro(node.Macro, from.Name, true, ctx, out steps, out input, out speed, out name, out refusal)) return null;
+                if (!LoadFlowMacro(node.Macro, from.Name, true, ctx, out steps, out input, out speed, out name, out from.DestinationVersion, out refusal)) return null;
                 rn.Name = name;
                 rn.ArriveMs = node.ArriveMs;   // 3.5.3
                 rn.Once = node.Once;           // 3.5.5
@@ -678,8 +654,9 @@ namespace MacroTouch
         // reaction's answer, or 3.5 a node's): checked against the main one,
         // on the same window. `node`: said as "passa para" instead of "roda".
         private static bool LoadFlowMacro(string file, string reactionName, bool node, RunBuild ctx, out List<Step> steps,
-                                   out IMacroInput input, out double speed, out string name, out string refusal)
+                                   out IMacroInput input, out double speed, out string name, out string version, out string refusal)
         {
+            version = null;
             steps = null;
             input = null;
             speed = 1.0;
@@ -691,6 +668,11 @@ namespace MacroTouch
             string label = Path.GetFileNameWithoutExtension(file ?? "");
             name = label;
             string whose = node ? "para onde a reação \"" + reactionName + "\" passa" : "da reação \"" + reactionName + "\"";
+            if (m != null && m.IsRecovered)
+            {
+                refusal = "Só há um backup de \"" + label + "\". Escolha uma cópia salva na Biblioteca para esta reação.";
+                return false;
+            }
             if (m == null || m.IsEmpty)
             {
                 refusal = "A reação \"" + reactionName + "\" " + (node ? "passa para o " : "roda o ") + label + ", que não está na Biblioteca.";
@@ -708,6 +690,7 @@ namespace MacroTouch
             }
             if (m.Target != main.Target) { refusal = "O " + label + " (" + whose + ") é de outro modo que o macro principal."; return false; }
             name = string.IsNullOrEmpty(m.Name) ? label : m.Name;
+            if (ctx.Rehearsing) version = m.ExecutionVersion();
             speed = m.Speed;
             var list = new List<Step>();
             foreach (var s in m.Steps) list.Add(s.Clone());

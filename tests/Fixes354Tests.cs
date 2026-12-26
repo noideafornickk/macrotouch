@@ -281,7 +281,8 @@ namespace MacroTouch.Tests
                     var r = f.Reactions.Find(x => x.Name == "Recompensa");
                     Assert(r.Then == "switch" && r.Next != null && r.Next.Kind == "watch" && r.Next.Macro == "", "Espera a próxima reação não fez a ramificação que espera: " + TreeText35(f));
                     Equal("Passa para uma espera ▶", card.ThenControl.Items[card.ThenControl.SelectedIndex], "a caixa não mostra a escolha");
-                    StringContains(card.SayText, "passa para uma espera sem reação", "a frase não disse que o fluxo espera sem saída");
+                    // The enabled global "Desconectou" is also an exit from this wait.
+                    StringContains(card.SayText, "passa para uma espera: nenhum macro roda", "a espera ignorou a saída global");
                     row = map.Rows.FindIndex(x => x.Name == "Recompensa");
                     Equal("Espera a próxima reação", map.Rows[row].Next.Name, "a caixa no mapa não diz Espera a próxima reação");
                     StringContains(map.Rows[row].Then, "passa para uma espera", "a linha da reação no mapa não diz o Depois");
@@ -295,6 +296,11 @@ namespace MacroTouch.Tests
                     // A chain: the reaction it waits for waits for the next one.
                     f = Flow.Load(path);
                     r = f.Reactions.Find(x => x.Name == "Recompensa");
+                    r.Next.SkipGlobals.Add(f.Reactions.Find(x => x.Name == "Desconectou").Id);
+                    f.Save(path);
+                    page.ShowAgain(path, r.Id);
+                    PumpFor(40);
+                    StringContains(card.SayText, "passa para uma espera sem reação", "a espera sem saída não alertou após excluir a reação geral");
                     r.Next.Reactions.Add(Reaction35("Parte 2", "continue"));
                     f.Save(path);
                     string part2 = r.Next.Reactions[0].Id;
@@ -303,7 +309,7 @@ namespace MacroTouch.Tests
                     GoTo(form, "fluxos");
                     PumpFor(40);
                     Equal("Parte 2", PaneTitle3515(card), "a página não abriu na Parte 2"); StringContains(PaneSub3515(card), "espera", "a página não abriu na Parte 2 (com o caminho até ela)");
-                    Equal("Nada (continua esperando)", card.ThenControl.Items[0], "o Nada de uma reação da espera falou de um macro");
+                    Equal("Continuar esperando", card.ThenControl.Items[0], "o Nada de uma reação da espera falou de um macro");
                     ChooseInBox35(card.ThenControl, card.ThenValues.IndexOf("watch"));
                     f = Flow.Load(path);
                     var p2 = f.FindReaction(part2);

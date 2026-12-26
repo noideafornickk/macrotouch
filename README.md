@@ -1,8 +1,16 @@
 # MacroTouch
 
-Aplicativo portátil de macros, autoclique e fluxos visuais para Windows. Versão em validação local: **3.5.22**. O manual de uso está em [LEIA-ME.txt](LEIA-ME.txt).
+Aplicativo portátil de macros, autoclique e fluxos visuais para Windows. Versão em validação local: **3.5.26**. O manual de uso está em [LEIA-ME.txt](LEIA-ME.txt).
+
+**Fluxos em validação local.** Com foco no mapa, use **Ctrl+L** para listar etapas e **Ctrl+P** para abrir a prévia da seleção, sem comandos no jogo. O painel **Detalhes** explica o item escolhido. Em **Como rodar**, ajuste o fluxo inteiro. Há um exemplo de partida em “Montar e rodar um fluxo” no manual. Antes de compartilhar, confira os recortes das reações e as referências escolhidas. Eles continuam no pacote. Os dados de ensaio ficam locais.
 
 No modo PC, o aplicativo usa o mouse e o teclado reais. No BlueStacks, envia comandos ao Android por ADB.
+
+Na 3.5.24, o lápis junto ao nome no Controle renomeia o macro da respectiva vaga, usando a mesma operação da Biblioteca para manter referências dos fluxos e preferências. Variação de posição e tempo começam em zero nas configurações novas; valores que a pessoa escolher continuam sendo preservados.
+
+Na 3.5.25, **Como rodar > Preparação** oferece **Mostrar guia antes de rodar** por macro. O guia abre diretamente sobre o jogo e espera **Iniciar macro**, mantendo Imagem / Passos / Ambos. Foto inteira e marcadores usam o tamanho cliente gravado desde a primeira exibição. **Editar passos** reutiliza a edição visual existente; **Guardar/Trocar foto** abre um gestor simples e opcional. Fechar ou cancelar o guia não abre esse gestor. A captura inicial opcional em Janela permanece uma preferência separada; Fluxos não herdam confirmações interativas em suas etapas.
+
+Na 3.5.26, o olho ao lado da tecla na pílula abre a preparação de um macro PC parado. **Janela > Guardar imagens ao gravar** estende a preferência anterior de captura: guarda a foto inicial e uma sequência durante a gravação original, reaproveitando o escritor e os limites de `RoundRecorder`. **Escolher na gravação** usa um seletor dedicado com miniaturas, horário e confirmação; **Capturar foto atual** continua secundário. A foto aceita é incorporada ao macro, independente do cache local. A janela completa segue a opção existente **Ficar por cima das outras janelas**; desativá-la mantém somente a pílula sobreposta.
 
 ## Estrutura
 
@@ -59,7 +67,19 @@ Comece pelos testes do domínio afetado e suas integrações. Execute uma valida
 
 O executor isolado registra resultados em `artifacts/test-isolated-*`, preserva falhas e encerra seus próprios processos em caso de timeout. Os testes de importação usam uma release temporária real, compilada pelo próprio runner; não abrem o aplicativo instalado.
 
+Validação incremental da 3.5.26 em 09/11/2026: **54/54 grupos do domínio e consumidores passaram**, com três provas opcionais de desktop ignoradas (`artifacts/test-isolated-20261109-175639-7f6dbd07`). Após corrigir a distribuição vertical do seletor em telas baixas a 200%, a seleção final terminou **34/34, sem ignorados** (`artifacts/test-isolated-20261109-181157-c6b2ef4d`); os quatro cenários de empacotamento passaram. Nesta rodada foram solicitados somente testes leves; a suíte abrangente e novas provas de captura na tela real ficam para depois do teste manual do usuário. Evidências e limites em [docs/enquadramento.md](docs/enquadramento.md).
+
+Validação anterior da 3.5.25 em 09/11/2026: suíte abrangente com 835 aprovados, três provas de fotografia reprovadas no desktop oculto e dez opcionais ignorados. As três provas foram reexecutadas no desktop ativo e passaram, dentro de uma seleção de 27/27. Após os dois ajustes finais de borda da interface, 115/115 grupos relacionados passaram; a última seleção, incluindo arquivo vazio com foto, terminou 22/22, com três provas de desktop ignoradas nessa execução isolada. Não se repetiu a suíte inteira para esses ajustes locais. Evidências e limites em [docs/enquadramento.md](docs/enquadramento.md).
+
+Pacote atual local, sem commit: `artifacts/MacroTouch-3.5.26.zip`, SHA-256 `74454B91969F56037692C356549FE43A0B98C04141028B5DDEADA79F233CDC68`. O Defender não detectou ameaça na verificação desse arquivo (`artifacts/defender-3.5.26-20261109.txt`). O atalho da Área de Trabalho foi atualizado em lugar, substituindo só os quatro arquivos distribuídos; os 84 arquivos pessoais mantiveram seus hashes durante essa atualização. Registro e backup: `artifacts/desktop-update-20261109-8c9791aa`.
+
 Os grupos que fotografam a tela ou verificam foco global precisam do desktop ativo e do PC livre. Falhas desses grupos no desktop oculto não contam como aprovação. Não execute macros pessoais durante os ensaios.
+
+Validação local da 3.5.24 em 09/11/2026: 13/13 grupos novos e 88/88 do domínio e consumidores (Controle, renomeação, Biblioteca e configurações), com 1 prova antiga opcional de foreground ignorada. Registros: `artifacts/test-isolated-20261109-122359-4c9bc833` e `artifacts/test-isolated-20261109-122439-b8d8f0df`. A compilação inicial dos testes apontou duas chamadas de API incorretas nos testes novos, corrigidas antes dessas execuções; não foi contabilizada como teste executado. A suíte abrangente da 3.5.23 permanece registrada em [docs/enquadramento.md](docs/enquadramento.md); não foi reiniciada para este lote de interface e padrões.
+
+Mutações direcionadas: reativar 20% no construtor derrubou 1 asserção de configuração nova (`artifacts/test-isolated-20261109-122701-7fa5e49a`); ligar o lápis da segunda vaga à primeira derrubou 1 asserção de vaga/arquivo (`artifacts/test-isolated-20261109-122706-185331aa`). Após restaurar as duas mudanças, 13/13 passaram (`artifacts/test-isolated-20261109-122803-e66ab39e`). QA dos dois formatos em 100/125/150/200%: `artifacts/controle-3.5.24-qa`, com verificação de conteúdo e inspeção visual. O empacotamento aprovou seus quatro cenários e o ZIP foi verificado pelo Defender sem detecção, com definições 1.463.199.0.
+
+Pacote local para teste, sem commit: `artifacts/MacroTouch-3.5.24.zip`, SHA-256 `FFFEF7CF14A57DDD632F83C5A9448F41ABF509B944B5F9F2E24E3108C0E20BE4`. O atalho existente foi atualizado em lugar, substituindo só os quatro arquivos da distribuição; os outros 81 arquivos foram conferidos por hash e preservados, incluindo a foto inicial ativada e as variações em zero. Registro e backup: `artifacts/desktop-update-20261109-e6e39287`.
 
 A prova de foco e sobreposição da pílula é opcional:
 
@@ -71,7 +91,7 @@ Remove-Item Env:MT_JANELA_3517_REAL
 
 Se o Windows recusar foreground, o opt-in adicional `MT_JANELA_3517_CLIQUE=1` mostra uma janela de teste e espera até 45 segundos por um clique manual. Remova as duas variáveis ao terminar.
 
-O enquadramento assistido guarda fotos e pontos por macro/etapa, mostra um guia passivo e permite comparar manualmente duas fotos. Não gira a câmera nem modifica cliques; a comparação é diagnóstica. Não requer novo componente de visão. Os limites, resultados e próximos critérios estão em [docs/enquadramento.md](docs/enquadramento.md).
+O enquadramento assistido reúne **Imagem / Passos / Ambos** em **Preparar macro**, com guia passivo, opacidade da foto e navegação pelos passos. **Janela > Guardar imagens ao gravar** fotografa o início antes de aceitar ações e sinaliza quando começar; fica desligada por padrão. A espera entre a última ação e a tecla de encerrar é preservada na pausa final. A comparação manual avançada das ocorrências de Fluxos continua diagnóstica. Os limites e resultados estão em [docs/enquadramento.md](docs/enquadramento.md).
 
 O ajuste automático antigo permanece desativado, com seu contrato preservado. O teste histórico que exige imagens/helper externos registra `SKIP` por padrão; para executá-lo:
 

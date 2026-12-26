@@ -100,6 +100,7 @@ namespace MacroTouch
         private bool _recording;
         private bool _dialogOpen;
         private EditorForm _editorDialog;
+        private volatile bool _editorTestPinned;
         private bool _compact;
         private Control _keyboardBeforeStrip;   // where the keyboard goes back to when the strip grows into the window
         private bool _syncing;
@@ -333,6 +334,7 @@ namespace MacroTouch
             RefreshAll();
             if (!persisted) return;
             UpdateTargetUi(true);
+            if (ShowRecovery()) return;
             if (recalledName != null)
                 lblInfo.Text = "\"" + ShortName(recalledName) + "\" de volta · " + Sel.Macro.ContentLabel;
             else if (incompatibleLoaded)
@@ -383,7 +385,7 @@ namespace MacroTouch
             }
             bool persisted = PersistSlots();
             RefreshAll();
-            if (persisted)
+            if (persisted && !ShowRecovery())
             {
                 SetStatus("Autoclique", _theme.Text);
                 lblInfo.Text = AutoClickHint();
@@ -393,9 +395,9 @@ namespace MacroTouch
         // The one line under "Autoclique": what is optional and which key runs it.
         private string AutoClickHint()
         {
-            var key = (_sel == 1 ? _settings.PlayKey2 : _settings.PlayKey).Display();
+            var key = SlotPlayKey(_sel);
             return (_macro.IsBound ? "Só roda no " + _macro.AppName : "Escolher a janela é opcional")
-                   + " · " + key + " liga e desliga";
+                   + (key != null && key.IsBound ? " · " + key.Display() + " liga e desliga" : " · Use Rodar e Parar");
         }
 
         // Back to Emulador / Tela do PC: the macro that was here comes back.
@@ -437,6 +439,7 @@ namespace MacroTouch
             RefreshAll();
             if (!persisted) return;
             UpdateTargetUi(true);
+            if (ShowRecovery()) return;
             if (Sel.Macro.HasContent) lblInfo.Text = "\"" + ShortName(MacroName(Sel)) + "\" de volta · " + Sel.Macro.ContentLabel;
         }
 
@@ -623,6 +626,7 @@ namespace MacroTouch
         private void OnAppActivation(bool active)
         {
             if (!OnPage || _hotkeys == null || IsDisposed || !IsHandleCreated) return;
+            if (_editorDialog != null && _editorDialog.TestBusy) return;
             if (active && RunningCount == 0) _hotkeys.UnregisterAll();
             // The recording's window is no question: in the game, its keys are
             // heard, to say there why they do not act (KeyWithViewerOpen).
@@ -633,6 +637,12 @@ namespace MacroTouch
         {
             if (_hotkeys == null) return false;
             var err = _hotkeys.Register(_settings.RecordKey, _settings.PlayKey, TwoSlots ? _settings.PlayKey2 : null);
+            bool unavailable = _settings.PlayKey != null && _settings.PlayKey.IsBound && !_hotkeys.IsOn(HotkeyManager.IdPlay);
+            if (_flowPlayKeyUnavailable != unavailable)
+            {
+                _flowPlayKeyUnavailable = unavailable;
+                RefreshShortcutContext();
+            }
             if (err != null)
             {
                 SetStatus("Tecla em uso", _theme.Warning);
@@ -677,6 +687,7 @@ namespace MacroTouch
                 SetStatus("Vaga incompatível removida", _theme.Warning);
                 lblInfo.Text = _startupWarning;
             }
+            bool startupIssue = !string.IsNullOrEmpty(Settings.LoadWarning) || !string.IsNullOrEmpty(_startupWarning) || ShowRecovery();
             // Copied from an older copy at this start (or settings brought
             // from Ajuda coming into use): what came, said once. With a
             // warning already on the info line, in a box of its own: behind the
@@ -688,7 +699,7 @@ namespace MacroTouch
                 bool problem = Importer.StartupNoteIsProblem;
                 string title = problem ? "Cópia incompleta" : "Trazido da outra versão";
                 Importer.StartupNote = null;
-                if (!string.IsNullOrEmpty(Settings.LoadWarning) || !string.IsNullOrEmpty(_startupWarning))
+                if (startupIssue)
                     BeginInvoke((Action)delegate
                     {
                         if (!IsDisposed) Ask(title, note, new[] { "OK" }, new[] { ButtonRole.Accent });
@@ -699,7 +710,7 @@ namespace MacroTouch
                     lblInfo.Text = note;
                 }
             }
-            else if (string.IsNullOrEmpty(Settings.LoadWarning) && string.IsNullOrEmpty(_startupWarning) && _adb == null && !Desktop)
+            else if (!startupIssue && _adb == null && !Desktop)
             {
                 SetStatus("ADB não encontrado", _theme.Danger);
                 lblInfo.Text = Adb.LastLocateReason ?? "O BlueStacks está instalado? Ou use o modo Tela do PC.";
@@ -764,6 +775,7 @@ namespace MacroTouch
         private void PrepareClosing(FormClosingEventArgs e, bool leaving)
         {
             if (!leaving && OnPage && !_pages[_page].CanLeavePage()) { e.Cancel = true; return; }
+            if (!leaving && _stepDraft != null && !ResolveStepDraft()) { e.Cancel = true; return; }
             CancelCamera("Fechando");
             // The calibration worker may be between RMB-down and its finally.
             // Let that release finish before the process can leave.
@@ -845,6 +857,7 @@ namespace MacroTouch
                 // (their players stopped above; their ends are never told now).
                 // Only here, once the app does close: kept open ("Não" above, a
                 // player still finishing), the loan waits for that run's end.
+                DrainMacroFrames();
                 ReturnLoan(true);
                 ReturnFlowSession(true);
                 // 3.5: and the one lent to a macro recorded for a flow.
@@ -898,6 +911,7 @@ namespace MacroTouch
 
         private void ToggleRecord()
         {
+            if (CancelManualPreparation()) return;
             if (CancelCamera("Cancelado pela tecla de emergência")) return;
             if (_mode == Mode.Recording)
             {
@@ -928,6 +942,7 @@ namespace MacroTouch
 
         private void StopAll()
         {
+            CloseVisualGuide();
             CancelCamera("Cancelado pela tecla de emergência");
             for (int i = 0; i < 2; i++) if (_slots[i].Running) _slots[i].Player.Stop();
             // A Rodar still waiting for BlueStacks would start after the stop.
@@ -981,6 +996,7 @@ namespace MacroTouch
         private void BeginRecordFlow()
         {
             if (RecordingBlocked()) return;
+            if (!EnsureRecoveryCopy()) return;
             if (!EnsureSlotSaved(_sel)) return;
             _recordAsNew = false;
             if (_macro.IsAutoClick) _recordAsNew = true;
@@ -1126,12 +1142,10 @@ namespace MacroTouch
             if (c != 2 || wanted.Length == 0 || wanted == current) return true;
             try
             {
-                var to = MacroLibrary.Rename(_macroPath, wanted);
+                Macro saved;
+                var to = MacroLibrary.Rename(_macroPath, wanted, out saved);
                 if (AfterRenameForTests != null) AfterRenameForTests(to);
-                LoadInto(Sel, to);
-                // Not read back (held a moment): the slot still holds this take,
-                // now under its new name (the old path is gone).
-                if (!SamePath(Sel.Path, to)) Sel.Path = to;
+                LoadSavedInto(Sel, to, saved);
                 PersistSlots();
                 return true;
             }
@@ -1194,6 +1208,7 @@ namespace MacroTouch
         private void StartPick()
         {
             if (_mode != Mode.Idle || !_macro.IsAutoClick || RecordingBlocked()) return;
+            if (!EnsureRecoveryCopy()) return;
             if (!EnsureSlotSaved(_sel)) return;
             _surface = RenderSurface.Desktop();
             if (!_recorder.StartDesktop())
@@ -1267,14 +1282,13 @@ namespace MacroTouch
 
         // "Autoclique", "Autoclique 2": the name it got before knowing its game.
         // The auto-clicker in the slot takes the game's name ("Autoclique Roblox").
-        // Its file renamed and read back; not read back (held a moment), the
-        // slot still holds it, under the new name. Throws when the rename fails.
+        // Keep the saved file's name and source together, even under a lock.
         private void NameAutoAfterGame()
         {
-            var renamedTo = MacroLibrary.Rename(_macroPath, "Autoclique " + _macro.AppName);
+            Macro saved;
+            var renamedTo = MacroLibrary.Rename(_macroPath, "Autoclique " + _macro.AppName, out saved);
             if (AfterRenameForTests != null) AfterRenameForTests(renamedTo);
-            LoadInto(Sel, renamedTo);
-            if (!SamePath(Sel.Path, renamedTo)) Sel.Path = renamedTo;
+            LoadSavedInto(Sel, renamedTo, saved);
             PersistSlots();
         }
 
@@ -1334,6 +1348,7 @@ namespace MacroTouch
             // on the Fluxos page; a copy of its main macro alone, named after
             // the flow, said the wrong thing.
             bool flow = Sel.HasFlow;
+            bool recovered = !flow && _macro.IsRecovered;
             var suggested = flow ? FlowLibrary.UniqueName(MacroName(Sel) + " cópia", null) : MacroLibrary.UniqueName(MacroName(Sel) + " cópia", null);
             int c = Ask(new ChoiceSpec
             {
@@ -1342,6 +1357,7 @@ namespace MacroTouch
                 ObjectName = MacroName(Sel),
                 ObjectIcon = flow ? Icons.Flow : Icons.Play,
                 Message = flow ? "A cópia fica na página **Fluxos** com o nome abaixo e usa os mesmos macros. O que está na vaga continua igual."
+                               : recovered ? "Abri o backup do macro. A cópia entra nesta vaga e fica na **Biblioteca**. O backup continua intacto."
                                : "A cópia fica na **Biblioteca** com o nome abaixo. O que está na vaga continua igual.",
                 Buttons = new[] { "Cancelar", "Salvar a cópia" },
                 Roles = new[] { ButtonRole.Ghost, ButtonRole.Accent },
@@ -1372,16 +1388,18 @@ namespace MacroTouch
             try
             {
                 var name = _askValue.Trim().Length == 0 ? suggested : _askValue;
-                var made = MacroLibrary.SaveCopy(_macro, name);
-                if (Sel.Dirty)
+                var copy = _macro.Clone();
+                var made = recovered ? MacroLibrary.SaveRecovered(copy, name, Sel.Path) : MacroLibrary.Save(copy, name);
+                if (Sel.Dirty || recovered)
                 {
                     // When the original path is unwritable, the copy is not
                     // merely a snapshot: make that complete file the active
                     // macro so navigation is no longer trapped behind the
                     // failed save and the in-memory changes remain protected.
-                    LoadInto(Sel, made);
-                    PersistSlots();
+                    LoadSavedInto(Sel, made, copy);
+                    bool persisted = PersistSlots();
                     RefreshAll();   // the card, the slot line and Detalhes name the copy now
+                    if (!persisted) return;
                     SetStatus("Alteração preservada", _theme.Text);
                     lblInfo.Text = "A cópia \"" + ShortName(Path.GetFileNameWithoutExtension(made)) + "\" agora está na vaga.";
                 }
@@ -1472,6 +1490,7 @@ namespace MacroTouch
         // asked yet; for an emulator recording, asking comes first).
         private void StartRecording(EmuProbe probe)
         {
+            CloseVisualGuide();
             if (_cameraBusy) { CancelCamera("Calibração cancelada"); return; }
             CancelCamera("Nova gravação");
             // The list fills the selected slot, the one about to record: a
@@ -1481,6 +1500,8 @@ namespace MacroTouch
             // The keyboard's temporary adjustment controls must be gone
             // before the recorder installs hooks or accepts the first input.
             EndAdjustKeysOverlay();
+            ResetRecordingReference();
+            _recorder.PrepareGameBeforeRecording = Desktop && _settings.ReferenceOnRecord;
             bool ok;
             if (Desktop)
             {
@@ -1542,6 +1563,9 @@ namespace MacroTouch
             _elapsed = TimeSpan.Zero;
             // 3.5.8: and how a flow's last run ended (the strip and the window's way back).
             foreach (var s in _slots) if (!s.Running) s.LastResult = null;
+            _lastFlowSession = null;
+            _lastFlowSessionIndex = -1;
+            _flowStartContext = false;
             _resultPending = false;
             // Says out loud which macro is about to be replaced: with two
             // loaded, pressing the key on the wrong one is an easy mistake.
@@ -1555,6 +1579,7 @@ namespace MacroTouch
             if (_settings.CompactOnPlay) EnterCompact();
             ResizeCompact();
             BeginRecordingKeys();
+            QueueRecordingReference();
             RefreshRecordingLine();
         }
 
@@ -1567,6 +1592,7 @@ namespace MacroTouch
 
         private void StopRecording()
         {
+            CancelRecordingReferenceTimer();
             // Keep the mode that actually produced this take. Re-record-as-new
             // replaces Sel.Macro below, whose constructor defaults to emulator;
             // consulting Desktop after that would mislabel real screen pixels.
@@ -1584,7 +1610,7 @@ namespace MacroTouch
             btnRecord.Role = ButtonRole.DangerOutline;
             btnPlay.Enabled = true;
 
-            if (_pickingApp) { FinishPick(); return; }
+            if (_pickingApp) { AbandonMacroFrames(); FinishPick(); return; }
 
             // A desktop take keeps what landed in the game's window, in one
             // coordinate system (Recorder.KeepOnWindow): a click on the taskbar,
@@ -1619,6 +1645,7 @@ namespace MacroTouch
 
             if (steps.Count == 0)
             {
+                AbandonMacroFrames();
                 _recordAsNew = false;
                 bool timingProblem = !string.IsNullOrEmpty(_recorder.BuildProblem);
                 SetStatus(timingProblem ? "Gravação não salva" : "Nada gravado", _theme.Warning);
@@ -1639,12 +1666,25 @@ namespace MacroTouch
                 // A macro that flows use: the take goes to all of them, or
                 // becomes a copy (a flow in this slot moves to the copy).
                 string copyOfName = null, flowToMove = null;
-                if (!_recordAsNew && _macro.HasContent && !string.IsNullOrEmpty(_macroPath) &&
-                    AskSharedSave(Sel, "Nova gravação") == "copy")
+                Macro restoreAfterCopy = null;
+                string protectReason = null;
+                if (!_recordAsNew && _macro.HasContent && !string.IsNullOrEmpty(_macroPath))
                 {
-                    copyOfName = Path.GetFileNameWithoutExtension(_macroPath);
-                    flowToMove = Sel.HasFlow ? Sel.FlowPath : null;
-                    _recordAsNew = true;
+                    string choice = "cancel";
+                    try
+                    {
+                        _macro.CheckSource(_macroPath);
+                        choice = AskSharedSave(Sel, "Nova gravação");
+                        _macro.CheckSource(_macroPath);
+                    }
+                    catch (Exception ex) { choice = "cancel"; protectReason = ex.Message; }
+                    if (choice != "both")
+                    {
+                        copyOfName = Path.GetFileNameWithoutExtension(_macroPath);
+                        if (choice == "cancel") restoreAfterCopy = _macro;
+                        else if (Sel.HasFlow) flowToMove = Sel.FlowPath;
+                        _recordAsNew = true;
+                    }
                 }
                 if (_recordAsNew)
                 {
@@ -1674,6 +1714,8 @@ namespace MacroTouch
                 // A new take may start from another camera pose. Never carry an
                 // earlier reference/calibration across a re-recording.
                 _macro.Camera = null;
+                _macro.VisualReference = null;
+                _macro.FrameRecordingId = "";
                 _macro.Resolution = _surface.ResolutionLabel;
                 _macro.Target = recordedDesktop ? "desktop" : "emulator";
                 _macro.CoordinateMode = "screen";
@@ -1720,12 +1762,46 @@ namespace MacroTouch
                         }
                     }
                 }
+                _macro.VisualReference = RecordingReferenceFor(_macro, _recordingReference);
+                if (_macro.VisualReference == null) AbandonMacroFrames();
+                if (_recordingReference != null && _macro.VisualReference == null)
+                    takeNote += " A foto inicial não foi anexada porque o vínculo ou o tamanho do jogo mudou; guarde uma nova referência.";
+                // Closing the shared-save question must never reassign the
+                // slot or a flow. Keep the take separately, without persisting
+                // any temporary selection. On failure it stays recoverable.
+                if (restoreAfterCopy != null)
+                {
+                    _newName = null;
+                    try
+                    {
+                        string safePath = MacroLibrary.Save(_macro, copyOfName);
+                        FinishMacroFrames(_macro, safePath);
+                        Sel.Macro = restoreAfterCopy;
+                        Sel.Path = pathBefore;
+                        SetStatus("Gravação guardada à parte", _theme.Warning);
+                        lblInfo.Text = "Cópia na Biblioteca: " + Path.GetFileNameWithoutExtension(safePath) +
+                            ". A vaga e os fluxos não mudaram." + (protectReason == null ? "" : " " + protectReason);
+                    }
+                    catch (Exception ex)
+                    {
+                        AbandonMacroFrames();
+                        Sel.Dirty = true;
+                        SetStatus("Gravação ainda não salva", _theme.Danger);
+                        lblInfo.Text = "A gravação está nesta vaga. Salve uma cópia antes de sair. " + ex.Message;
+                    }
+                    RefreshAll();
+                    UpdateCompact();
+                    return;
+                }
                 // A copy is named after the original ("Nome 2"): no name to ask.
                 bool fresh = string.IsNullOrEmpty(_macroPath) && copyOfName == null;
                 if (forFlow != null) { _newName = forFlow.Name; forFlow.Finishing = true; }
                 try
                 {
                     bool saved = AutoSave();
+                    // The steps and embedded photo are durable before the
+                    // optional gallery. A new name can still move this file.
+                    if (!Sel.Dirty && (!fresh || !saved)) FinishMacroFrames(_macro, _macroPath);
                     if (forFlow != null && TakeSavedForTests != null) TakeSavedForTests();
                     // 3.5: a take for a flow that was not saved stays in the slot,
                     // unsaved; one saved (only the settings failed) goes on.
@@ -1758,9 +1834,11 @@ namespace MacroTouch
                     bool renameFailed = fresh && !AskNameForNew(out again);
                     if (again)
                     {
+                        AbandonMacroFrames();
                         Retake(pathBefore, forFlow, recordedDesktop);   // 3.5.4
                         return;
                     }
+                    if (fresh) FinishMacroFrames(_macro, _macroPath);
                     if (!renameFailed)
                     {
                         // Clicks left out of the take are more news than the
@@ -1780,6 +1858,7 @@ namespace MacroTouch
                 }
                 finally
                 {
+                    AbandonMacroFrames();
                     // 3.5: whatever happened on the way (an exception), the wait
                     // for a flow's macro never stays "finishing": it ends, with
                     // the take kept in the slot and the flow as it was.
@@ -1928,13 +2007,27 @@ namespace MacroTouch
                     UpdateCompact();
                 });
             };
+            player.FlowDetected += delegate(FlowRunReaction r)
+            {
+                var slot = _slots[index];
+                int generation = slot.RunId;
+                SafeInvoke(delegate
+                {
+                    if (!slot.Running || slot.Track == null || slot.RunId != generation) return;
+                    slot.Track.Detected(r);
+                    UpdateCompact();
+                });
+            };
             // A flow's reaction acted: said on the info line and in the day's log
             // (a rehearsal says it on its own bar).
             player.FlowActed += delegate(FlowRunReaction r, string what)
             {
+                if (what != "fez") return;
                 var slot = _slots[index];
+                int generation = slot.RunId;
                 SafeInvoke(delegate
                 {
+                    if (slot.RunId != generation) return;
                     if (_activeRehearsal != null && _activeRehearsal.SlotIndex == Array.IndexOf(_slots, slot)) return;
                     if (slot.Track != null && slot.Running) { slot.Track.Acted(r, Environment.TickCount); UpdateCompact(); }   // 3.5.8
                     string text = RunName(r) + " apareceu: " + (string.IsNullOrEmpty(r.DoSay) ? "agiu" : r.DoSay) + ThenWords(r, slot.Macro != null ? slot.Macro.Name : "");
@@ -1991,11 +2084,9 @@ namespace MacroTouch
 
         private void TogglePlay(int index)
         {
-            if (_flowSession == null && _compact && !_recording && _lastFlowSession != null &&
-                _flowResult != null && index == _lastFlowSessionIndex)
+            if (_flowSession == null && index == DisplayedFlowChannel)
             {
-                string why;
-                ((IPageHost)this).RunFlow(_lastFlowSession.FlowPath, out why);
+                RunDisplayedFlow(StripSlot(index).FlowPath);
                 return;
             }
             var slot = _slots[index];
@@ -2083,9 +2174,24 @@ namespace MacroTouch
             bool mine = index == _sel;
             var macro = slot.Macro;
             if (slot.Running || _recording) return;
+            if (_editorTestPinned && !macro.IsDesktop && !macro.IsAutoClick)
+            {
+                RefusePlay(slot, mine, "Teste em andamento", "Aguarde a liberação do emulador e tente novamente.");
+                return;
+            }
             // A flow in the slot runs as a flow (its main macro is "macro").
             if (slot.HasFlow) { StartFlow(index, shapeAdjusted, probe); return; }
+            if (macro.IsRecovered) { RefusePlay(slot, mine, "Macro recuperado", Macro.RecoveryHint); return; }
 
+            try { macro.CheckSource(slot.Path); }
+            catch (Exception ex)
+            {
+                RefusePlay(slot, mine, "Confira o macro", ex.Message);
+                return;
+            }
+            // The play key and the guide's button confirm the same overlay.
+            // Close it before requesting a new camera capture.
+            if (_preparation != null) { ManualGuideBeforePlay(index, macro); return; }
             if (macro.Camera != null && !CameraBeforePlay(index, macro)) return;
 
             if (macro.IsEmpty)
@@ -2112,6 +2218,7 @@ namespace MacroTouch
                     "Vincule o macro ao jogo antes de rodar teclas. A janela em foco não é uma autorização.");
                 return;
             }
+            if (!ManualGuideBeforePlay(index, macro)) return;
             Macro playbackMacro = macro;
             Rectangle lockedTargetRect = Rectangle.Empty;
             WindowMappedInput mappedWindowInput = null;
@@ -2440,7 +2547,7 @@ namespace MacroTouch
             // refuses the write must not stop the macro from running what is
             // on screen (2.7 ran regardless); SaveSlot already says it failed
             // and the slot stays marked for a retry.
-            bool savedBeforeRun = SaveSlot(index);
+            bool savedBeforeRun = (!slot.Dirty && !string.IsNullOrEmpty(slot.Path)) || SaveSlot(index);
             // Watching what each step lands on only makes sense for a recorded
             // macro on the real screen: an auto-clicker has no steps, and the
             // emulator's pictures come over adb, far too slow for every step.
@@ -3112,19 +3219,20 @@ namespace MacroTouch
 
         private void HoverTick()
         {
-            if (!_compact) return;
+            if (!_compact || (_visualGuide != null && !_visualGuide.IsDisposed)) return;
             bool inside = Bounds.Contains(Cursor.Position);
             double target = inside ? 1.0 : _settings.CompactOpacity / 100.0;
             if (Math.Abs(Opacity - target) > 0.01) ApplyWindowOpacity(target);
         }
 
-        private bool CompactTwoRows { get { return TwoSlots || (_compact && _lastFlowSessionIndex == 1 && _lastFlowSession != null && _flowResult != null); } }
+        private bool CompactTwoRows { get { return TwoSlots || DisplayedFlowChannel == 1; } }
 
         // With two macros the strip grows a second line, and each line gets
         // its own stop button. Freeing the mouse then means stopping the
         // screen macro alone, with the emulator one left farming.
         private void LayoutCompactStrip()
         {
+            HideCompactPreparation();
             bool two = CompactTwoRows;
             dotCompact2.Visible = two;
             lblCompact2Main.Visible = two;
@@ -3201,10 +3309,8 @@ namespace MacroTouch
                                      TextLabel sub, TextLabel key, ImageView icon, IconButton stop, int centerY)
         {
             bool recordingHere = _recording && index == _sel;
-            bool flowHere = IsFlowSession(slot) || ReferenceEquals(slot, _lastFlowSession);
-            var hk = recordingHere ? _settings.RecordKey : (flowHere ? _settings.PlayKey : index == 1 ? _settings.PlayKey2 : _settings.PlayKey);
-            int hkId = recordingHere ? HotkeyManager.IdRecord
-                                     : (!flowHere && index == 1 ? HotkeyManager.IdPlay2 : HotkeyManager.IdPlay);
+            var hk = recordingHere ? _settings.RecordKey : SlotPlayKey(index);
+            int hkId = recordingHere ? HotkeyManager.IdRecord : SlotPlayKeyId(index);
             bool live = _hotkeys != null && _hotkeys.IsOn(hkId);
             key.Text = live && hk != null && hk.IsBound ? hk.Display() : "";
             // With two lines, the second half of a line is "[logo] Roblox";
@@ -3335,7 +3441,7 @@ namespace MacroTouch
             // is local: there is a key to draw, or there is not.
             bool showKey = key.Text.Length > 0;
             key.Visible = showKey;
-            int limit = (showKey ? key.Left : stop.Left) - Px(StripLayout.WordsGap);
+            int limit = PlaceCompactPreparation(slot, index, two, key, stop, centerY) - Px(StripLayout.WordsGap);
             main.Top = centerY - main.Height / 2;
 
             // The headline is measured against the same limit as everything
@@ -3695,6 +3801,9 @@ namespace MacroTouch
         // save that failed) and what the Vigia says about itself.
         private string RunLine(Slot slot)
         {
+            string observation = slot.Track == null ? null : slot.Player.FlowObservation;
+            if (slot.State != PlayerState.Paused && slot.State != PlayerState.Countdown && !string.IsNullOrEmpty(observation))
+                return observation + " · " + FormatClock(slot.Elapsed);
             return (slot.Macro.IsAutoClick ? "Cliques: " : "Ciclos: ") + slot.Cycles + " · " + FormatClock(slot.Elapsed) +
                    (string.IsNullOrEmpty(slot.NodeNote) ? "" : " · " + slot.NodeNote) +
                    (string.IsNullOrEmpty(slot.RunNote) ? "" : " · " + slot.RunNote) +
@@ -4616,7 +4725,7 @@ namespace MacroTouch
             picker.Close();
             bool persisted = PersistSlots();
             RefreshAll();
-            if (persisted)
+            if (persisted && !ShowRecovery())
             {
                 SetStatus(Sel.Status, StatusColorFor(_mode, Sel.State));
                 lblInfo.Text = Sel.Macro.IsEmpty ? "Escolha um macro ou grave um novo." : "";
@@ -4795,7 +4904,7 @@ namespace MacroTouch
                 ResetSlotRuntime(Sel);
                 if (!TwoSlots && !m.IsAutoClick) _settings.Target = m.Target;
                 bool persisted = PersistSlots();
-                if (persisted)
+                if (persisted && !ShowRecovery())
                 {
                     bool fixedPositions = UsesFixedPositions(m);
                     SetStatus(m.HadUnsafeInput ? "Macro ajustado" : fixedPositions ? "Posições fixas" : "Pronto",
@@ -4816,34 +4925,146 @@ namespace MacroTouch
         // An emulator macro's editor opens at once and never waits for ADB:
         // it maps its points with the Android size read in the background
         // (asked here, as it opens, and again at each look).
-        private void OpenEditor()
+        private void OpenEditor() { OpenEditor(-1); }
+
+        private void OpenEditor(int visualStep)
         {
             if (DialogBlockedByRun()) return;
+            if (_stepDraft != null) { ResolveStepDraft(); return; }
             CancelCamera(null);
+            if (!EnsureRecoveryCopy()) return;
             if (_macro.IsAutoClick) { StartPick(); return; }   // nothing to edit but its window
             // The slot this editor belongs to, captured once: everything
             // below (including the save at the end) acts on it, never on
             // "whichever slot is selected by then".
             Slot editorSlot = Sel;
+            string editorPath = editorSlot.Path;
+            Macro editorSource = editorSlot.Macro;
+            string memoryBefore = VisualMacroFingerprint(editorSource), diskBefore = null;
+            try
+            {
+                if (!string.IsNullOrEmpty(editorPath))
+                {
+                    editorSource.CheckSource(editorPath);
+                    var disk = Macro.Load(editorPath);
+                    if (disk == null) throw new IOException("O arquivo do macro não está disponível.");
+                    diskBefore = VisualMacroFingerprint(disk);
+                }
+            }
+            catch (Exception ex) { SetStatus("Não consegui abrir", _theme.Danger); lblInfo.Text = ex.Message; return; }
+            Action verifyEditorSource = delegate
+            {
+                if (!ReferenceEquals(editorSlot.Macro, editorSource) || !string.Equals(editorSlot.Path, editorPath, StringComparison.OrdinalIgnoreCase) ||
+                    VisualMacroFingerprint(editorSlot.Macro) != memoryBefore)
+                    throw new IOException("O macro mudou enquanto os passos estavam abertos. Abra novamente; nada foi sobrescrito.");
+                if (!string.IsNullOrEmpty(editorPath))
+                {
+                    var disk = Macro.Load(editorPath);
+                    if (disk == null || VisualMacroFingerprint(disk) != diskBefore)
+                        throw new IOException("O arquivo mudou fora do aplicativo. Nada foi sobrescrito.");
+                }
+            };
             EditSteps(editorSlot.Macro, EditorTitleFor(MacroName(editorSlot), ModeLabel(editorSlot.Macro), _sel, TwoSlots),
                 delegate(Macro source, System.Collections.Generic.List<Step> steps)
                 {
+                    verifyEditorSource();
                     // A macro that flows use: in all of them too, or a copy?
-                    if (AskSharedSave(editorSlot, "Salvar os passos") == "copy") SaveEditAsCopy(editorSlot, steps);
+                    string saveChoice = AskSharedSave(editorSlot, "Salvar os passos");
+                    if (saveChoice == "cancel")
+                    {
+                        SetStatus("Edição cancelada", _theme.Text);
+                        lblInfo.Text = "Os passos e os fluxos continuam como estavam.";
+                        return;
+                    }
+                    verifyEditorSource();
+                    if (saveChoice == "copy") SaveEditAsCopy(editorSlot, steps);
                     else
                     {
                         source.Steps = steps;
                         if (AutoSave(editorSlot)) SetStatus("Passos atualizados", _theme.Text);
                     }
                 },
-                delegate(string headline, string why) { SetStatus(headline, _theme.Danger); lblInfo.Text = why; });
+                delegate(string headline, string why) { SetStatus(headline, _theme.Danger); lblInfo.Text = why; }, visualStep);
         }
 
-        // The steps editor over `sourceMacro`, which stays untouched until
-        // Salvar: `save` gets the steps kept, in the macro's own coordinates;
-        // `fail` says why it did not open or save (a headline, then why).
+        private void SetUpEditorTest(EditorForm editor, AdbInput input, string resolution)
+        {
+            var adb = _adb;
+            editor.EndTestKeys = delegate
+            {
+                if (OnPage && _hotkeys != null && RunningCount == 0) _hotkeys.UnregisterAll();
+            };
+            editor.PrepareEmulatorTest = delegate(Step step, Func<bool> current, Action<string, Action> done)
+            {
+                if (RunningCount != 0 || Probing || _recording || adb == null || adb.Pinned || _editorTestPinned)
+                { done("Aguarde o fim das outras ações antes de testar no emulador.", null); return; }
+                if (OnPage && _hotkeys != null) _hotkeys.Register(_settings.RecordKey, null, null);
+                if (_hotkeys == null || !_hotkeys.IsOn(HotkeyManager.IdRecord))
+                { done("A tecla de parada não está disponível. Confira a página Teclas.", null); return; }
+                RunEmuProbe(true, delegate(EmuProbe probe)
+                {
+                    if (!current()) return;
+                    if (RunningCount != 0 || Probing || _recording || !ReferenceEquals(_editorDialog, editor) ||
+                        !editor.ContainsFocus || _hotkeys == null || !_hotkeys.IsOn(HotkeyManager.IdRecord))
+                    { done("O editor perdeu o foco ou a tecla de parada. Tente novamente.", null); return; }
+                    if (probe == null || !probe.Running || !probe.Aimed || !probe.SizeOk || probe.Surface == null ||
+                        probe.Surface.Minimized || probe.AimPid <= 0 || probe.SizePid != probe.AimPid || probe.AimPort <= 0 ||
+                        !ReferenceEquals(probe.Adb, adb) || !ReferenceEquals(_adb, adb) || adb.Pinned ||
+                        adb.AimPid != probe.AimPid || adb.AimPort != probe.AimPort ||
+                        !Native.IsWindow(probe.Surface.MainHwnd) || Native.IsIconic(probe.Surface.MainHwnd) ||
+                        Native.ProcessIdOfWindow(probe.Surface.MainHwnd) != probe.AimPid)
+                    { done("Não consegui confirmar a janela e o tamanho do emulador. Abra o BlueStacks e tente novamente.", null); return; }
+                    string problem = EditorForm.EmulatorTestProblem(step, resolution, probe.W, probe.H);
+                    if (problem != null) { done(problem, null); return; }
+                    input.SetBounds(probe.W, probe.H);
+                    adb.Pin(probe.AimPort, probe.AimPid);
+                    _editorTestPinned = true;
+                    done(null, delegate { adb.Unpin(); _editorTestPinned = false; });
+                });
+            };
+        }
+
+        // A failed save must not replace a newer slot/file or lose the work.
+        // Only retain steps after they are back in the recorded coordinates.
+        // Both editors resolve the same draft before accepting more edits.
+        private Macro _stepDraft;
+
+        private bool ResolveStepDraft()
+        {
+            var draft = _stepDraft;
+            if (draft == null) return true;
+            int choice = Ask("Passos pendentes",
+                "Os passos de “" + draft.Name + "” ainda estão na memória. Salve uma cópia para continuar de onde parou. O original e os fluxos serão preservados.",
+                new[] { "Voltar", "Descartar", "Salvar cópia" },
+                new[] { ButtonRole.Ghost, ButtonRole.DangerOutline, ButtonRole.Accent });
+            if (choice == 1) { _stepDraft = null; return true; }
+            if (choice != 2) return false;
+            try
+            {
+                bool inLibrary;
+                string path = MacroLibrary.SaveStepDraft(draft, out inLibrary);
+                _stepDraft = null;
+                if (!inLibrary)
+                {
+                    Ask("Cópia salva em Rascunhos", "A Biblioteca estava indisponível. Para retomar, importe o arquivo pela Biblioteca.\n\n" + path,
+                        new[] { "OK" }, new[] { ButtonRole.Neutral });
+                    return true;
+                }
+                string text = "Cópia na Biblioteca: " + Path.GetFileNameWithoutExtension(path);
+                if (_page == "fluxos") pageFlows.Notice(text, true);
+                else { SetStatus("Cópia salva", _theme.Text); lblInfo.Text = text; }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Ask("Não consegui salvar a cópia", ex.Message + " O rascunho continua aberto. Tente de novo em Passos.",
+                    new[] { "OK" }, new[] { ButtonRole.Neutral });
+                return false;
+            }
+        }
+
         // 3.5: a slot's macro (OpenEditor) or a flow's macro file (FlowMacros).
-        private void EditSteps(Macro sourceMacro, string title, Action<Macro, System.Collections.Generic.List<Step>> save, Action<string, string> fail)
+        private void EditSteps(Macro sourceMacro, string title, Action<Macro, System.Collections.Generic.List<Step>> save, Action<string, string> fail, int visualStep = -1)
         {
             if (!sourceMacro.IsDesktop) RequestEmuSize();
             _dialogOpen = true;
@@ -4945,6 +5166,7 @@ namespace MacroTouch
                     : null);
                 using (var f = new EditorForm(editMacro, input, Overlay, _theme, _settings, locate, noTest))
                 {
+                    if (input is AdbInput) SetUpEditorTest(f, (AdbInput)input, editMacro.Resolution);
                     // Say whose steps these are. With two slots the same
                     // dialog opens for either macro, and its refusals name
                     // "the game", which is a different game in each slot.
@@ -4955,6 +5177,7 @@ namespace MacroTouch
                     f.FreeHotkeys = delegate(bool free)
                     {
                         if (_hotkeys == null) return;
+                        if (free && f.TestBusy) f.CancelTest();
                         if (free) _hotkeys.UnregisterAll();
                         else if (!OnPage) RegisterHotkeys();
                     };
@@ -5007,6 +5230,7 @@ namespace MacroTouch
                     };
                     PlaceDialog(f);
                     _editorDialog = f;
+                    if (visualStep >= 0) f.Shown += delegate { f.BeginInvoke((Action)delegate { if (!f.IsDisposed) f.OpenVisualAtStep(visualStep); }); };
                     f.ShowDialog(this);
                     editorClosed = true;
                     if (f.Accepted && f.Changed)
@@ -5032,7 +5256,13 @@ namespace MacroTouch
                                 throw new InvalidOperationException("Um passo ficou fora da janela vinculada. As alterações não foram salvas.");
                             RemoveUnsafeTracePoints(editMacro.Steps, editRectangle);
                         }
-                        save(sourceMacro, editMacro.Steps);
+                        editMacro.Resolution = sourceMacro.Resolution;
+                        try { save(sourceMacro, editMacro.Steps); }
+                        catch (Exception ex)
+                        {
+                            _stepDraft = editMacro;
+                            fail("Passos não salvos", ex.Message + " Rascunho em memória. Abra Passos para salvar uma cópia.");
+                        }
                     }
                 }
             }

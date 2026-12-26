@@ -98,6 +98,22 @@ namespace MacroTouch.Tests
                 RegisterVisualReferenceIntegrationTests();
                 RegisterReferenceComparisonLayoutTests();
                 RegisterVisualReferenceDesktopTests();
+                RegisterGuideIntegration3523Tests();
+                RegisterRecorderTail3523Tests();
+                RegisterInitialReference3523Tests();
+                RegisterCombinedViewer3523Tests();
+                RegisterInitialReferenceDesktop3523Tests();
+                RegisterJitterDefaults3524Tests();
+                RegisterSlotRename3524Tests();
+                RegisterControlRename3524Tests();
+                RegisterReferenceSetting3525Tests();
+                RegisterManualGuide3525Tests();
+                RegisterPreparationIntegration3525Tests();
+                RegisterEditorGuideSave3525Tests();
+                RegisterCompactPreparation3526Tests();
+                RegisterMacroFrameRecording3526Tests();
+                RegisterMacroPhotoPicker3526Tests();
+                RegisterRecordingFramesIntegration3526Tests();
                 Run("enquadramento: geometria com reservas, alvos e sem entrada", ReferenceProjectionTests.RunChecks);
                 Run("camera beta: envelope recusa leitor antigo e perfil invalido", CameraEnvelopeTests.RunChecks);
                 Run("repositorio: fixtures opcionais e release isolada", RepositoryPortabilityTests.RunChecks);
@@ -396,6 +412,8 @@ namespace MacroTouch.Tests
                 RegisterFlowLibraryGroupsTests();
                 RegisterFlowInspector3511Tests();
                 RunFlowSession3511Tests();
+                RegisterFlowMotorReviewTests();
+                RunStorageReviewTests();
                 RunFlowMapLayoutTests();
                 RunDetailCopy3510Tests();
                 RegisterFlowWorkspaceTests();
@@ -4671,7 +4689,7 @@ namespace MacroTouch.Tests
                 var steps = (List<Step>)build.Invoke(recorder, null);
                 Equal(2, steps.Count, "gravador não construiu dois passos");
                 Equal(500, steps[0].DelayAfterMs, "pausa contou down-to-down em vez de release-to-down");
-                Equal(500, steps[1].DelayAfterMs, "fechamento do ciclo não usou a média quieta");
+                Equal(0, steps[1].DelayAfterMs, "montagem sem término gravado inventou pausa final");
                 Equal(StepKind.Hold, steps[1].KindValue, "hold não foi classificado");
                 Equal(500, steps[1].DurationMs, "duração do hold mudou");
             }
@@ -4701,6 +4719,14 @@ namespace MacroTouch.Tests
             Assert(string.IsNullOrEmpty(delayed.LastError), "worker cancelado chegou a tentar abrir ADB");
         }
 
+        // Keep the installed adapter when present. The tests simulate a closed
+        // player, so the chip worker never has to start an ADB process.
+        private static void SupplyChipAdb(MainForm form)
+        {
+            if (FormField<Adb>(form, "_adb") == null)
+                SetField(typeof(MainForm), form, "_adb", UninitializedAdb());
+        }
+
         // The first emulator check used to start in the constructor. When it
         // finished before the window had a handle, its answer could not be
         // queued, the flag stayed set and every later check returned at once:
@@ -4709,32 +4735,36 @@ namespace MacroTouch.Tests
         private static void TestEmuCheckNeverSticks()
         {
             ResetFormState();
+            var previousPlayers = Emulator.PlayersForTests;
+            int checks = 0;
+            Emulator.PlayersForTests = delegate
+            {
+                Interlocked.Increment(ref checks);
+                return new List<Emulator.Player>();
+            };
             try
             {
                 using (var form = new MainForm())
                 {
-                    Assert(FormField<Adb>(form, "_adb") != null, "este teste precisa do BlueStacks instalado (HD-Adb confiável)");
+                    SupplyChipAdb(form);
                     InvokeForm(form, "SwitchMacroMode", new[] { typeof(string) }, "emulator");
-                    Thread.Sleep(800);   // a check started without a handle would be over by now
+                    var chip = FormField<TextLabel>(form, "lblEmu");
+                    Assert(!form.IsHandleCreated && !FormField<bool>(form, "_emuChecking"),
+                        "a verificação começou antes de a janela poder receber a resposta");
+                    StringContains(chip.Text, "verificando", "o chip não começou no estado de espera do emulador");
                     form.Opacity = 0;
                     form.ShowInTaskbar = false;
                     form.Show();
-                    var chip = FormField<TextLabel>(form, "lblEmu");
-                    var until = DateTime.Now.AddSeconds(15);
-                    while (DateTime.Now < until && chip.Text.IndexOf("verificando", StringComparison.Ordinal) >= 0)
+                    Assert(PumpUntil(delegate
                     {
-                        Application.DoEvents();
-                        Thread.Sleep(20);
-                    }
-                    Assert(chip.Text.IndexOf("verificando", StringComparison.Ordinal) < 0,
-                        "o chip do emulador ficou preso em \"" + chip.Text + "\"");
-                    until = DateTime.Now.AddSeconds(5);
-                    while (DateTime.Now < until && FormField<bool>(form, "_emuChecking")) { Application.DoEvents(); Thread.Sleep(20); }
-                    Assert(!FormField<bool>(form, "_emuChecking"), "a checagem do emulador ficou marcada como em andamento");
+                        return Volatile.Read(ref checks) > 0 && !FormField<bool>(form, "_emuChecking") &&
+                            chip.Text == "BlueStacks fechado";
+                    }, 5000), "a checagem não retornou ao chip da janela: " + chip.Text);
+                    Equal(chip.Text, FormField<string>(form, "_emuChipText"), "a resposta da checagem não ficou guardada");
                     form.Hide();
                 }
             }
-            finally { ResetFormState(); }
+            finally { Emulator.PlayersForTests = previousPlayers; ResetFormState(); }
         }
 
         // While an emulator macro runs no check runs (the macro owns ADB). The
@@ -4743,15 +4773,20 @@ namespace MacroTouch.Tests
         private static void TestEmuChipKeepsLastAnswer()
         {
             ResetFormState();
+            var previousPlayers = Emulator.PlayersForTests;
+            Emulator.PlayersForTests = delegate { return new List<Emulator.Player>(); };
             try
             {
                 using (var form = new MainForm())
                 {
+                    SupplyChipAdb(form);
                     InvokeForm(form, "SwitchMacroMode", new[] { typeof(string) }, "emulator");
-                    if (FormField<Adb>(form, "_adb") == null) return;   // no BlueStacks here: the chip says so and there is nothing to keep
                     InvokeForm(form, "ApplyEmuStatus",
                         new[] { typeof(bool), typeof(bool), typeof(int), typeof(int), typeof(string), typeof(string) },
                         true, true, 1280, 720, null, null);
+                    var chip = FormField<TextLabel>(form, "lblEmu");
+                    Equal("BlueStacks · ADB ok", chip.Text, "o chip não recebeu a resposta inicial");
+                    chip.Text = ""; // Require a redraw from the saved answer.
                     var slot = FormField<Array>(form, "_slots").GetValue(0);
                     var macro = (Macro)slot.GetType().GetField("Macro").GetValue(slot);
                     macro.Target = "emulator";
@@ -4760,14 +4795,14 @@ namespace MacroTouch.Tests
                     try
                     {
                         InvokeForm(form, "UpdateTargetUi", new[] { typeof(bool) }, false);
-                        var chip = FormField<TextLabel>(form, "lblEmu").Text;
-                        Assert(chip.IndexOf("ADB ok", StringComparison.Ordinal) >= 0,
-                            "com o macro do emulador rodando, o chip trocou a última resposta por \"" + chip + "\"");
+                        Equal("BlueStacks · ADB ok", chip.Text, "o chip não restaurou a última resposta enquanto o macro rodava");
+                        StringContains(FormField<ToolTip>(form, "_tips").GetToolTip(chip), "1280×720",
+                            "o chip perdeu a última resolução durante a execução");
                     }
                     finally { running.SetValue(slot, false); }
                 }
             }
-            finally { ResetFormState(); }
+            finally { Emulator.PlayersForTests = previousPlayers; ResetFormState(); }
         }
 
         // emulator-5554 is BlueStacks only if BlueStacks is the program

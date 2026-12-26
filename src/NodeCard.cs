@@ -51,6 +51,8 @@ namespace MacroTouch
         private ContextMenuStrip _menu;
 
         public event Action SwapClicked, EditClicked, RecordClicked, WatchClicked, AddClicked, RemoveClicked;
+        public event Action PreviewClicked;
+        public bool PreviewEnabled = true;
         public event Action AddLiveClicked;     // 3.5.15: Nova reação › Capturar no jogo
         public event Action<int> WaitChanged;   // 3.5.3: the wait, in ms, as the person set it
         public event Action<bool> OnceChanged;  // 3.5.5: true: "Uma vez"
@@ -348,19 +350,22 @@ namespace MacroTouch
         {
             var m = NewMenu();
             if (!_canAdd) AppMenu.Add(m, _addWhy.Length > 0 ? _addWhy : "Não cabe outra reação aqui", Icons.Info, delegate { }, false).Name = "full";
-            else
-            {
-                if (HasRecording) AppMenu.Add(m, "Escolher na gravação", Icons.Film, delegate { Raise(AddClicked); }).Name = "pick";
-                AppMenu.Add(m, "Capturar no jogo", Icons.Photo, delegate { Raise(AddLiveClicked); }).Name = "live";
-                if (!HasRecording) AppMenu.Add(m, "Gravar uma rodada para escolher", Icons.Record, delegate { Raise(AddClicked); }).Name = "record";
-            }
+            else PopulateAddMenu(m, HasRecording, delegate { Raise(AddClicked); }, delegate { Raise(AddLiveClicked); });
             AppMenu.Show(m, _add, new Point(0, _add.Height + P(4)), T);
+        }
+
+        internal static void PopulateAddMenu(ContextMenuStrip menu, bool recording, Action open, Action live)
+        {
+            if (recording) AppMenu.Add(menu, "Escolher na gravação", Icons.Film, open).Name = "pick";
+            AppMenu.Add(menu, "Capturar no jogo", Icons.Photo, live).Name = "live";
+            if (!recording) AppMenu.Add(menu, "Gravar uma rodada para escolher", Icons.Record, open).Name = "record";
         }
 
         // ⋯: what is done with the box itself.
         internal void OpenMoreMenu()
         {
             var m = NewMenu();
+            if (PreviewClicked != null) AppMenu.Add(m, "Prévia desta etapa", Icons.Film, delegate { Raise(PreviewClicked); }, PreviewEnabled).Name = "previewstep";
             AppMenu.Add(m, _forMain ? "Gravar um macro principal novo" : "Gravar um macro novo para cá", Icons.Record, delegate { Raise(RecordClicked); }).Name = "record";
             if (_watchShown) AppMenu.Add(m, "Esperar a próxima reação", Icons.Eye, delegate { Raise(WatchClicked); }).Name = "watch";
             if (_removeShown)

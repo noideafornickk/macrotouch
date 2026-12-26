@@ -38,6 +38,7 @@ namespace MacroTouch
         private bool _actedGlobal;
         private int _actedAt;
         private bool _acted;
+        private readonly Dictionary<int, string> _pending = new Dictionary<int, string>();
         // What each reaction did in this run: the steps, in the order they
         // acted, and how many times each one acted.
         public readonly List<string> StepsDone = new List<string>();
@@ -60,7 +61,7 @@ namespace MacroTouch
             _boxOnce[""] = _mainOnce;
             _boxWatch[""] = false;
             if (flow == null) return;
-            var line = flow.Line();
+            var line = flow.Line(true);
             string at = "";
             for (int i = 0; i < line.Steps.Count; i++)
             {
@@ -115,6 +116,7 @@ namespace MacroTouch
             }
             bool was = InRecovery;
             InRecovery = n.Recovery;
+            _pending.Clear();
             if (InRecovery && !was) Recoveries++;
             Box = id;
             // Its macro starts (a box that only looks has none).
@@ -130,10 +132,18 @@ namespace MacroTouch
             Top = top;
         }
 
-        // A reaction acted (its answer about to run).
+        public void Detected(FlowRunReaction r)
+        {
+            if (r == null) return;
+            _pending[r.Index] = r.Name;
+        }
+
+        // Only completed answers count. A detected reaction can still be
+        // interrupted while waiting or giving its answer.
         public void Acted(FlowRunReaction r, int now)
         {
             if (r == null) return;
+            _pending.Remove(r.Index);
             Started = true;
             string id = r.Id ?? "";
             _names[id] = r.Name ?? "";
@@ -189,6 +199,9 @@ namespace MacroTouch
                 return new FlowLineText("clock", countdown.TrimEnd('.'), "pelo " + MainName);
             if (pause != null)
                 return new FlowLineText("pause", "Pausado", pause.Length > 0 ? pause + " · estava " + Where() : "estava " + Where());
+            string pending;
+            if (Top >= 0 && _pending.TryGetValue(Top, out pending))
+                return new FlowLineText("eye", "Detectei " + pending, "resposta em andamento");
             if (InRecovery)
                 return new FlowLineText("redo", "Recuperando", _maxRecoveries > 0 ? "tentativa " + Recoveries + " de " + _maxRecoveries : "a espera ensinada");
             // 3.5.9: its "espera ao chegar", before its macro (over what acted: it is past).
@@ -236,7 +249,11 @@ namespace MacroTouch
                 else if (InRecovery) r.Title = "Parou recuperando";
                 else if (Top == -2) r.Title = s > 0 ? "Parou esperando o passo " + s : "Parou esperando uma reação";
                 else if (Top == -1) r.Title = "Parou rodando o " + NameOfBox(Box);
-                else r.Title = "Parou enquanto a " + _actedName + " agia";
+                else
+                {
+                    string pending;
+                    r.Title = "Parou enquanto a " + (_pending.TryGetValue(Top, out pending) ? pending : _actedName) + " agia";
+                }
             }
             else
             {

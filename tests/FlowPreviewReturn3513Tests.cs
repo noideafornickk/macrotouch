@@ -10,6 +10,8 @@ namespace MacroTouch.Tests
         private static void RegisterFlowPreviewReturn3513Tests()
         {
             Run("3.5.13 retorno: editar pelo caminho usa editor existente sem salvar ao navegar", TestPreviewEditRoute3513);
+            Run("revisão global: prévia no painel recolhido abre a reação da ramificação", TestPreviewCollapsedRoute);
+            Run("revisão global: setas e Home sincronizam a caixa com Ctrl+P sem Enter", TestPreviewKeyboardBox);
             Run("3.5.13 retorno: salvar relê snapshot e preserva trecho; cancelar não muda arquivo", TestPreviewEditSaved3513);
             Run("3.5.13 retorno: continuar editando e conflito externo impedem voltar sem perder rascunho", TestPreviewEditRefused3513);
             Run("3.5.13 retorno: remoção externa de ramo volta ao ancestral e troca de fluxo limpa marcador", TestPreviewEditRemoved3513);
@@ -77,6 +79,81 @@ namespace MacroTouch.Tests
             Assert(back.Caption == "" || back.Caption.StartsWith("Voltar", StringComparison.Ordinal), "retorno não está visível: " + back.Caption);
             StringContains(back.AccessibleName, "Voltar à prévia", "o nome do botão não disse o retorno");
             return id;
+        }
+        private static void TestPreviewKeyboardBox()
+        {
+            var previous = FlowsPage.PreviewWindowForTests;
+            try
+            {
+                WithWorkspace3510(delegate(MainForm form, FlowsPage page, Flow flow, string path)
+                {
+                    var map = page.MapControl;
+                    var branch = flow.Reactions[1];
+                    WorkspaceSelectReaction3510(page, branch.Id);
+                    map.Focus();
+                    Key(map, Keys.Down, false);
+                    Equal("n:" + branch.Next.Id, map.KeyboardItem, "a seta não chegou à caixa do ramo");
+                    Equal(branch.Next.Id, PageField<string>(page, "_selectNode"), "o painel ficou na reação anterior");
+                    StringContains(map.AccessibleName, map.Rows.Find(x => x.Id == branch.Id).Next.Name, "o mapa anunciou outra caixa");
+                    var capture = new PreviewCapture3513();
+                    FlowsPage.PreviewWindowForTests = capture.Read;
+                    Assert(FlowCommand3512(page, Keys.Control | Keys.P), "Ctrl+P perdeu o foco da caixa");
+                    capture.AssertRead("seta para a caixa");
+                    Assert(capture.Node == branch.Next.Id && string.IsNullOrEmpty(capture.Reaction), "abriu outra caixa ou reação");
+                    Key(map, Keys.Up, false);
+                    Key(map, Keys.Home, false);
+                    Assert(map.MainSelected && map.AccessibleName.Contains("Início") && PageField<NodeCard>(page, "_nodeCard").ForMain,
+                        "Home não sincronizou anúncio e painel");
+                    capture = new PreviewCapture3513();
+                    FlowsPage.PreviewWindowForTests = capture.Read;
+                    Assert(FlowCommand3512(page, Keys.Control | Keys.P), "Ctrl+P não abriu pela seleção inicial");
+                    capture.AssertRead("Home");
+                    Assert(capture.Node == "" && string.IsNullOrEmpty(capture.Reaction), "Home abriu a reação anterior");
+                    var draft = Flow.Load(path);
+                    draft.Main = "";
+                    FlowLibrary.SaveOver(draft, path);
+                    page.Reload(path);
+                    WorkspaceSelectReaction3510(page, draft.Reactions[0].Id);
+                    map.Focus();
+                    var picker = PageField<MacroPicker>(page, "_picker");
+                    Key(map, Keys.Home, false);
+                    Assert(map.KeyboardItem == "main" && !picker.Visible, "Home perdeu a caixa vazia ou abriu o seletor antes de Enter");
+                    Key(map, Keys.Down, false);
+                    Key(map, Keys.Up, false);
+                    Equal("main", map.KeyboardItem, "a seta não alcançou o principal vazio");
+                    Key(map, Keys.Enter, false);
+                    Assert(picker.Visible && PageField<string>(page, "_pickerFor") == "main", "Enter no principal vazio não abriu a escolha");
+                    Key(picker, Keys.Escape, false);
+                });
+            }
+            finally { FlowsPage.PreviewWindowForTests = previous; }
+        }
+
+        private static void TestPreviewCollapsedRoute()
+        {
+            var previous = FlowsPage.PreviewWindowForTests;
+            try
+            {
+                WithWorkspace3510(delegate(MainForm form, FlowsPage page, Flow flow, string path)
+                {
+                    var files = new WorkspaceFiles3510();
+                    var node = flow.Reactions[1].Next;
+                    var reaction = node.Reactions[0];
+                    ClickControl(PageField<IconButton>(page, "_detailsToggle"));
+                    WorkspaceSelectReaction3510(page, reaction.Id);
+                    var button = PageField<IconButton>(page, "_stagePreview");
+                    Assert(button.Visible && button.Enabled, "sem acesso à prévia no mapa");
+                    var capture = new PreviewCapture3513();
+                    FlowsPage.PreviewWindowForTests = capture.Read;
+                    ClickControl(button);
+                    capture.AssertRead("abrir pela seleção");
+                    Equal(node.Id, capture.Node, "prévia da ramificação abriu no início");
+                    Equal(reaction.Id, capture.Reaction, "prévia abriu outra reação");
+                    Assert(capture.CanPrevious && !PageField<bool>(page, "_detailsOpen"), "perdeu o caminho ou reabriu o editor");
+                    files.Unchanged("prévia a partir do mapa");
+                });
+            }
+            finally { FlowsPage.PreviewWindowForTests = previous; }
         }
         private static void TestPreviewEditRoute3513()
         {

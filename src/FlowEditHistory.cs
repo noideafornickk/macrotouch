@@ -86,6 +86,7 @@ namespace MacroTouch
 
             string expected = ExpectedCurrent();
             if (expected != null && expected != a) Clear(); // a different editor changed the document
+            else if (expected != null) a = expected; // adjacent snapshots share the same immutable text
             DropRedo();
             var entry = new Entry { Before = a, After = b };
             if (entry.Bytes > _maxBytes)

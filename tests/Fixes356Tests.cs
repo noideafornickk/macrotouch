@@ -15,6 +15,7 @@ namespace MacroTouch.Tests
     {
         private static void RunFixes356Tests()
         {
+            Run("revisão global: primeira gravação mantém o ramo e só sugere passos na linha ativa", TestRecordingBranchAndActiveLine);
             Run("3.5.6 gravação: depois de salvar, um quadro diz o que salvou, com Criar o próximo e Voltar ao fluxo; o pé diz Voltar ao fluxo", TestSavedBox356);
             Run("3.5.6 onde entra: os lugares à vista, cada um com o que faz, sem cortar (nomes compridos também), pelo mouse e pelo teclado", TestPlaces356);
             Run("3.5.6 reação extra em todo o fluxo: entra como global que continua, sem mexer na linha; no limite, diz por quê", TestGlobalExtra356);
@@ -95,17 +96,119 @@ namespace MacroTouch.Tests
             return FlowLibrary.Save(f, name);
         }
 
-        private static RecordingViewer OpenViewer356(RoundRecording rec, string path, string target)
+        private static RecordingViewer OpenViewer356(RoundRecording rec, string path, string target, string expectedAfter = null)
         {
             var settings = new Settings();
             var v = Quiet<RecordingViewer>(delegate { return new RecordingViewer(Theme.Resolve(settings), settings, rec, path, null, 0); });
-            v.TargetNode = target;
+            v.SetTarget(target, expectedAfter);
             v.Show();
             PumpFor(150);
             return v;
         }
 
         // ---------------- the recording ----------------
+
+        private static void TestRecordingBranchAndActiveLine()
+        {
+            ResetFormState();
+            FreshFlows();
+            FreshRecordingsDir();
+            SaveMacro(ClientMacro("Principal PC", 3), "Principal PC");
+            var rec = ScriptRound356(7623);
+            var host = new FakePageHost();
+            try
+            {
+                using (var page = new FlowsPage(host))
+                {
+                    host.W.Controls.Add(page);
+                    page.Size = new Size(740, 570);
+                    page.EnterPage();
+                    foreach (bool existing in new[] { false, true })
+                    {
+                        var f = new Flow { Name = existing ? "Com rodada" : "Primeira rodada", Main = "Principal PC.json", Recording = existing ? rec.Id : "" };
+                        var a = Reaction35("A", "switch");
+                        var b = Reaction35("B", "switch");
+                        a.Next = new FlowNode { Kind = "watch" };
+                        b.Next = new FlowNode { Kind = "watch" };
+                        f.Reactions.AddRange(new[] { a, b });
+                        string path = FlowLibrary.Save(f, f.Name);
+                        page.Reload(path);
+                        CallHidden(page, "DoAddReaction", a.Next.Id);
+                        string target = existing ? host.OpenedTarget : host.RequestedTarget;
+                        Equal(a.Next.Id, target, "a página perdeu o ramo A ao pedir a gravação");
+                        using (var viewer = OpenViewer356(rec, path, target))
+                        {
+                            Equal(a.Next.Id, viewer.Place, "a gravação abriu em outra caixa");
+                            MakeIn356(viewer, rec, 2, Card356);
+                            var saved = Flow.Load(path);
+                            Assert(saved.Reactions.Count == 2 && saved.FindNode(b.Next.Id).Reactions.Count == 0 &&
+                                saved.FindNode(a.Next.Id).Reactions[0].Id == viewer.SavedReactionId, "a reação não ficou somente no ramo A");
+                        }
+                    }
+
+                    var flow = new Flow { Name = "Rascunhos", Main = "Principal PC.json", MainOnce = true };
+                    var off = Reaction35("Desligada", "switch");
+                    off.Off = true;
+                    off.Next = new FlowNode { Kind = "watch" };
+                    var draft = Reaction35("Falta um ponto", "continue");
+                    draft.Act = "clicks";
+                    var general = Reaction35("Geral", "continue");
+                    general.Everywhere = true;
+                    flow.Reactions.AddRange(new[] { off, draft, general });
+                    string file = FlowLibrary.Save(flow, flow.Name);
+                    page.Reload(file);
+                    var map = page.MapControl;
+                    Assert(map.MainNextStep == 1 && map.Rows.Find(x => x.Id == draft.Id).Step == 0 &&
+                        map.Rows.Find(x => x.Id == draft.Id).Missing.Length > 0, "o mapa contou um rascunho ou omitiu seu motivo");
+                    var track = new FlowRunTrack(flow, file, "principal", 2);
+                    track.Stack(-2);
+                    Equal("Esperando uma reação", track.Line(null, null, Environment.TickCount).Bold, "a espera anunciou um passo incompleto");
+                    CallHidden(page, "DoAddReaction", "");
+                    Equal(RecordingViewer.StepTarget, host.RequestedTarget, "a primeira gravação perdeu a intenção de anexar");
+                    Equal("", host.ExpectedAfter, "a primeira gravação não guardou que a caixa estava vazia");
+                    using (var viewer = OpenViewer356(rec, file, RecordingViewer.StepTarget + off.Next.Id))
+                    {
+                        Assert(!viewer.OnLine && viewer.PlacesControl.SelectedIndex < 0, "um pedido de passo antigo escolheu outra caixa");
+                        viewer.StartCut();
+                        Equal("Browse", viewer.ModeName, "criou uma reação sem pedir outra escolha");
+                    }
+                    using (var viewer = OpenViewer356(rec, file, RecordingViewer.LineTarget))
+                    {
+                        Equal("Passo 1", MakeIn356(viewer, rec, 2, Card356), "o gravador contou reações inativas");
+                        var saved = Flow.Load(file);
+                        Assert(saved.FindNode(off.Next.Id).Reactions.Count == 0 && saved.Reactions.Exists(x => x.Id == viewer.SavedReactionId),
+                            "a gravação sugeriu o ramo desligado");
+                    }
+                    // Still the main box, now ending after a reaction rather
+                    // than at its empty list. A stale request cannot change it.
+                    using (var viewer = OpenViewer356(rec, file, host.RequestedTarget, host.ExpectedAfter))
+                        Assert(!viewer.OnLine && viewer.PlacesControl.SelectedIndex < 0, "caixa preenchida virou passo depois da nova reação");
+                    var edited = Flow.Load(file);
+                    var last = edited.Line(true).EndAfter;
+                    string expected = last.Id;
+                    using (var viewer = OpenViewer356(rec, file, RecordingViewer.StepTarget, expected))
+                        Assert(viewer.OnLine, "a etapa não mudou mas perdeu o destino pedido");
+                    last.Id = Reaction.NewId();
+                    FlowLibrary.SaveOver(edited, file);
+                    using (var viewer = OpenViewer356(rec, file, RecordingViewer.StepTarget, expected))
+                    {
+                        Assert(!viewer.OnLine && viewer.PlacesControl.SelectedIndex < 0, "mudou a reação na mesma caixa e a gravação aceitou o novo fim");
+                        viewer.StartCut();
+                        Equal("Browse", viewer.ModeName, "o fim trocado permitiu recortar sem confirmar o novo destino");
+                        ChoosePlace356(viewer, RecordingViewer.StepTarget);
+                        Assert(viewer.OnLine, "não foi possível escolher explicitamente o novo fim");
+                    }
+                }
+            }
+            finally
+            {
+                host.W.Dispose();
+                FreshFlows();
+                FreshRecordingsDir();
+                DeleteMacros("Principal PC");
+                ResetFormState();
+            }
+        }
 
         private static void TestSavedBox356()
         {
@@ -350,8 +453,11 @@ namespace MacroTouch.Tests
                             PumpFor(150);
                             var takeType = typeof(MainForm).GetNestedType("RoundTake", Hidden);
                             var take = Activator.CreateInstance(takeType, form, 0, flowPath, true);
+                            // Simulate the binding captured by RoundTake.Begin before the writer runs.
+                            takeType.GetProperty("Before").SetValue(take, Flow.Load(flowPath).Recording, null);
                             var fresh = MakeRecordingAt(DateTime.Now.AddMinutes(-1), 3569);
                             typeof(MainForm).GetMethod("AfterTake", Hidden).Invoke(form, new object[] { take, fresh, null });
+                            Equal(fresh.Id, Flow.Load(flowPath).Recording, "a rodada concluída não substituiu a anterior");
                             PumpFor(60);
                             GoTo(form, "controle");
                             form.Hide();
@@ -528,6 +634,7 @@ namespace MacroTouch.Tests
                     Equal(4, map.Rows[sag].NextStep, "o fim da linha deixou de ser o Próximo passo (4)");
                     CheckPage35(form, page, "mapa com as reações extras");
                     ClickMap(map, map.CenterOfNodeAdd(w2.Id));
+                    ChooseInMenu3515(page.MenuShown, "pick", "reação extra na espera");
                     Equal(w2.Id, opened, "a linha nova da espera não abriu a gravação nela");
                     Equal(w2.Id, place, "a gravação não começou na reação extra dessa espera");
                     // A main whose reaction continues it: as before.
@@ -535,7 +642,7 @@ namespace MacroTouch.Tests
                     GoTo(form, "controle");
                     GoTo(form, "fluxos");
                     PumpFor(60);
-                    Equal("Nova reação da gravação", map.AddText, "num fluxo com o principal e uma reação que o continua, a linha nova mudou");
+                    Equal("Nova reação", map.AddText, "num fluxo com o principal e uma reação que o continua, a linha nova mudou");
                 });
             }
             finally
@@ -601,7 +708,7 @@ namespace MacroTouch.Tests
                     // A step's title.
                     open("Carta");
                     // 3.5.15: the name and the step are the panel's heading.
-                    Assert(PaneHeading3515(page).StartsWith("Carta | passo 2 ", StringComparison.Ordinal), "o topo do painel não disse o passo: " + PaneHeading3515(page));
+                    Assert(PaneHeading3515(page).StartsWith("Carta | Etapa 2 ", StringComparison.Ordinal), "o topo do painel não disse o passo: " + PaneHeading3515(page));
                     // The Depois whole: "Volta ao EVENTO FOGO - principal 2 ↩" (it said "EVENTO FOGO - princi…").
                     Assert(card.ThenControl.Items.Contains("Volta ao " + mainName + " ↩"), "o Depois não tem a volta com o nome inteiro: " + string.Join(" | ", card.ThenControl.Items.ToArray()));
                     foreach (var it in card.ThenControl.Items) Assert(!it.Contains("…"), "uma opção do Depois foi cortada: " + it);
@@ -630,7 +737,7 @@ namespace MacroTouch.Tests
                     GoTo(form, "fluxos");
                     PumpFor(60);
                     open("Aviso");
-                    Assert(card.ThenControl.Items.Contains("Nada (segue o principal)") || card.ThenControl.Items.Contains("Nada (segue o " + hugeName + ")"),
+                    Assert(card.ThenControl.Items.Contains("Continuar com o principal") || card.ThenControl.Items.Contains("Continuar com o " + hugeName),
                            "o Continua com o nome enorme: " + string.Join(" | ", card.ThenControl.Items.ToArray()));
                     foreach (var it in card.ThenControl.Items) Assert(!it.Contains("…"), "com o nome enorme, uma opção do Depois foi cortada: " + it);
                     CheckPage35(form, page, "cartão com o principal de nome enorme");
@@ -644,7 +751,7 @@ namespace MacroTouch.Tests
                     ClickMap(map, map.CenterOfNode(wait));
                     PumpFor(30);
                     // 3.5.15: the title is the way to the box; the subtitle what it is.
-                    Assert(PaneTitle3515(page).EndsWith(" › Espera a próxima reação", StringComparison.Ordinal) && PaneSub3515(page).StartsWith("espera · entra pelo ", StringComparison.Ordinal), "o topo do painel da espera: " + PaneHeading3515(page));
+                    Assert(PaneTitle3515(page).EndsWith(" › Espera a próxima reação", StringComparison.Ordinal) && PaneSub3515(page).StartsWith("Espera · após ", StringComparison.Ordinal), "o topo do painel da espera: " + PaneHeading3515(page));
                     CheckPage35(form, page, "cartão da espera");
                     // A long way to a box: on lines of its own, whole.
                     page.OpenOn(deepPath, null, false);
@@ -655,7 +762,7 @@ namespace MacroTouch.Tests
                     ClickMap(map, map.CenterOfNode(deepWait));
                     PumpFor(30);
                     var deepSub = PageField<TextLabel>(page, "_paneSubtitle");
-                    Assert(PaneTitle3515(page).EndsWith(" › Espera a próxima reação", StringComparison.Ordinal) && PaneSub3515(page).StartsWith("espera · entra pelo ", StringComparison.Ordinal), "o topo do painel da espera funda: " + PaneHeading3515(page));
+                    Assert(PaneTitle3515(page).EndsWith(" › Espera a próxima reação", StringComparison.Ordinal) && PaneSub3515(page).StartsWith("Espera · após ", StringComparison.Ordinal), "o topo do painel da espera funda: " + PaneHeading3515(page));
                     var wayTitle = PageField<TextLabel>(page, "_paneTitle");
                     Assert(Draw.MeasureWrappedHeight(wayTitle.Text, wayTitle.Font, wayTitle.Width) <= wayTitle.Height + 2, "o caminho comprido não coube no título (" + wayTitle.Bounds + ")");
                     Assert(Draw.MeasureWrappedHeight(deepSub.Text, deepSub.Font, deepSub.Width) <= deepSub.Height + 2, "o subtítulo comprido não coube (" + deepSub.Bounds + ")");
@@ -680,7 +787,7 @@ namespace MacroTouch.Tests
                     PumpFor(80);
                     var then = PageField<Dropdown>(form, "_then");
                     foreach (var it in then.Items) Assert(!it.Contains("…"), "no Avançado, uma opção do Depois foi cortada: " + it);
-                    Assert(then.Items.Contains("Nada (segue o principal)"), "no Avançado, o nome largo não virou outras palavras: " + string.Join(" | ", then.Items.ToArray()));
+                    Assert(then.Items.Contains("Continuar com o principal"), "no Avançado, o nome largo não virou outras palavras: " + string.Join(" | ", then.Items.ToArray()));
                     Assert(((ICutCheck)then).CutReport() == null, "o Depois do Avançado não coube: " + ((ICutCheck)then).CutReport());
                     CheckLayout(form, "Avançado com o principal de nome enorme");
                 }

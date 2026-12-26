@@ -125,6 +125,9 @@ namespace MacroTouch.Tests
                 var editor = InspectorEditor3511(page);
                 DraftName3511(editor, "Rascunho preservado");
                 Assert(editor.HasChanges, "editar não marcou o rascunho");
+                Assert((bool)InvokeForm(form, "FlowTakesPlayKey", new[] { typeof(int) }, HotkeyManager.IdPlay),
+                    "a edição permitiu que a tecla de rodar chegasse ao Controle");
+                StringContains(page.MessageText, "durante a edição", "faltou explicar a tecla pausada");
                 var view = DisplayedMapViewport3510(page.MapControl);
                 ClickControl(PageField<IconButton>(page, "_detailsToggle")); PumpFor(20);
                 Assert(!editor.Visible && ReferenceEquals(editor, PageField<ReactionEditor>(page, "_editor")), "recolher descartou ou duplicou o editor");

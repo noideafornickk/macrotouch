@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
-using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using MacroTouch.Ui;
 
@@ -12,7 +11,7 @@ namespace MacroTouch.Tests
     // 3.5.16: the Biblioteca as a tree (a flow's parts under it), □ in the
     // title bar (one enlarged state with the map's ⤢; since 3.5.17 Controle
     // participates too), the overview's boxes as wide as their names, the line into
-    // "fim", reaction names never saved empty, and "etapa" gone. Each test
+    // "fim", reaction names never saved empty, and map terminology. Each test
     // at its boundary.
     internal static partial class RegressionTests
     {
@@ -29,7 +28,7 @@ namespace MacroTouch.Tests
             Run("3.5.16: a caixa sem nada depois liga ao \"fim\" por uma linha", TestOverviewEndLine3516);
             Run("3.5.16 S1: nome de reação nunca salvo vazio; sem nome num arquivo antigo, um nome único no fluxo", TestReactionNameNeverEmpty3516);
             Run("3.5.16 S1: a reação sem nome tem um nome só em todas as telas (Diagnóstico, recuperação, gravação, outra leitura do fluxo)", TestReactionNameShown3516);
-            Run("3.5.16 I4: nenhum texto do app diz \"etapa\"", TestNoEtapa3516);
+            Run("Fluxos: mapa distingue etapa numerada, reação geral e reação desligada", TestStageVocabulary);
             Run("3.5.16: os testes comparam JSON pelos valores (a ordem das chaves não conta, um valor diferente sim)", TestSameJson3516);
             Run("3.5.16: Importar tem ícone próprio (não o de Usar este macro), nos três lugares", TestImportIcon3516);
             Run("3.5.16 I14: ícone sem legenda direto sobre a foto ganha fundo próprio; na barra de título e no mapa, não", TestBareIconPlate3516);
@@ -1011,30 +1010,21 @@ namespace MacroTouch.Tests
 
         // ---- I4 ----
 
-        private static readonly Regex Literal3516 = new Regex("@\"(?:[^\"]|\"\")*\"|\"(?:[^\"\\\\\\n]|\\\\.)*\"", RegexOptions.Compiled);
-        private static readonly Regex Etapa3516 = new Regex(@"\betapas?\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-        private static void TestNoEtapa3516()
+        // 3.5.26 distinguishes numbered stages from reactions outside the main line.
+        private static void TestStageVocabulary()
         {
-            var dir = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
-            string src = null;
-            for (int i = 0; i < 5 && dir != null; i++, dir = dir.Parent)
-                if (File.Exists(Path.Combine(dir.FullName, "src", "FlowsPage.cs"))) { src = Path.Combine(dir.FullName, "src"); break; }
-            Assert(src != null, "a sonda: não achei os fontes do app");
-            int literals = 0;
-            var found = new List<string>();
-            foreach (var file in Directory.GetFiles(src, "*.cs", SearchOption.AllDirectories))
+            var row = new MapRow { Step = 2, Name = "Chefe" };
+            Equal("Etapa 2 · Chefe", FlowMap.RowLabel(row), "uma etapa numerada perdeu a posição no mapa");
+            row.Step = 0;
+            row.Global = true;
+            Equal("Reação · Chefe · geral", FlowMap.RowLabel(row), "uma reação geral sem número foi anunciada como etapa");
+            row.Off = true;
+            Equal("Reação · Chefe · desligada", FlowMap.RowLabel(row), "a reação suspensa foi anunciada como disponível");
+            using (var map = new FlowMap())
             {
-                string text = File.ReadAllText(file);
-                foreach (Match m in Literal3516.Matches(text))
-                {
-                    literals++;
-                    if (Etapa3516.IsMatch(m.Value)) found.Add(Path.GetFileName(file) + ": " + m.Value);
-                }
+                StringContains(map.AccessibleDescription, "Ctrl+L", "atalho ausente da descrição do mapa");
+                StringContains(map.AccessibleDescription, "listar todas as etapas", "a lista perdeu a terminologia do mapa");
             }
-            Assert(literals > 2000, "a sonda: poucos textos lidos dos fontes (" + literals + ")");
-            Assert(Etapa3516.IsMatch("\"Macro da etapa\"") && !Etapa3516.IsMatch("\"SetApartmentState\""), "a sonda: a busca da palavra não distingue");
-            Assert(found.Count == 0, "I4: textos ainda dizem \"etapa\": " + string.Join(" | ", found.ToArray()));
         }
     }
 }

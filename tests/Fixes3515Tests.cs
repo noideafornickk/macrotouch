@@ -191,10 +191,10 @@ namespace MacroTouch.Tests
             return string.Join(" ", parts.ToArray());
         }
 
-        // A reaction's place in its list ("1ª de 2"), as the panel's subtitle says it.
+        // A reaction's place in its list ("prioridade 1 de 2"), as the panel's subtitle says it.
         private static string OrderText3515(Control inside)
         {
-            var m = System.Text.RegularExpressions.Regex.Match(PaneSub3515(inside), @"\d+ª de \d+");
+            var m = System.Text.RegularExpressions.Regex.Match(PaneSub3515(inside), @"prioridade \d+ de \d+");
             return m.Success ? m.Value : "";
         }
 

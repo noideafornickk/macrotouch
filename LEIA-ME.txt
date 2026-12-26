@@ -1,4 +1,4 @@
-MacroTouch 3.5.22 — macros, fluxos e autoclique para Windows
+MacroTouch 3.5.26 — macros, fluxos e autoclique para Windows
 =========================================================
 
 O QUE FAZ
@@ -46,6 +46,9 @@ ENCONTRAR AS FERRAMENTAS
   Remover esvazia a vaga sem apagar o arquivo. Numa vaga vazia, Gravar novo
   macro cria outra sequência. Regravar substitui a atual, com confirmação e
   envio da anterior à Lixeira.
+- O lápis ao lado do nome, no Controle, renomeia o macro da respectiva vaga.
+  Os fluxos que usam esse macro acompanham o novo nome. Também é possível
+  renomear pela Biblioteca. A ação fica indisponível durante gravação/execução.
 - Como rodar configura modo, velocidade, repetição e teclado na tela; no
   autoclique, intervalo e botão. Detalhes mostra alvo, arquivo, coordenadas,
   Salvar cópia, Exportar e acesso à pasta.
@@ -76,6 +79,9 @@ PREPARAR O BLUESTACKS
 3. O app identifica a porta do Android e só aceita o HD-Adb.exe oficial junto do
    HD-Player.exe assinado pela BlueStacks/Now.gg. Não usa um adb encontrado
    solto no PATH nem escolhe outro emulador pela porta.
+   Para testar um passo no editor, a janela escolhida precisa identificar a
+   porta da instância. Se a resolução ou a orientação mudar durante um fluxo,
+   confira o enquadramento e inicie novamente.
 4. Ao conectar ou enviar os primeiros comandos, pode haver uma espera. Rodar
    novamente ou a tecla de gravar cancela a conexão pendente. Para gravar, deixe
    o BlueStacks visível; para rodar, pode minimizá-lo. Sem BlueStacks instalado,
@@ -92,6 +98,8 @@ GRAVAR E RODAR UM MACRO
 3. Aperte a tecla de gravar novamente para encerrar. O app salva com um nome
    sugerido; aceite ou altere. Se houver falha de escrita, ele avisa em vez de
    afirmar que salvou. A seta da pílula volta à janela completa.
+   A espera entre a última ação e encerrar também entra no macro. O tempo fora
+   do jogo continua pausado. A tecla de encerrar não vira um passo.
 4. Rodar ou a tecla da vaga inicia; apertar a mesma tecla para. De fábrica,
    Scroll Lock grava, Pause roda/para a primeira vaga e F8 roda/para a segunda.
    Confirme as teclas atuais em Teclas.
@@ -99,28 +107,57 @@ GRAVAR E RODAR UM MACRO
    velocidade ajusta pausas e trajetos; não encurta tecla segurada nem os
    acontecimentos durante ela. No emulador, o custo dos comandos limita o ganho;
    o app avisa quando a velocidade excede o útil.
+   Variar posição e Variar tempo começam em zero nas configurações novas.
+   Ative essas opções em Ao rodar se desejar; escolhas já salvas são mantidas.
 6. Ao rodar ou gravar, a janela pode encolher para a pílula, mostrando estado,
    tempo, ciclos e botão de parar. O retorno à janela completa não precisa tirar
    o foco do jogo.
 
 ENQUADRAMENTO ASSISTIDO (PC)
-Guarde uma foto para lembrar a vista desejada. No Controle, abra Detalhes >
-Guardar enquadramento. No Fluxo, selecione o início, um macro ou uma reação e
-abra Guardar enquadramento nos detalhes da etapa. Referências do fluxo são
-independentes: mudar uma não muda o macro compartilhado nem os outros fluxos.
+No Controle, abra Como rodar > Preparação. Mostrar guia antes de rodar é uma
+escolha salva em cada macro; fica desligada em macros novos e antigos. Ligada,
+Rodar abre o guia sem executar passos. Ajuste personagem e câmera e escolha
+Iniciar macro (ou use novamente a tecla de Rodar). Cancelar ou a tecla de
+emergência fecha o guia sem iniciar gravação nem execução. Preparar macro
+também abre o guia manualmente, sem precisar deixar a opção ligada.
+Na pílula, com o macro do PC parado, o olho ao lado da tecla de Rodar abre
+o mesmo guia sem expandir a janela. Ele não aparece durante execução, pausa,
+gravação, sondagem ou em vagas de autoclique/Fluxo/Emulador.
 
-1. Prepare personagem, zoom e câmera no jogo. O macro precisa estar vinculado
-   à área interna de uma janela do PC. Pare execuções e gravações.
-2. Guardar referência fotografa essa janela, sem clicar nem girar a câmera.
-   Confira a foto e Salve. Cancelar preserva a referência anterior.
-3. Opcionalmente marque pontos na foto e dê nomes a eles. São lembretes
-   visuais: não se vinculam a passos nem mudam os cliques gravados.
-4. Mostrar guia no jogo sobrepõe a foto com transparência ajustável. O mouse
-   atravessa a foto; só a pequena barra possui controles. Ajuste a câmera
-   manualmente até aproximar o cenário. Use Fechar guia para voltar ao editor.
-   Se mudar de aplicativo, minimizar ou redimensionar o jogo, o guia fecha.
-   A área interna precisa ter exatamente as dimensões da referência.
-5. Comparar com o jogo abre duas fotos estáticas para um ensaio manual do piso.
+1. O macro precisa estar vinculado à área interna de uma janela do PC. Pare
+   execuções e gravações. Use o mesmo tamanho de janela, posição e zoom do jogo.
+2. Imagem mostra a foto inteira sobre a área do jogo; Passos mostra os cliques
+   numerados e seus trajetos; Ambos combina os dois. Sem foto, use Passos.
+   O mouse atravessa o guia: você pode movimentar o personagem e a câmera.
+3. Opacidade da imagem ajusta a transparência da foto entre 10% e 70%, sem
+   enfraquecer os números. Use Só este passo/Todos os passos e anterior/próximo.
+   Teclas aparecem no resumo, sem ponto inventado. Dois cliques quase no mesmo
+   lugar podem sobrepor números; selecione um passo para vê-lo isoladamente.
+4. Editar passos abre diretamente a edição na tela existente, no passo atual.
+   Nesse modo os marcadores podem ser arrastados e os cliques fora deles são
+   bloqueados para não atingir o jogo. Salvar confirma; Cancelar descarta.
+   Ao fechar a edição, a preparação é aberta novamente com os passos atuais.
+5. Guardar/Trocar foto abre o gestor opcional Foto do macro. Escolher na
+   gravação mostra imagens guardadas enquanto você gravava os passos. Use
+   miniaturas, linha do tempo ou Anterior/Próxima; confira o horário e clique
+   em Usar esta foto. Salvar no gestor confirma; Cancelar preserva a anterior.
+   A imagem precisa representar a posição esperada no início: escolher uma
+   foto depois de andar não muda os passos nem de onde o macro começa.
+   Capturar foto atual permanece como alternativa para uma vista preparada
+   manualmente no jogo. Salvar confirma a nova imagem; Cancelar
+   preserva a anterior. Remover foto só retira a imagem ao salvar. Fechar o
+   guia não abre esse gestor. A foto inicial não é escolhida por estabilidade.
+
+Se mudar de aplicativo, minimizar ou redimensionar o jogo, o guia fecha. A
+área interna precisa ter exatamente as dimensões gravadas. A confirmação
+confere novamente macro, arquivo, janela, processo e foco antes dos passos.
+A escolha do macro não interrompe as etapas de um Fluxo com confirmações.
+
+No Fluxo, selecione o início, um macro ou uma reação e abra Ver no jogo nos
+detalhes. Referências das ocorrências continuam independentes: mudar uma não
+muda o macro compartilhado nem os outros fluxos. O editor avançado de imagens
+dessas ocorrências mantém pontos manuais; eles são lembretes e não cliques.
+Comparar com o jogo abre duas fotos estáticas para um ensaio manual do piso.
    Em Ajuste, marque pelo menos quatro cantos correspondentes, distribuídos
    ao redor dos alvos. Em Reserva, marque pelo menos outros dois: eles só
    verificam o cálculo. Em Alvos, marque o destino verdadeiro de cada ponto
@@ -139,8 +176,29 @@ existente pode ser vista/removida mesmo depois de desvincular a janela.
 Limites: JPEG de 2 MiB, 4096 px por lado, 8 milhões de pixels e 32 pontos por
 referência; permanecem os limites totais de 8 MiB/macro e 24 MiB/fluxo. Uma
 referência inválida é recusada para visualização, sem mudar a execução comum.
-Esta versão não captura automaticamente antes de gravar, não adapta cliques
-nem faz ajustes automáticos de câmera ou zoom. Emulador não tem captura/guia.
+Em Janela, Guardar imagens ao gravar oferece uma foto inicial e guarda até
+uma imagem por segundo durante a gravação manual dos passos no PC. Captura a
+área do jogo escolhido, com ele em foco, sem fotografar a área de trabalho
+inteira. O que estiver sobre o jogo pode aparecer na foto. O cache reutiliza os
+limites de 20 minutos, fila e disco das gravações; pode expirar pela retenção
+em Ao rodar > Gravações. A foto escolhida fica incorporada ao macro e continua
+disponível mesmo se esse cache for apagado. As demais imagens ficam só neste
+PC e não acompanham a exportação; o vínculo com o cache é retirado na importação.
+Se o cache auxiliar falhar, a gravação dos passos e a foto inicial continuam;
+o motivo aparece na faixa. A captura inicial tem a proteção descrita abaixo.
+A opção fica desligada por padrão. Ligue-a, prepare a câmera, escolha o jogo
+e solte os botões; aguarde o sinal sonoro para começar os passos. A preparação
+não entra no tempo do macro. Se a foto falhar, a gravação não começa e o macro
+anterior é preservado. Regravar descarta a foto antiga e usa apenas uma nova
+foto compatível com o jogo e o tamanho gravados. Fotos de ocorrências de fluxos
+continuam independentes. Não é possível reconstruir uma foto de um macro antigo
+que não possua referência. Esta versão não adapta cliques nem ajusta câmera ou
+zoom automaticamente. Emulador continua usando o mapa do editor de passos.
+
+Em macros já gravados por versões anteriores, a espera final perdida não pode
+ser recuperada automaticamente. Ajuste Pausa depois (ms) no último passo:
+60000 equivale a um minuto. Velocidade e variação de tempo também afetam essa
+pausa quando não há tecla segurada; para repetir seu tempo use 1x e variação 0%.
 
 TECLAS GRAVADAS E SEGURANÇA
 Só entram teclas e cliques com o jogo escolhido à frente. Um clique fora, em
@@ -206,7 +264,15 @@ deslocar as ações do meio. Remover Segura remove o par. O editor recusa
 combinações inválidas e passos fora do alvo. + Tecla captura a tecla e
 modificadores; Esc duas vezes fecha esse diálogo. Testar tecla funciona no
 emulador. No PC fica indisponível com o editor à frente, pois a entrada iria
-para ele.
+para ele. Testar no emulador pode enviar um comando real. O editor antes
+confere o destino, a resolução e a tecla de parada. Se o passo procura uma
+imagem, abre a conferência visual sem tocar na posição antiga.
+
+Se um conflito impedir o salvamento dos passos, o rascunho fica na memória.
+Abra Passos de novo ou feche o app normalmente para salvar uma cópia ou
+descartar as alterações. Se a Biblioteca estiver indisponível, o app tenta
+guardar a cópia na pasta Rascunhos e mostra o caminho para importação.
+Salve a cópia antes de desligar o computador.
 
 Mostrar permite escolher quais passos aparecem sobre o jogo; Esconder retira o
 mapa. Editar na tela reduz o editor a uma paleta: arraste pontos, adicione,
@@ -264,6 +330,9 @@ referências; mandar à Lixeira, apagar ou remover vínculo informa quais fluxos
 podem ser afetados. Detalhes > Salvar cópia guarda outra sequência sem mudar a
 escolhida.
 
+Se o app recuperar um macro de um backup, salve uma cópia no Controle antes
+de editar ou rodar. Confira qual arquivo os fluxos relacionados vão usar.
+
 MONTAR E RODAR UM FLUXO
 Fluxos combina um macro principal com reações visuais e ramificações. Crie pelo
 + ou pela lista de fluxos e escolha PC/Emulador e o principal. O principal do PC
@@ -272,16 +341,27 @@ Um fluxo sem principal pode ser editado, mas não roda. No cabeçalho ficam
 Prévia, Ensaiar, Rodar fluxo e o menu ⋯ para renomear, importar, exportar ou
 mandar à Lixeira.
 
-Rodar fluxo inicia uma sessão própria, preservando macro e autoclique do
-Controle. O atalho mostrado segue o contexto preparado: Fluxos inicia o fluxo
-selecionado; Controle inicia o item da vaga. Durante execução, o atalho para o
-canal ativo. O emulador pode continuar independente. A pílula mostra macro
-atual, espera, reação, pausa ou recuperação. Ao terminar, a página mostra
-duração, caminho, ações e ponto de parada.
+Exemplo de uma partida
+1. Escolha Início como macro inicial. Adicione uma reação e capture a barra do
+   chefe no jogo ou na gravação de uma rodada.
+2. Em Fazer, escolha Só olhar. Em Depois, escolha Passa para outro macro e
+   selecione Colocar unidades. As reações dessa etapa passam a valer.
+3. Nessa etapa, crie uma reação para a carta. Escolha Clicar, marque o ponto
+   e escolha continuar. Assim a carta interrompe a etapa só durante a resposta.
+4. Na Prévia, escolha a imagem da barra e siga o caminho. Depois escolha a
+   carta e confira se a etapa continua em Colocar unidades.
+
+Rodar fluxo preserva o macro e o autoclique do Controle. Confira a indicação
+“No jogo” no cabeçalho. Ao visitar as configurações, o fluxo pode continuar
+preparado. Voltar ao Controle devolve o atalho à vaga. Na pílula, o botão e
+a tecla principal param ou repetem o fluxo exibido, inclusive se ele usou
+a segunda vaga. Nesse caso, use o botão da outra vaga para controlá-la.
+Ao terminar, a página mostra duração, caminho, ações e ponto de parada.
 
 O mapa tem Geral, com visão das caixas e caminhos, e Completo, com cartões e
 imagens. Arraste para deslocar, rode o mouse para zoom e use Ajustar para
-enquadrar. Setas escolhem; Enter abre; +/− aproximam/afastam e 0 ajusta. ⤢
+enquadrar. As setas escolhem e Enter abre. Ctrl+L ou ⋯ > Listar etapas permite
+ir direto a um item. Use +/− para o zoom e 0 para ajustar. O botão ⤢
 alterna a maximização da janela. Detalhes pode ser recolhido e sua borda
 arrastada para mudar largura, conservando seleção, zoom e edição. Detalhes
 configura o item escolhido; Como rodar configura o fluxo inteiro, incluindo
@@ -290,14 +370,16 @@ são imediatos. Avançado abre um rascunho: Aplicar salva, Cancelar descarta;
 trocar item ou sair pergunta como tratar pendências.
 
 CONFIGURAR REAÇÕES E CAMINHOS
-Cada reação define QUANDO aparecer uma imagem, FAZ e DEPOIS.
+Cada reação responde a três perguntas. Qual imagem deve aparecer? O que fazer
+ao encontrá-la? Para onde o fluxo deve seguir depois?
 - Imagem: escolha uma foto de rodada ou capture no jogo. Marque o recorte e os
   pontos, quando houver cliques. Precisão define semelhança mínima; Avançado
   permite onde procurar, ligar/desligar e esperar antes de agir. Mais uma imagem
   aceita variantes; trocar/remover altera a imagem selecionada, conservando as
   demais.
-- Faz: Clicar nos pontos marcados, Rodar macro uma vez ou Só olhar (sem entrada;
-  Depois ainda vale). A ordem dos pontos é a ordem de clique.
+- Fazer permite clicar nos pontos marcados, rodar um macro uma vez ou só olhar.
+  Mesmo em Só olhar, o destino em Depois continua valendo. O clique usa o
+  ponto gravado, ainda que a busca encontre a imagem em outro lugar.
 - Depois: continuar de onde parou, recomeçar/voltar ao principal, parar, passar
   a outro macro ou Espera a próxima reação, conforme o contexto. Uma espera não
   executa passos: observa as reações dela.
@@ -307,8 +389,9 @@ Cada reação define QUANDO aparecer uma imagem, FAZ e DEPOIS.
   contagem inicial é a de Ao rodar.
 - + Próximo passo oferece Por uma tela ou, onde couber, Logo depois do passo
   anterior: cria uma caixa que roda uma vez, com espera inicial ajustável, e
-  permite escolher/gravar seu macro. A sequência só procura o passo seguinte no
-  contexto correspondente.
+  permite escolher/gravar seu macro. Fechar a lista sem escolher não cria uma
+  etapa vazia. Ao iniciar um fluxo gravando um macro novo, confirme se quer
+  guardar um rascunho mesmo se desistir da gravação.
 - No menu da reação, Pôr no fim da linha permite copiar ou levar para lá; a
   pergunta explica as mudanças. Remover uma caixa não apaga seu macro.
 
@@ -321,6 +404,12 @@ caixas de ramificação. Mudanças além dos limites são recusadas. No fluxo co
 uma reação pode rearmar quando a imagem some OU após 10 segundos; esse prazo não
 comprova que o jogo aceitou um clique. A recuperação por progresso usa
 verificações adicionais descritas adiante.
+
+Ao mudar de etapa, a imagem que causou a troca pode segurar as próximas
+reações locais. O aviso “Aguardando sumir” identifica a imagem. No modo comum,
+essa proteção dura até 10 segundos. Com recuperação por progresso ativa, o
+fluxo precisa de duas leituras sem a imagem anterior. Ao entrar na própria
+recuperação, valem as regras específicas dela.
 
 GRAVAR UMA RODADA E CAPTURAR IMAGENS
 Gravar uma rodada registra fotos do jogo para montar reações depois; não
@@ -345,17 +434,23 @@ Testar as reações na gravação mostra onde cada imagem seria reconhecida e se
 quase acertos. Isso não prova tempos, cliques ou foco reais. Capturar no jogo é
 a alternativa sem rodada: espere, congele, recorte, avance, marque a ação e
 salve. O jogo continua atrás da imagem congelada. Cada fluxo guarda a última
-rodada. Ao encerrar normalmente, a nova toma o lugar da anterior. Se parar por
-problema e existir uma anterior, ela fica até você escolher Ficar com esta ou
-criar uma reação na nova. Sem nenhuma foto, a anterior permanece. Ao rodar >
-Gravações dos fluxos configura retenção de 7 dias, 30 dias ou nunca desde a
+rodada. A nova só substitui a anterior depois de confirmar a gravação no disco.
+Se outra rodada já tomou o lugar da anterior, o app preserva a mais recente.
+Se a gravação parar por um problema e existir uma anterior, ela fica até você
+escolher Ficar com esta ou criar uma reação na nova. Sem nenhuma foto, a
+anterior permanece. Ao rodar >
+Gravações configura retenção de 7 dias, 30 dias ou nunca desde a
 última abertura, mostra espaço, abre a pasta e permite apagar gravações.
-Apagá-las não apaga as imagens já salvas nas reações.
+Apagá-las não apaga as imagens já salvas nas reações. Se uma foto estiver em
+uso, feche o programa que a mantém aberta e tente apagar novamente.
 
 CONFERIR SEM JOGAR: PRÉVIA, HISTÓRICO E DIAGNÓSTICO
-Prévia percorre caixas, fotos, reações, ações e destinos sem enviar entradas nem
-capturar o jogo. Escolha uma possibilidade para ver Quando → Faz → Depois e
-Seguir. Anterior ou o caminho no alto retorna a caixas visitadas. Sem foto,
+Prévia percorre etapas, fotos, reações, ações e destinos sem enviar entradas nem
+capturar o jogo. Com o mapa em foco, Ctrl+P ou Prévia desta etapa abre o trecho
+selecionado. Uma entrada bloqueada mostra o motivo e impede avançar por ela.
+Escolha uma imagem e confira o que acontece antes de seguir. Os círculos indicam
+os cliques cuja posição pode ser mostrada na foto. Se estiverem fora do recorte,
+a prévia avisa. Anterior ou o caminho no alto retorna a etapas visitadas. Sem foto,
 mostra passos; sem reação, explica o fim. Pode avisar se duas imagens
 reconheceriam a mesma foto e qual teria prioridade. Editar reação abre o editor
 existente; Voltar à prévia resolve pendências e relê o que foi salvo. Fechar
@@ -381,7 +476,9 @@ Ensaiar usa a tela real: O principal joga executa o macro; Eu jogo observa você
 e mostra o que faria. Prepare no jogo pela tecla indicada na faixa. A primeira
 ocorrência de cada reação pergunta: Enter aceita, Esc recusa e a desliga até
 acabar o ensaio; Ajustar o clique permite corrigir pontos. Depois de aceita, ela
-age sozinha no restante do ensaio com o principal. A faixa mostra placar e
+age sozinha no restante do ensaio com o principal. O aplicativo verifica se a
+imagem ainda está na tela depois da confirmação e da espera configurada. Se a
+cena mudou, ele não usa a autorização para clicar na posição antiga. A faixa mostra placar e
 execução; os contornos mostram recortes e cliques. O clique atravessa contornos,
 mas não a faixa: arraste-a se cobrir o jogo.
 
@@ -394,6 +491,8 @@ Deixou passar na faixa. A tecla de rodar ou Parar encerra o ensaio. O resultado
 separa o que foi conferido, confundido ou não apareceu e permite ajustar/ensaiar
 novamente. A vaga usada temporariamente volta ao que tinha; Rodar de verdade
 inicia a sessão de fluxo. Alterar uma reação pode invalidar a marca de ensaio.
+Se mudar os passos de um macro que a reação executa ou para o qual ela passa,
+ensaie de novo, mesmo que o nome do arquivo continue igual.
 
 RECUPERAR UM FLUXO SEM PROGRESSO
 Opcional e só no PC. No Avançado de uma reação local, Se travar define o prazo
@@ -455,8 +554,10 @@ fica neste PC. Dados iguais são reaproveitados e nomes diferentes/conflitantes
 são resolvidos sem trocar arquivos existentes. Se faltar um macro, o fluxo pode
 entrar incompleto, com aviso e Resolver agora; o app não escolhe outro apenas
 por ter o mesmo nome. Arquivo danificado ou de formato desconhecido é recusado.
-Marcas de ensaio não vêm de outro computador: confira janela, tamanho, câmera e
-pontos e ensaie após importar. Compartilhe só o exportado ou o ZIP de
+O pacote não inclui marcas, anotações ou recortes rejeitados no ensaio. As
+imagens de reação e as referências escolhidas continuam no arquivo. Confira o
+conteúdo antes de compartilhar. Ao importar, verifique janela, tamanho, câmera e
+pontos e ensaie novamente. Compartilhe só o exportado ou o ZIP de
 distribuição; a pasta de uso contém dados pessoais. Mantenha backup de Macros,
 Fluxos, Gravações, Lixeira e settings.json. Não edite arquivos enquanto o
 programa grava. Versões antigas podem recusar formatos novos ou perder passos ao

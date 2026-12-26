@@ -93,6 +93,7 @@ namespace MacroTouch
             _recorder.StateChanged += delegate
             {
                 if (IsDisposed || _mode != Mode.Recording) return;
+                QueueRecordingReference();
                 RememberRecordGame();
                 RefreshRecordingLine();
                 PlaceKeysOverlay();
@@ -125,7 +126,7 @@ namespace MacroTouch
                 if (_mode != Mode.Recording || _pickingApp) { _recordClock.Stop(); return; }
                 RefreshRecordingLine();
             };
-            Disposed += delegate { EndAdjustKeysOverlay(); if (_keysLiveTimer != null) _keysLiveTimer.Dispose(); };
+            Disposed += delegate { CancelRecordingReferenceTimer(); DrainMacroFrames(); EndAdjustKeysOverlay(); if (_keysLiveTimer != null) _keysLiveTimer.Dispose(); };
         }
 
         // The game's name for the strip, once it is known.
@@ -174,6 +175,13 @@ namespace MacroTouch
                 sub = "· para gravar nele";
                 line = "Esse clique só escolhe o jogo e não entra no macro." +
                        (keyLive ? " Ou aperte " + key.Display() + " com o jogo na frente." : "");
+                return;
+            }
+            if (_recorder.PreparingGame)
+            {
+                main = "Guardando enquadramento";
+                sub = "· " + game;
+                line = "Solte os botões e aguarde o sinal para começar os passos.";
                 return;
             }
             if (!_recorder.HasStarted)

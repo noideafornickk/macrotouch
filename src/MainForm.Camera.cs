@@ -1,8 +1,6 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using MacroTouch.Ui;
@@ -37,12 +35,6 @@ namespace MacroTouch
 
         internal static bool CameraFileSavedDespiteSettingsFailure(bool dirty)
         { return !dirty; }
-
-        private static string CameraFingerprint(Macro macro)
-        {
-            byte[] bytes = Encoding.UTF8.GetBytes(macro.ToJson());
-            using (var sha = SHA256.Create()) return Convert.ToBase64String(sha.ComputeHash(bytes));
-        }
 
         private bool CameraHotkeysReady(int index)
         {
@@ -96,7 +88,7 @@ namespace MacroTouch
                                              Rectangle client)
         {
             return new CameraTicket {
-                Index = index, Path = _slots[index].Path, Fingerprint = CameraFingerprint(macro),
+                Index = index, Path = _slots[index].Path, Fingerprint = VisualMacroFingerprint(macro),
                 Window = hwnd, Pid = pid, Client = client, Issued = Stopwatch.GetTimestamp()
             };
         }
@@ -107,7 +99,7 @@ namespace MacroTouch
             Slot slot = _slots[t.Index];
             if (slot.HasFlow || slot.Running || slot.Macro == null ||
                 !string.Equals(slot.Path, t.Path, StringComparison.OrdinalIgnoreCase)) return false;
-            try { if (CameraFingerprint(slot.Macro) != t.Fingerprint) return false; }
+            try { if (VisualMacroFingerprint(slot.Macro) != t.Fingerprint) return false; }
             catch { return false; }
             Rectangle client;
             if (!Native.IsWindow(t.Window) || !Native.IsWindowVisible(t.Window) || Native.IsIconic(t.Window) ||
@@ -299,10 +291,13 @@ namespace MacroTouch
             {
                 CameraTicket ready = _cameraReady;
                 _cameraReady = null;
-                if (!CameraTicketCurrent(ready, true) || CameraTicketExpired(ready) ||
+                if (ready.Index != index || !CameraTicketCurrent(ready, true) || CameraTicketExpired(ready) ||
                     ready.Window != hwnd || ready.Pid != pid || ready.Client != client)
                 { RefusePlay(slot, index == _sel, "Confirmação expirada", "A janela ou o macro mudou. Recomece o ajuste de câmera."); return false; }
-                BeginCameraCheck(ready, macro.Camera.Clone());
+                var guide = _preparationPermit;
+                if (macro.ShowGuideBeforePlay && (guide == null || !guide.AfterAlignment || !PreparationCurrent(guide)))
+                { CameraNotice("Preparação cancelada", "Abra o guia e confirme de novo no jogo."); return false; }
+                BeginCameraCheck(ready, macro.Camera.Clone(), guide);
                 return false;
             }
 
@@ -339,6 +334,17 @@ namespace MacroTouch
                     if (!okay || !CameraTicketCurrent(ticket, true))
                     { CameraNotice("Ajuste recusado", why ?? "O jogo, o macro ou o foco mudou."); return; }
                     ticket.Issued = Stopwatch.GetTimestamp();
+                    if (_slots[ticket.Index].Macro.ShowGuideBeforePlay)
+                    {
+                        OpenPreparationGuide(ticket.Index);
+                        if (_preparation == null || _preparation.Window != ticket.Window || _preparation.Pid != ticket.Pid)
+                        {
+                            CloseVisualGuide();
+                            CameraNotice("Preparação cancelada", "Não consegui abrir o guia no jogo ajustado. Tente novamente.");
+                            return;
+                        }
+                        _preparation.AfterAlignment = true;
+                    }
                     _cameraReady = ticket;
                     System.Media.SystemSounds.Asterisk.Play();
                     CameraNotice("Câmera ajustada; confirme", "Confira a tela. Em até 60 segundos, pressione a tecla de Rodar DENTRO do jogo para verificar novamente e começar. Emergência cancela.");
@@ -346,7 +352,7 @@ namespace MacroTouch
             });
         }
 
-        private void BeginCameraCheck(CameraTicket ticket, CameraProfile profile)
+        private void BeginCameraCheck(CameraTicket ticket, CameraProfile profile, ManualPreparationTicket guide)
         {
             int generation = Interlocked.Increment(ref _cameraGeneration);
             _cameraBusy = true;
@@ -362,10 +368,12 @@ namespace MacroTouch
                     if (canceled()) return;
                     if (!okay || !CameraTicketCurrent(ticket, true) || CameraTicketExpired(ticket))
                     { CameraNotice("Câmera não confirmada", why ?? "A janela, o macro ou a posição mudou."); return; }
+                    // The manual confirmation and camera check authorize only
+                    // this one synchronous start. Both consumers recheck identity.
                     _cameraPermit = ticket;
-                    StartPlaying(ticket.Index);
-                    // A permit is one-shot even if a later playback check refuses.
-                    _cameraPermit = null;
+                    _preparationPermit = guide;
+                    try { StartPlaying(ticket.Index); }
+                    finally { _cameraPermit = null; _preparationPermit = null; }
                 });
             });
         }

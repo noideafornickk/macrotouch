@@ -281,6 +281,8 @@ namespace MacroTouch
         // flow runs or is rehearsed (up to 3.5.19 it covered macros too).
         // Macro (3.5.20): while a macro of the Controle runs; off unless asked.
         public bool KeysOverlayRecord { get; set; }
+        // Optional initial picture of a PC take; old settings keep it off.
+        public bool ReferenceOnRecord { get; set; }
         public bool KeysOverlayPlay { get; set; }
         public bool KeysOverlayMacro { get; set; }
         public int KeysOverlaySize { get; set; }        // 60..160 (%)
@@ -327,8 +329,10 @@ namespace MacroTouch
             LoopCount = 10;
             MaxMinutes = 60;
             CountdownSec = 0;
-            JitterPx = 6;
-            JitterPercent = 20;
+            // Precision is the default. Variation is an explicit choice in
+            // Ao rodar; saved choices continue to override these defaults.
+            JitterPx = 0;
+            JitterPercent = 0;
             AlwaysOnTop = false;
             Opacity = 100;
             CompactOnPlay = true;
@@ -372,6 +376,7 @@ namespace MacroTouch
             DrawerTab = "run";
             RecordingKeepDays = 7;
             KeysOverlayRecord = true;
+            ReferenceOnRecord = false;
             KeysOverlayPlay = true;
             KeysOverlayMacro = false;
             KeysOverlaySize = 100;

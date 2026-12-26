@@ -137,14 +137,15 @@ namespace MacroTouch
             switch (st.KindValue)
             {
                 case StepKind.Up:
-                    if (held.Exists(st.SameKey))
+                    _skipped = !held.Exists(st.SameKey);
+                    if (!_skipped)
                     {
                         ReleaseKey(keys, st, false);
                         held.RemoveAll(st.SameKey);
                     }
                     return true;
                 case StepKind.Down:
-                    if (held.Exists(st.SameKey)) return true;
+                    if (held.Exists(st.SameKey)) { _skipped = true; return true; }
                     if (!PressKey(keys, st, held, false)) return false;
                     if (!_skipped) held.Add(st);
                     return true;
@@ -166,7 +167,7 @@ namespace MacroTouch
             }
         }
 
-        // The last PressKey left the key out (an app key): nothing to release.
+        // No key command went out (app key, duplicate down or unmatched up).
         private bool _skipped;
 
         private bool PressKey(IKeyInput keys, Step st, List<Step> held, bool again)
@@ -300,7 +301,7 @@ namespace MacroTouch
             _heldReleased = false;
         }
 
-        // A pause with a key held. The target is asked as often as the caller
+        // A step's delay, with or without a key held. The target is asked as often as the caller
         // allows, on the run's clock shared with the steps (`lastHealth`): a
         // game that must stay in front every 50 ms (interval 0), so a key never
         // stays down in another window; the emulator, whose check starts an

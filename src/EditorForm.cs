@@ -87,6 +87,11 @@ namespace MacroTouch
         private Form _steppedAside;   // the main window, out of the way while the map is up
         private bool _ownerHidden;    // hidden instead of cloaked (no cloaking on this system)
         private IDisposable _testRun;
+        // MainForm owns both the global stop key and the live ADB target.
+        // The success callback hands back a release action for that target.
+        internal Action<Step, Func<bool>, Action<string, Action>> PrepareEmulatorTest;
+        internal Action EndTestKeys;
+        internal bool TestBusy { get; private set; }
 
         // "Mostrar" is a switch. While it is on, each step clicked in the
         // list puts its path on screen or takes it off: 1, 2 and 3 together,
@@ -202,13 +207,14 @@ namespace MacroTouch
             list = new StepList { Location = new Point(Px(16), Px(52)), Size = new Size(Px(436), Px(502)) };
             list.SelectionChanged += delegate
             {
+                if (TestBusy) CancelTest(false);
                 FillFields();
                 if (_showMode && !_visualMode) ShowChosen();   // the selected one stands out on the map
             };
             list.RowClicked += delegate(int i) { ToggleShown(i); };
             list.RowShown = delegate(int i) { return _showMode && i >= 0 && i < _macro.Steps.Count && _shown.Contains(_macro.Steps[i]); };
             Controls.Add(list);
-            lblHint = Kit.Muted(this, "Selecione um passo para editar. \"Mostrar\" liga o mapa: cada passo clicado aparece ou some. \"Testar\" envia o toque agora.",
+            lblHint = Kit.Muted(this, "Mostrar destaca os passos no mapa. O teste envia um toque ou uma tecla real ao emulador.",
                 Fonts.Small, Px(16), Px(562), Px(436), Px(32), ContentAlignment.TopLeft);
 
             int x = Px(468), w = Px(236), x2 = Px(468 + 122), half = Px(114);
@@ -605,14 +611,17 @@ namespace MacroTouch
         {
             int i = list.SelectedIndex;
             bool has = i >= 0;
-            btnTest.Enabled = has && _input != null;
             btnDelete.Enabled = has;
             btnUp.Enabled = i > 0;
             btnDown.Enabled = has && i < _macro.Steps.Count - 1;
             // A key has no point on the game: only clicks go on the map.
             btnShowAll.Enabled = _macro.Steps.Exists(delegate(Step k) { return k != null && !k.IsKey; });
             var s = Selected;
-            btnTest.Enabled = has && _input != null && (s == null || !s.IsKey || _input is IKeyInput);
+            btnTest.Enabled = !TestBusy && has && _input != null && s != null && (!s.IsKey || _input is IKeyInput);
+            btnTest.Caption = _macro.IsDesktop ? "Testar" : s != null && s.HasFind ? "Ver busca" :
+                s != null && s.IsKey ? "Testar tecla" : "Testar toque";
+            btnTest.AccessibleName = _macro.IsDesktop ? "Testar" : s != null && s.HasFind
+                ? "Conferir a busca sem tocar" : btnTest.Caption + " no emulador";
             bool canFind = s != null && !s.IsKey && s.KindValue != StepKind.Swipe;
             btnFind.Enabled = canFind;
             btnFind.Icon = s != null && s.HasFind ? Icons.Check : Icons.Photo;
@@ -623,6 +632,7 @@ namespace MacroTouch
         // "Procurar este botão" for the selected step, in its own window.
         private void EditFind()
         {
+            if (TestBusy) CancelTest(false);
             var s = Selected;
             if (s == null || s.KindValue == StepKind.Swipe) return;
             int number = list.SelectedIndex + 1;
@@ -938,6 +948,13 @@ namespace MacroTouch
 
         // ------------------------------------------------------------------
         // Full-screen visual editing
+
+        internal void OpenVisualAtStep(int index)
+        {
+            if (_macro.Steps.Count == 0 || IsDisposed) return;
+            list.SelectedIndex = Math.Max(0, Math.Min(_macro.Steps.Count - 1, index));
+            EnterVisualMode();
+        }
 
         private void EnterVisualMode()
         {
@@ -1475,12 +1492,80 @@ namespace MacroTouch
             catch { }
         }
 
+        internal static string EmulatorTestProblem(Step step, string resolution, int width, int height)
+        {
+            if (step == null || step.HasFind) return "Confira a imagem em Testar agora, sem enviar um toque.";
+            if (width <= 0 || height <= 0 || string.IsNullOrEmpty(resolution))
+                return "Não consegui conferir a resolução do emulador e a da gravação.";
+            string current = width + "x" + height;
+            if (resolution != current) return "Gravado em " + resolution + ". O emulador está em " + current + ". Não enviei o teste.";
+            if (FirstStepOutside(new[] { step }, new Rectangle(0, 0, width, height)) != -1)
+                return "O passo fica fora da tela do emulador. Confira a posição antes de testar.";
+            return null;
+        }
+
         private void TestSelected()
         {
             var s = Selected;
-            if (s == null || _input == null) return;
+            if (TestBusy || s == null || _input == null) return;
+            if (s.HasFind)
+            {
+                // Player.TestStep sends the given location verbatim. A step
+                // with a search must never be fired at its old coordinates.
+                lblHint.Text = "Use Testar agora na busca. Ela verifica a imagem sem enviar um toque.";
+                EditFind();
+                return;
+            }
+            if (_input is AdbInput && PrepareEmulatorTest == null)
+            {
+                lblHint.Text = "Não consegui verificar o emulador e a tecla de parada. Teste bloqueado.";
+                return;
+            }
             CancelTest(false);
             int generation = Interlocked.Increment(ref _testGeneration);
+            TestBusy = true;
+            btnTest.Enabled = false;
+            var snapshot = s.Clone();
+            if (PrepareEmulatorTest == null) { SendTest(snapshot, generation, null); return; }
+            lblHint.Text = "Conferindo a tela e a tecla de parada antes de enviar ao emulador…";
+            Func<bool> current = delegate
+            {
+                return !IsDisposed && !_editorResourcesReleased && TestBusy && generation == _testGeneration;
+            };
+            PrepareEmulatorTest(snapshot, current, delegate(string error, Action release)
+            {
+                if (!current()) { if (release != null) release(); return; }
+                if (!ReferenceEquals(Selected, s) || s.HasFind || s.Kind != snapshot.Kind || s.KeyVk != snapshot.KeyVk ||
+                    s.KeyScan != snapshot.KeyScan || s.X != snapshot.X || s.Y != snapshot.Y ||
+                    s.X2 != snapshot.X2 || s.Y2 != snapshot.Y2 || s.DurationMs != snapshot.DurationMs)
+                    error = "O passo mudou. Confira os valores e teste novamente.";
+                if (error != null)
+                {
+                    if (release != null) release();
+                    EndTest();
+                    lblHint.Text = error;
+                    return;
+                }
+                try { SendTest(snapshot, generation, release); }
+                catch (Exception ex)
+                {
+                    if (release != null) release();
+                    EndTest();
+                    lblHint.Text = "Não consegui iniciar o teste. " + ex.Message;
+                }
+            });
+        }
+
+        private void EndTest()
+        {
+            if (!TestBusy) return;
+            TestBusy = false;
+            if (EndTestKeys != null) EndTestKeys();
+            if (!IsDisposed && !_editorResourcesReleased) UpdateButtons();
+        }
+
+        private void SendTest(Step s, int generation, Action release)
+        {
             // The test takes the map for its one step; "Mostrar" goes off.
             if (_showMode) { _showMode = false; _shown.Clear(); list.Invalidate(); SyncEyes(); }
             bool key = s.IsKey;
@@ -1503,6 +1588,9 @@ namespace MacroTouch
             btnTest.Enabled = false;
             var run = Player.TestStep(test, _input, delegate(bool ok)
             {
+                // The worker has released the keys at this point. Keep its
+                // target pinned until then, including during cancellation.
+                if (release != null) release();
                 try
                 {
                     BeginInvoke((Action)delegate
@@ -1510,7 +1598,7 @@ namespace MacroTouch
                         if (generation != Interlocked.CompareExchange(ref _testGeneration, 0, 0)) return;
                         var finished = Interlocked.Exchange(ref _testRun, null);
                         if (finished != null) finished.Dispose();
-                        btnTest.Enabled = true;
+                        EndTest();
                         var keys = _input as IKeyInput;
                         lblHint.Text = key
                             ? (ok ? "Tecla enviada. Veja se o jogo reagiu."
@@ -1545,9 +1633,9 @@ namespace MacroTouch
             Interlocked.Increment(ref _testGeneration);
             var run = Interlocked.Exchange(ref _testRun, null);
             if (run != null) run.Dispose();
+            EndTest();
             if (showMessage && !IsDisposed)
             {
-                btnTest.Enabled = Selected != null && _input != null;
                 lblHint.Text = "Teste interrompido pela tecla de emergência.";
             }
         }

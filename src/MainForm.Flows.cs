@@ -291,6 +291,8 @@ namespace MacroTouch
             if (string.IsNullOrEmpty(f.Main) || mainPath == null)
                 return "O fluxo \"" + f.Name + "\" ainda não tem macro principal. Escolha um na página Fluxos.";
             try { m = Macro.Load(mainPath); } catch { m = null; }
+            if (m != null && m.IsRecovered)
+                return "Só há um backup do macro principal. Escolha uma cópia salva na Biblioteca.";
             if (m == null || m.IsEmpty)
                 return "O macro principal do fluxo (\"" + Path.GetFileNameWithoutExtension(f.Main) + "\") não está na Biblioteca.";
             if (m.IsAutoClick) return "Um autoclique não pode ser o macro principal de um fluxo.";
@@ -314,15 +316,19 @@ namespace MacroTouch
             string mainPath;
             var why = MainMacroOf(f, out m, out mainPath);
             if (why != null) return why;
-            if (!string.Equals(mainPath, slot.FlowMainPath, StringComparison.OrdinalIgnoreCase))
+            if (!SamePath(mainPath, slot.FlowMainPath) || slot.Macro.SourceChanged(m))
             {
+                if (slot.Dirty) return "O principal mudou e a vaga tem alterações pendentes. Salve uma cópia antes de abrir o fluxo novamente.";
                 slot.Macro = m;
                 slot.Path = mainPath;
                 slot.FlowMainPath = mainPath;
                 slot.Dirty = false;
             }
-            slot.Macro.LoopMode = f.LoopMode;
-            slot.Macro.MaxMinutes = f.MaxMinutes;
+            if (!slot.Dirty)
+            {
+                slot.Macro.LoopMode = f.LoopMode;
+                slot.Macro.MaxMinutes = f.MaxMinutes;
+            }
             slot.Flow = f;
             return null;
         }
@@ -335,27 +341,33 @@ namespace MacroTouch
         {
             var f = Flow.Load(slot.FlowPath);
             if (f == null) throw new IOException("O fluxo desta vaga não está mais na pasta Fluxos.");
+            if (!SamePath(FlowLibrary.MacroPath(f.Main), slot.Path))
+                throw new IOException("O macro principal do fluxo mudou. Abra o fluxo novamente.");
+            slot.Macro.CheckSource(slot.Path);
+            var disk = Macro.Load(slot.Path);
+            if (disk == null) throw new IOException("O macro principal não está disponível.");
             f.LoopMode = slot.Macro.LoopMode;
             f.MaxMinutes = slot.Macro.MaxMinutes;
             FlowLibrary.SaveOver(f, slot.FlowPath);
             slot.Flow = f;
             var copy = slot.Macro.Clone();
-            Macro disk = null;
-            try { disk = Macro.Load(slot.Path); } catch { }
-            if (disk != null) { copy.LoopMode = disk.LoopMode; copy.MaxMinutes = disk.MaxMinutes; }
+            copy.LoopMode = disk.LoopMode;
+            copy.MaxMinutes = disk.MaxMinutes;
             MacroLibrary.SaveOver(copy, slot.Path);
+            slot.Macro.InheritSource(copy);
         }
 
         // ------------------------------------------------------------------
         // A macro that flows use gets new steps (Passos, Regravar): in all of
         // them too, or as a copy? Always asked when a flow uses it.
 
-        // "both" or "copy". Closed without choosing is the copy: nothing
-        // shared changes, and nothing done is lost.
+        // Dismissal is never consent to change a file or a flow association.
         private string AskSharedSave(Slot slot, string what)
         {
             if (slot == null || string.IsNullOrEmpty(slot.Path)) return "both";
-            var users = FlowLibrary.UsersOf(slot.Path);
+            List<FlowEntry> users;
+            string error;
+            if (!FlowLibrary.TryUsersOf(slot.Path, out users, out error)) throw new IOException(error);
             if (slot.HasFlow) users.RemoveAll(u => SamePath(u.Path, slot.FlowPath));
             if (!slot.HasFlow && users.Count == 0) return "both";
             string name = Path.GetFileNameWithoutExtension(slot.Path);
@@ -375,8 +387,16 @@ namespace MacroTouch
                           "Salvar nos dois: o macro e " + (users.Count == 1 ? "o fluxo ficam" : "os fluxos ficam") + " com a nova versão.\n" +
                           "Salvar como cópia: a nova versão vira \"" + copyName + "\" nesta vaga, e " +
                           (users.Count == 1 ? "o fluxo continua" : "os fluxos continuam") + " com o " + name + " de antes.";
-            int c = Ask(what + " · " + name, message, new[] { "Salvar como cópia", "Salvar nos dois" }, new[] { ButtonRole.Neutral, ButtonRole.Accent });
-            return c == 1 ? "both" : "copy";
+            if (what == "Nova gravação")
+                message += "\nCancelar guarda a gravação separadamente na Biblioteca e mantém a vaga e os fluxos.";
+            return ChooseSharedSave(what + " · " + name, message);
+        }
+
+        private string ChooseSharedSave(string title, string message)
+        {
+            int c = Ask(title, message, new[] { "Cancelar", "Salvar como cópia", "Salvar nos dois" },
+                new[] { ButtonRole.Ghost, ButtonRole.Neutral, ButtonRole.Accent });
+            return c == 2 ? "both" : c == 1 ? "copy" : "cancel";
         }
 
         // Passos saved as a copy: the edited macro becomes a new file; a flow
@@ -390,14 +410,8 @@ namespace MacroTouch
             Macro disk = null;
             try { disk = Macro.Load(slot.Path); } catch { disk = null; }
             if (disk != null) { copy.LoopMode = disk.LoopMode; copy.MaxMinutes = disk.MaxMinutes; }
-            string copyPath;
-            try { copyPath = MacroLibrary.Save(copy, Path.GetFileNameWithoutExtension(slot.Path)); }
-            catch (Exception ex)
-            {
-                SetStatus("Não consegui salvar", _theme.Danger);
-                lblInfo.Text = ex.Message + " Nada mudou.";
-                return false;
-            }
+            // Let EditSteps retain the draft if the copy itself cannot be written.
+            string copyPath = MacroLibrary.Save(copy, Path.GetFileNameWithoutExtension(slot.Path));
             if (slot.HasFlow)
             {
                 if (!MoveFlowToCopy(slot, slot.FlowPath, copyPath)) return false;
@@ -426,6 +440,8 @@ namespace MacroTouch
             {
                 var f = Flow.Load(flowPath);
                 if (f == null) throw new IOException("O fluxo desta vaga não pôde ser lido.");
+                if (!SamePath(FlowLibrary.MacroPath(f.Main), slot.FlowMainPath))
+                    throw new IOException("O macro principal do fluxo mudou. Abra o fluxo novamente.");
                 var file = FlowLibrary.MacroFileOf(copyPath);
                 if (file == null) throw new IOException("A cópia não ficou na Biblioteca.");
                 f.Main = file;
@@ -460,6 +476,7 @@ namespace MacroTouch
             var path = FlowLibrary.MacroPath(macroFile);
             Macro m = null;
             try { if (path != null && File.Exists(path)) m = Macro.Load(path); } catch { m = null; }
+            if (m != null && m.IsRecovered) { why = "Só há um backup do macro principal. Escolha uma cópia salva na Biblioteca."; return null; }
             if (m == null || m.IsEmpty) why = "O macro principal (\"" + Path.GetFileNameWithoutExtension(macroFile ?? "") + "\") não está na Biblioteca.";
             return m == null || m.IsEmpty ? null : m;
         }

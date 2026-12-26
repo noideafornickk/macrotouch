@@ -91,11 +91,11 @@ namespace MacroTouch
         // and the window stays on the page it was asked on.
         private bool Taking { get { return _activeTake != null || _pendingTake != null; } }
 
-        private void StartTake(int index, string flowPath, bool mainPlays)
+        private void StartTake(int index, string flowPath, bool mainPlays, string target, string expectedAfter)
         {
             // One thing asked for a slot at a time: a rehearsal asked before is let go.
             if (_pendingRehearsal != null && _pendingRehearsal.SlotIndex == index) _pendingRehearsal = null;
-            _pendingTake = new RoundTake(this, index, flowPath, mainPlays);
+            _pendingTake = new RoundTake(this, index, flowPath, mainPlays) { ViewerTarget = target, ExpectedAfter = expectedAfter };
             StartPlaying(index);
         }
 
@@ -317,7 +317,8 @@ namespace MacroTouch
         private static int ReadyReactions(Flow f)
         {
             int ready = 0;
-            foreach (var r in f.AllReactions()) if (!r.Off && r.IsReady) ready++;
+            foreach (var r in f.EnabledReactions())
+                if (FlowScope.Ready(r)) ready++;
             return ready;
         }
 
@@ -357,7 +358,7 @@ namespace MacroTouch
             return info;
         }
 
-        bool IPageHost.RecordRound(string flowPath, out string why)
+        bool IPageHost.RecordRound(string flowPath, out string why, string target, string expectedAfter)
         {
             why = null;
             Flow f = null;
@@ -390,7 +391,7 @@ namespace MacroTouch
             // On a page the app's keys are let go (a name can be typed there):
             // the run needs the emergency key, and the person stops it from the game.
             if (OnPage) RegisterHotkeys();
-            if (!TryStartFlowAction(channel, delegate { StartTake(channel, flowPath, mainPlays); }, out why)) return false;
+            if (!TryStartFlowAction(channel, delegate { StartTake(channel, flowPath, mainPlays, target, expectedAfter); }, out why)) return false;
             SyncPageWait();
             // Refused at once (the game closed, the disk full): said already,
             // and the slot given back; the page in front takes its keys again.
@@ -431,16 +432,22 @@ namespace MacroTouch
             return (s / 60) + ":" + (s % 60).ToString("00");
         }
 
-        // The recording goes with the flow, in the place of the one before
-        // (deleted then). Null when done, else why not.
-        private static string LinkRecording(string flowPath, RoundRecording saved, out string replaced)
+        // Replace only the recording the user saw when this take started.
+        // Finishing the writer and deciding to keep a partial take can both be delayed.
+        internal static string LinkRecordingIfCurrent(string flowPath, RoundRecording saved, string expected, out string replaced)
         {
             replaced = null;
             try
             {
+                var current = saved != null && saved.Finished ? RoundRecordings.Open(saved.Id) : null;
+                if (current == null || !current.Finished || current.Ended != saved.Ended || current.Shots.Count == 0 ||
+                    current.Shots.Count != saved.Shots.Count || current.Photos != saved.Photos)
+                    return "o índice final da gravação está incompleto";
                 var f = Flow.Load(flowPath);
                 if (f == null) return "o arquivo do fluxo não pôde ser lido";
                 var old = f.Recording;
+                if (old != (expected ?? ""))
+                    return "a gravação do fluxo mudou enquanto as fotos eram salvas";
                 f.Recording = saved.Id;
                 FlowLibrary.SaveOver(f, flowPath);
                 if (!string.IsNullOrEmpty(old) && old != saved.Id)
@@ -460,6 +467,7 @@ namespace MacroTouch
             public string Detail = "";      // what the run said of it (which step, why)
             public bool Problem;            // it stopped by itself, by a problem
             public bool Pending;            // the one before stays in the flow until the person chooses
+            public string BeforeId;
             public string BeforeText = "";  // "4:00, de 25/09 06:10"
         }
 
@@ -470,8 +478,9 @@ namespace MacroTouch
             // In the flow's day report, where its run was (the slot holds what
             // it had before by now).
             string log = t.LogName;
-            if (saved == null)
+            if (saved == null || !saved.Finished || error != null)
             {
+                if (saved != null && error == null) error = "o índice final da gravação está incompleto";
                 bool kept = RoundRecordings.Exists(t.Before);
                 if (error == null && t.StoppedEarly)
                     SayTake("Cancelada antes de começar", "nada foi gravado" + (kept ? "; a gravação de antes continua no fluxo." : "."), false, true);
@@ -485,11 +494,12 @@ namespace MacroTouch
             }
             // Stopped by a problem with a good one before: that one stays,
             // until the person keeps this one (or makes a reaction on it).
-            var before = t.Problem && !string.IsNullOrEmpty(t.Before) && t.Before != saved.Id ? RoundRecordings.Open(t.Before) : null;
+            bool pending = t.Problem && !string.IsNullOrEmpty(t.Before) && t.Before != saved.Id;
+            var before = pending ? RoundRecordings.Open(t.Before) : null;
             string replaced = null, linkError = null;
-            if (before == null) linkError = LinkRecording(t.FlowPath, saved, out replaced);
+            if (!pending) linkError = LinkRecordingIfCurrent(t.FlowPath, saved, t.Before, out replaced);
             LogLine(log, "gravação: " + DescribeRecording(saved) + " · " + saved.EndReason +
-                          (before != null ? " · a de antes fica até a escolha" : "") + (linkError != null ? " · não entrou no fluxo: " + linkError : ""));
+                          (pending ? " · a de antes fica até a escolha" : "") + (linkError != null ? " · não entrou no fluxo: " + linkError : ""));
             if (linkError != null)
             {
                 SayTake("Gravação sem fluxo", "A gravação foi guardada, mas não consegui ligá-la ao fluxo: " + linkError + ". Ela fica na pasta Gravações.", false, true);
@@ -502,19 +512,23 @@ namespace MacroTouch
                 Reason = saved.EndReason ?? "",
                 Detail = t.Detail ?? "",
                 Problem = t.Problem,
-                Pending = before != null,
-                BeforeText = ShortRecording(before)
+                Pending = pending,
+                BeforeId = t.Before,
+                BeforeText = pending && before == null ? "não consegui abri-la agora" : ShortRecording(before)
             };
             // It opens by itself: the reactions are made on it (3.5.5: on the
             // line's end, when the flow's line has one).
-            OpenRecordingViewer(t.FlowPath, null, saved, end, log, RecordingViewer.LineTarget);
+            OpenRecordingViewer(t.FlowPath, null, saved, end, log, t.ViewerTarget ?? RecordingViewer.LineTarget, -1, t.ExpectedAfter);
         }
 
         // For the tests: shows the recording's window instead of the modal
         // loop and returns the reaction saved there (null in the app).
         internal static Func<RecordingViewer, string> ShowViewerForTests = null;
 
-        void IPageHost.OpenRecording(string flowPath, string reactionId, string nodeId, int image) { OpenRecordingViewer(flowPath, reactionId, null, null, null, nodeId, image); }
+        void IPageHost.OpenRecording(string flowPath, string reactionId, string nodeId, int image, string expectedAfter)
+        {
+            OpenRecordingViewer(flowPath, reactionId, null, null, null, nodeId, image, expectedAfter);
+        }
 
         // 3.3.3: "Escolher na gravação" from the reaction's window. The flow's
         // recording opens over that window, where the reaction was cut, with
@@ -563,7 +577,7 @@ namespace MacroTouch
         // reaction was cut, to cut again).
         // `log`: the flow's day report (null: named after the flow).
         // 3.5: `nodeId`: the branch a new reaction made there goes to ("" the main).
-        private void OpenRecordingViewer(string flowPath, string reactionId, RoundRecording given, TakeEnd end, string log, string nodeId = "", int image = -1)
+        private void OpenRecordingViewer(string flowPath, string reactionId, RoundRecording given, TakeEnd end, string log, string nodeId = "", int image = -1, string expectedAfter = null)
         {
             Flow f = null;
             string unread = "";
@@ -592,12 +606,12 @@ namespace MacroTouch
                 using (var v = new RecordingViewer(_theme, _settings, rec, flowPath, reactionId, 0, null, image))
                 {
                     v.End = end;
-                    v.TargetNode = nodeId ?? "";
+                    v.SetTarget(nodeId, expectedAfter);
                     if (end != null && end.Pending)
                         v.KeepPending = delegate
                         {
                             string replaced;
-                            var err = LinkRecording(flowPath, rec, out replaced);
+                            var err = LinkRecordingIfCurrent(flowPath, rec, end.BeforeId, out replaced);
                             if (err == null)
                             {
                                 kept = true;
@@ -624,7 +638,9 @@ namespace MacroTouch
             // One that stopped by itself and was not kept goes: the flow keeps
             // the one it had (also when the app closes with the window open:
             // it was left in Gravações with no flow).
-            bool discarded = !kept && RoundRecordings.Delete(rec.Id);
+            bool discarded = !kept && !RoundRecordings.UsedByAnotherFlow(rec.Id, null) && RoundRecordings.Delete(rec.Id);
+            if (!kept && !discarded)
+                failed = (failed == null ? "" : failed + " ") + "Restaram arquivos da gravação. Feche os arquivos em uso e tente novamente em Ao rodar → Gravações.";
             if (IsDisposed || _disposedOrClosing) return;
             // The app came back as the run left it (the strip): the page needs the window.
             if (_compact) ExitCompact();
@@ -656,7 +672,7 @@ namespace MacroTouch
             if (again && failed == null)
             {
                 string why;
-                if (!((IPageHost)this).RecordRound(flowPath, out why) && why != null) pageFlows.Notice(why, false);
+                if (!((IPageHost)this).RecordRound(flowPath, out why, reactionId == null ? nodeId : null, expectedAfter) && why != null) pageFlows.Notice(why, false);
             }
         }
 
@@ -679,7 +695,7 @@ namespace MacroTouch
             else
             {
                 var key = id == HotkeyManager.IdPlay2 ? _settings.PlayKey2 : _settings.PlayKey;
-                v.SayKeyBlocked(key.Display() + " não roda com esta janela aberta: nada começa por trás dela. Fechada a janela, a tecla roda o que está na vaga do Controle; para rodar este fluxo, use Usar na vaga.");
+                v.SayKeyBlocked(key.Display() + " está suspenso enquanto esta janela estiver aberta. Feche a gravação e use Rodar fluxo na página Fluxos.");
             }
             if (!ChromeForm.QuietForTests)
             {
@@ -699,6 +715,7 @@ namespace MacroTouch
             public readonly int SlotIndex;
             public readonly string FlowPath;
             public readonly bool MainPlays;
+            public string ViewerTarget, ExpectedAfter;
             private readonly MainForm _f;
             private Slot _slot;
             private RoundRecorder _rec;
@@ -1067,7 +1084,12 @@ namespace MacroTouch
                 {
                     RoundRecording saved = null;
                     string error = null;
-                    try { saved = rec.Finish(words, DateTime.Now); }
+                    try
+                    {
+                        saved = rec.Finish(words, DateTime.Now);
+                        error = rec.FinishError;
+                        Problem = Problem || rec.WriteFailed;
+                    }
                     catch (Exception ex) { error = ex.Message; }
                     _f.TryPost(delegate { _f.AfterTake(this, saved, error); });
                 });
@@ -1092,7 +1114,8 @@ namespace MacroTouch
                 {
                     var saved = _rec.Finish("o MacroTouch fechou", DateTime.Now);
                     string replaced;
-                    if (saved != null) LinkRecording(FlowPath, saved, out replaced);
+                    if (saved != null && !_rec.WriteFailed)
+                        LinkRecordingIfCurrent(FlowPath, saved, Before, out replaced);
                 }
                 catch { }
             }

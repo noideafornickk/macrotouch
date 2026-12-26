@@ -12,6 +12,9 @@ namespace MacroTouch
     // an icon with two text styles, and painted over whatever is behind it.
     public class IconButton : ThemedControl
     {
+        // Passive game toolbars keep foreground on the target. Ordinary app
+        // buttons retain keyboard focus behavior by default.
+        public bool FocusOnMouseDown = true;
         private string _icon = "";
         private string _glyph = "";
         private string _caption = "";
@@ -58,7 +61,7 @@ namespace MacroTouch
         protected override void OnMouseLeave(EventArgs e) { _down = false; base.OnMouseLeave(e); }
         protected override void OnMouseDown(MouseEventArgs e)
         {
-            if (e.Button == MouseButtons.Left) { _down = true; Focus(); Invalidate(); }
+            if (e.Button == MouseButtons.Left) { _down = true; if (FocusOnMouseDown) Focus(); Invalidate(); }
             base.OnMouseDown(e);
         }
         protected override void OnMouseUp(MouseEventArgs e) { _down = false; Invalidate(); base.OnMouseUp(e); }

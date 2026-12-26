@@ -26,6 +26,28 @@ namespace MacroTouch
         // 3.5.2: the reaction was made just before, without a macro: given
         // up, it stays in the flow, still without one.
         public bool NewReaction;
+
+        // Compare just the part the recorder will write. Another branch, the
+        // rehearsal notes or the name of the flow can change in the meantime.
+        internal string Expected, Captured;
+
+        internal string Binding(Flow flow)
+        {
+            if (flow == null) return null;
+            if (Part == "main") return flow.Main ?? "";
+            var r = Part == "node" ? flow.ReactionInto(NodeId) : flow.FindReaction(ReactionId);
+            return ReactionBinding(flow, r);
+        }
+
+        internal static string ReactionBinding(Flow flow, Reaction r)
+        {
+            if (flow == null || r == null) return null;
+            return JsonCanon.Of(Flow.NewSerializer(), new
+            {
+                flow.Main, Parent = flow.NodeOf(r.Id), r.Id, r.Name, r.Off, r.SourceRecording, r.SourceMs,
+                Configuration = r.SignatureFor("", "")
+            });
+        }
     }
 
     // 3.5.2: the part of a reaction's change that waits for its new macro.
@@ -42,6 +64,7 @@ namespace MacroTouch
     // reaction whose macro is recorded once that window closes.
     internal sealed class MacroForReaction
     {
+        internal string Expected;
         public string ReactionId = "";
         public ReactionChange Pending;        // a reaction already in the flow: its change, with the macro
         public bool NewReaction;              // made just now, saved without a macro
@@ -69,7 +92,7 @@ namespace MacroTouch
         // Library.
         string SlotPath(int index);        // "" when that slot is empty or unused
         void UseFromLibrary(string path);
-        void LibraryMoved(string from, string to);   // to == null: sent to Lixeira
+        void LibraryMoved(string from, string to, Macro saved = null);   // to == null: sent to Lixeira
         // Ajuda: macros (and settings) copied from an older copy of the app.
         void BringFromOtherVersion();
         // Fluxos.
@@ -86,11 +109,15 @@ namespace MacroTouch
         bool Rehearse(string flowPath, out string why);
         // Records a round in an independent session, without replacing a
         // Controle choice. False with `why` when it could not start.
-        bool RecordRound(string flowPath, out string why);
+        // A null target is a generic recording. An empty one explicitly
+        // requests the main box. Other values follow RecordingViewer.TargetNode.
+        // For a requested next step, expectedAfter is the last reaction ID
+        // or "" for an empty end box. Null means no specific step requested.
+        bool RecordRound(string flowPath, out string why, string target = null, string expectedAfter = null);
         // 3.3: the flow's recording in its window; `reactionId`: cut that
         // reaction again on it ("Escolher na gravação"), or null. 3.5:
         // `nodeId`: where a new reaction goes ("" the main).
-        void OpenRecording(string flowPath, string reactionId, string nodeId = "", int image = -1);   // 3.5.2: image: of several, the one to replace
+        void OpenRecording(string flowPath, string reactionId, string nodeId = "", int image = -1, string expectedAfter = null);
         // 3.5: a macro recorded in the main window for a part of a flow, tied
         // to it once saved (the page comes back on it). False with `why`: it
         // could not start.

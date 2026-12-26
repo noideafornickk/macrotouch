@@ -76,6 +76,7 @@ namespace MacroTouch
             bool busy = has && Host.FlowIsRunning(_flowPath);
             _preview.Visible = has;
             _preview.Enabled = has && !busy;
+            _stagePreview.Enabled = _nodeCard.PreviewEnabled = _card.PreviewEnabled = _preview.Enabled;
             bool returning = _previewReturnBookmark != null && Same(_previewReturnPath, _flowPath);
             // Its words as the header row fits them; new words, a new fit.
             string words = PreviewCaption(returning);
@@ -93,6 +94,16 @@ namespace MacroTouch
 
 
         private void DoPreviewFlow()
+        {
+            ShowPreview(false);
+        }
+
+        private void PreviewSelection()
+        {
+            ShowPreview(true);
+        }
+
+        private void ShowPreview(bool selection)
         {
             if (_flow == null || Host.FlowIsRunning(_flowPath) || !ResolveDraft()) return;
             if (Host.FlowIsRunning(_flowPath)) return;
@@ -115,7 +126,14 @@ namespace MacroTouch
                 };
                 using (var preview = new FlowPreviewForm(Host.Theme, Host.Settings, fresh, photo))
                 {
-                    if (_previewReturnBookmark != null && Same(_previewReturnPath, path))
+                    if (selection)
+                    {
+                        string reactionId = CurrentReaction == null ? null : CurrentReaction.Id;
+                        string nodeId = _selectNode ?? (reactionId == null ? "" : _flow.NodeOf(reactionId));
+                        preview.Session.OpenSelection(nodeId, reactionId);
+                        preview.ReloadView();
+                    }
+                    else if (_previewReturnBookmark != null && Same(_previewReturnPath, path))
                     {
                         preview.Session.RestoreBookmark(_previewReturnBookmark);
                         preview.ReloadView();
@@ -135,7 +153,7 @@ namespace MacroTouch
                 if (addAt != null && Same(path, _flowPath) && !Host.FlowIsRunning(path))
                 {
                     Refresh(null);
-                    if (_flow != null && (addAt.Length == 0 || _flow.FindNode(addAt) != null)) DoAddReaction(addAt);
+                    if (_flow != null && (addAt.Length == 0 || _flow.FindNode(addAt) != null)) OpenMapAdd(addAt);
                     return;
                 }
                 if (edit != null && Same(path, _flowPath) && !Host.FlowIsRunning(path))
@@ -211,8 +229,9 @@ namespace MacroTouch
                 string path = _flowPath;
                 var fresh = Flow.Load(path);
                 if (fresh == null) return;
-                string node = _selectNode ?? (string.IsNullOrEmpty(_selectReaction) ? "" : fresh.NodeOf(_selectReaction));
-                using (var form = new FlowDiagnosticForm(Host.Theme, Host.Settings, fresh, _selectReaction, MainShown ? "" : node,
+                string reaction = MainShown || CurrentNode != null ? null : _selectReaction;
+                string node = _selectNode ?? (string.IsNullOrEmpty(reaction) ? "" : fresh.NodeOf(reaction));
+                using (var form = new FlowDiagnosticForm(Host.Theme, Host.Settings, fresh, reaction, node,
                     delegate { return Host.FlowDiagnosticFor(path); })) form.ShowDialog(Host.Window);
             }
             catch (Exception ex) { Tell("Não consegui abrir o diagnóstico: " + ex.Message); }
@@ -224,6 +243,8 @@ namespace MacroTouch
             // operate only when the map or its history toolbar has the focus.
             if (Visible && (_map.ContainsFocus || _undoFlow.Focused || _redoFlow.Focused))
             {
+                if (keyData == (Keys.Control | Keys.L)) { OpenStageList(); return true; }
+                if (keyData == (Keys.Control | Keys.P)) { PreviewSelection(); return true; }
                 if (keyData == (Keys.Control | Keys.Z)) { RestoreFlowEdit(false); return true; }
                 if (keyData == (Keys.Control | Keys.Y) || keyData == (Keys.Control | Keys.Shift | Keys.Z)) { RestoreFlowEdit(true); return true; }
             }

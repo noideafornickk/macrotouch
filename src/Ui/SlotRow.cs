@@ -17,6 +17,12 @@ namespace MacroTouch.Ui
         private double _phase;
         private bool _pulsing;
         private bool _selected;
+        private bool _canRename, _arrangingRename;
+        private readonly IconButton _rename = new IconButton {
+            Icon = Icons.Pencil, Role = ButtonRole.Ghost, AccessibleName = "Renomear macro",
+            AccessibleRole = AccessibleRole.PushButton, TabStop = true };
+        private readonly ToolTip _renameTip = new ToolTip();
+        public event Action RenameRequested;
 
         public int Number = 1;
         public string MacroName = "";
@@ -33,7 +39,7 @@ namespace MacroTouch.Ui
         // slot's key on the right. `ReserveRight` leaves room at the right end
         // for the action placed over the card (Remover, Fechar 2ª vaga).
         private bool _card;
-        public bool CardStyle { get { return _card; } set { if (_card == value) return; _card = value; Invalidate(); } }
+        public bool CardStyle { get { return _card; } set { if (_card == value) return; _card = value; PerformLayout(); Invalidate(); } }
         public string WherePrefix = "";          // "Tela do PC · ", before the icon (cards only)
         public string KeyText = "";              // the slot's key (cards only)
         public int ReserveRight;
@@ -45,8 +51,64 @@ namespace MacroTouch.Ui
             // Reached with Tab: Enter or Space does what a click does. It was
             // mouse only, so the second slot could not be chosen by keyboard.
             TabStop = true;
+            Controls.Add(_rename);
+            _rename.Visible = false;
+            _renameTip.SetToolTip(_rename, "Renomear macro");
+            _rename.Click += delegate {
+                if (!_canRename || Empty || !Enabled || !_rename.Enabled) return;
+                var rename = RenameRequested; if (rename != null) rename();
+            };
             _timer.Tick += delegate { _phase += 0.08 * 100 / 60; if (_phase > Math.PI * 2) _phase -= Math.PI * 2; Invalidate(); };
         }
+
+        // The host decides whether the file can be renamed (idle, real macro,
+        // no flow). Re-evaluate even if the flag stays true: names and state
+        // are public fields updated by the existing slot-refresh path.
+        public bool CanRename
+        {
+            get { return _canRename; }
+            set { _canRename = value; ArrangeRename(); Invalidate(); }
+        }
+
+        internal IconButton RenameButtonForTests { get { return _rename; } }
+        internal Rectangle RenameNameBoundsForTests { get { return NameBounds(); } }
+        private int RenameRoom { get { return _canRename && !Empty ? S(28) : 0; } }
+
+        private Rectangle NameBounds()
+        {
+            bool cut;
+            var cap = CapsuleBounds(out cut);
+            int x = _card ? TextLeft : S(12 + 22 + 10);
+            int limit = (_card ? (cap.IsEmpty ? CardRight : cap.X) :
+                (cap.IsEmpty ? Width - S(12) - S(10) - S(6) : cap.X)) - S(_card ? 10 : 8);
+            int room = Math.Max(0, limit - x - RenameRoom);
+            int text = Draw.MeasureText(MacroName, Empty ? Fonts.Where : Fonts.SlotName, 0f).Width;
+            int h = _card ? S(20) : Height;
+            int top = _card ? Height / 2 - (S(20) + S(17)) / 2 : 0;
+            return new Rectangle(x, top, Math.Min(text + S(4), room), h);
+        }
+
+        private void ArrangeRename()
+        {
+            if (_arrangingRename || _rename == null) return;
+            _arrangingRename = true;
+            try
+            {
+                var name = NameBounds();
+                bool show = _canRename && !Empty && name.Width >= S(8);
+                _rename.Visible = show; _rename.Enabled = show && Enabled;
+                if (show)
+                {
+                    int size = Math.Min(S(24), Math.Max(1, Height - S(4)));
+                    _rename.Bounds = new Rectangle(name.Right + S(2), name.Top + (name.Height - size) / 2, size, size);
+                    if (Controls.GetChildIndex(_rename) != 0) _rename.BringToFront();
+                }
+            }
+            finally { _arrangingRename = false; }
+        }
+
+        protected override void OnLayout(LayoutEventArgs e) { base.OnLayout(e); ArrangeRename(); }
+        protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); ArrangeRename(); }
 
         public bool Selected
         {
@@ -81,7 +143,7 @@ namespace MacroTouch.Ui
             nameCut = false;
             int right = Width - S(12) - S(10) - S(6);
             int nameX = S(12 + 22 + 10);
-            int nameW = Draw.MeasureText(MacroName, Empty ? Fonts.Where : Fonts.SlotName, 0f).Width;
+            int nameW = Draw.MeasureText(MacroName, Empty ? Fonts.Where : Fonts.SlotName, 0f).Width + RenameRoom;
             int whereW = WhereWidth();
             int minCap = string.IsNullOrEmpty(State) ? 0 : S(44);
             int room = right - nameX - (minCap > 0 ? minCap + S(8) : 0);
@@ -115,7 +177,7 @@ namespace MacroTouch.Ui
                 int state = string.IsNullOrEmpty(State) ? 0 : S(44 + 10);
                 // The optional shortcut badge yields before the name does.
                 // Its full text remains on Rodar and in Como roda/Detalhes.
-                int name = Math.Min(S(100), Math.Max(S(60), Draw.MeasureText(MacroName, Empty ? Fonts.Where : Fonts.SlotName, 0f).Width));
+                int name = Math.Min(S(100), Math.Max(S(60), Draw.MeasureText(MacroName, Empty ? Fonts.Where : Fonts.SlotName, 0f).Width)) + RenameRoom;
                 return Width - S(16) - ReserveRight - width - S(10) - TextLeft - state >= name ? width : 0;
             }
         }
@@ -140,7 +202,7 @@ namespace MacroTouch.Ui
         private Rectangle CardCapsuleBounds(out bool nameCut)
         {
             int right = CardRight;
-            int textW = Math.Max(Draw.MeasureText(MacroName, Empty ? Fonts.Where : Fonts.SlotName, 0f).Width, CardWhereWidth());
+            int textW = Math.Max(Draw.MeasureText(MacroName, Empty ? Fonts.Where : Fonts.SlotName, 0f).Width + RenameRoom, CardWhereWidth());
             int minCap = string.IsNullOrEmpty(State) ? 0 : S(44);
             int room = right - TextLeft - (minCap > 0 ? minCap + S(10) : 0);
             nameCut = textW > room;
@@ -178,7 +240,8 @@ namespace MacroTouch.Ui
             int x = TextLeft, w = Math.Max(S(20), limit - x);
             int nameH = S(20), whereH = S(17);
             int top = cy - (nameH + whereH) / 2;
-            Draw.Text(g, MacroName, Empty ? Fonts.Where : Fonts.SlotName, Empty ? T.Muted : T.Text, new Rectangle(x, top, w, nameH), ContentAlignment.MiddleLeft);
+            var nameBounds = NameBounds();
+            Draw.Text(g, MacroName, Empty ? Fonts.Where : Fonts.SlotName, Empty ? T.Muted : T.Text, nameBounds, ContentAlignment.MiddleLeft);
             int wy = top + nameH;
             string prefix = CardPrefix;
             int pw = CardPrefixWidth;
@@ -230,6 +293,7 @@ namespace MacroTouch.Ui
 
         protected override void OnPaint(PaintEventArgs e)
         {
+            ArrangeRename();
             var g = Prep(e);
             if (_card) { PaintCard(g); base.OnPaint(e); return; }
             if (_selected)
@@ -257,9 +321,10 @@ namespace MacroTouch.Ui
 
             var nameFont = Empty ? Fonts.Where : Fonts.SlotName;
             int nameW = Draw.MeasureText(MacroName, nameFont, 0f).Width;
-            int nameRoom = Math.Max(S(20), limit - x);
-            Draw.Text(g, MacroName, nameFont, Empty ? T.Muted : T.Text, new Rectangle(x, 0, Math.Min(nameW + 4, nameRoom), Height), ContentAlignment.MiddleLeft);
-            x += Math.Min(nameW, nameRoom) + S(8);
+            int nameRoom = Math.Max(S(20), limit - x - RenameRoom);
+            var nameBounds = NameBounds();
+            Draw.Text(g, MacroName, nameFont, Empty ? T.Muted : T.Text, nameBounds, ContentAlignment.MiddleLeft);
+            x = RenameRoom > 0 ? _rename.Right + S(8) : x + Math.Min(nameW, nameRoom) + S(8);
 
             // "· [logo] Roblox": the game's icon sits right beside its name.
             if (!string.IsNullOrEmpty(Where) && x + S(30) < limit)
@@ -287,7 +352,7 @@ namespace MacroTouch.Ui
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) _timer.Dispose();
+            if (disposing) { _timer.Dispose(); _renameTip.Dispose(); }
             base.Dispose(disposing);
         }
     }

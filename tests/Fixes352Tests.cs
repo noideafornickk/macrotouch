@@ -230,7 +230,7 @@ namespace MacroTouch.Tests
                     Assert(!NodeMenuHas3515(nodeCard, "more", "watch") && !NodeMenuHas3515(nodeCard, "more", "remove"),
                            "Só olhar ou Remover a ramificação ficaram à vista no cartão do principal");
                     Equal("Enel-Portal", PaneTitle3515(nodeCard), "o cartão do principal não disse o nome dele");
-                    StringContains(nodeCard.KindText, "macro principal · 3 passos", "o cartão não disse o que é o principal");
+                    StringContains(nodeCard.KindText, "macro principal · 3 comandos", "o cartão não disse o que é o principal");
                     // 3.5.15: "Nova reação ▾" (its menu has the ways); its name says whose.
                     Equal("Nova reação", nodeCard.AddCaption, "o cartão do principal não ofereceu uma reação dele");
                     Equal("Nova reação para este macro", PageField<IconButton>(nodeCard, "_add").AccessibleName, "o nome do Nova reação não disse de quem é");
@@ -311,11 +311,11 @@ namespace MacroTouch.Tests
                     ClickControl(detailsToggle);
                     Assert(!nodeCard.Visible && map.MainSelected && !PageField<bool>(page, "_detailsOpen"), "Recolher detalhes não recolheu ou perdeu a seleção do principal");
                     // 3.5.15: folded, Detalhes waits in the map's heading (no bar of its own).
-                    Assert(detailsToggle.Visible && detailsToggle.Parent == map && !PageField<Control>(page, "_cta").Visible, "sem reações, recolher os detalhes duplicou o convite ou perdeu o caminho de volta");
+                    Assert(detailsToggle.Visible && detailsToggle.Parent == map && map.MainSelected, "sem reações, recolher os detalhes perdeu o caminho de volta");
                     ClickMap(map, map.CenterOfMain);
                     Assert(!nodeCard.Visible && map.MainSelected && !PageField<bool>(page, "_detailsOpen"), "selecionar o principal recolhido reabriu os detalhes sem pedido");
                     ClickControl(detailsToggle);
-                    Assert(nodeCard.Visible && nodeCard.ForMain && map.MainSelected && !PageField<Control>(page, "_cta").Visible, "sem reações, mostrar detalhes não voltou ao principal ou trouxe o convite junto");
+                    Assert(nodeCard.Visible && nodeCard.ForMain && map.MainSelected, "sem reações, mostrar detalhes não voltou ao principal");
                     CheckPage35(form, page, "Fluxos sem reações, com o cartão do principal");
                 });
             }

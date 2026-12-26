@@ -57,7 +57,6 @@ namespace MacroTouch
                 return false;
             }
             _flowStartContext = true;
-            if (OnPage) RegisterHotkeys();
             _askedFromPage[at] = flowPath;
             if (!TryStartFlowAction(at, delegate { StartPlaying(at); }, out why)) return false;
             // Neither started nor refused, nor waiting for BlueStacks: nothing is pending from here.
@@ -146,6 +145,7 @@ namespace MacroTouch
         {
             if (_mode == Mode.Recording) return;
             bool pending = _resultPending && RunningCount == 0;
+            _resultPending = false;
             ExitCompact();
             foreach (var s in _slots) if (!s.Running) s.LastResult = null;
             if (pending) ShowFlowResultPage();
@@ -168,8 +168,7 @@ namespace MacroTouch
         // The key that runs that slot in the game ("" when there is none).
         string IPageHost.PlayKeyText(int index)
         {
-            var k = _flowSession != null && index == _flowSessionIndex ? _settings.PlayKey
-                    : index == 1 ? _settings.PlayKey2 : _settings.PlayKey;
+            var k = SlotPlayKey(index);
             return k != null && k.IsBound ? k.Display() : "";
         }
 
@@ -209,6 +208,9 @@ namespace MacroTouch
                     string st = slot.Status ?? "";
                     pause = st.StartsWith(prefix, StringComparison.Ordinal) ? st.Substring(prefix.Length) : "";
                 }
+                string observation = slot.Player.FlowObservation;
+                if (countdown == null && pause == null && !string.IsNullOrEmpty(observation))
+                    return new FlowLineText("alert", observation, "", true);
                 return slot.Track.Line(countdown, pause, Environment.TickCount);
             }
             // A recording has the strip: a stopped flow's words wait (a flow that runs keeps its line).

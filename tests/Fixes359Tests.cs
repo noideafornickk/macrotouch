@@ -780,7 +780,7 @@ namespace MacroTouch.Tests
                     open(pathA);
                     var node = map.Rows[0].Next;
                     Equal(2, node.NextStep, "a sonda: a espera vazia não é o fim da linha");
-                    Equal("grave uma rodada, ou logo depois do passo 1", node.AddNote, "o Próximo passo não disse que também pode vir logo depois");
+                    Equal("por uma tela, ou logo depois do passo 1", node.AddNote, "o Próximo passo não disse que também pode vir logo depois");
                     // Cancelar: nothing changes.
                     var asked = Answering("Cancelar", delegate { ClickMap(map, map.CenterOfNodeAdd(w)); });
                     Assert(asked != null, "o Próximo passo não perguntou como o passo começa");
@@ -796,17 +796,16 @@ namespace MacroTouch.Tests
                     var after = Flow.Load(pathA).Reactions[0];
                     Equal("switch", after.Then, "o passo 1 não passa para a caixa nova");
                     Equal(w, after.Next.Id, "a espera não virou a caixa do passo novo");
-                    Assert(!after.Next.IsWatch && after.Next.Once && after.Next.ArriveMs == FlowsPage.AfterStepWaitMs && after.Next.Macro == "",
-                           "a caixa nova não nasceu macro a escolher, uma vez e com " + FlowsPage.AfterStepWaitMs + " ms (" + after.Next.Kind + ", " + after.Next.Once + ", " + after.Next.ArriveMs + ")");
-                    Assert(picker.Visible && PageField<string>(page, "_pickerFor") == "node", "a lista do macro da caixa nova não abriu");
-                    Equal(w, PageField<string>(page, "_selectNode"), "o cartão da caixa nova não abriu");
+                    Assert(after.Next.IsWatch, "abrir a lista mudou a espera antes da confirmação");
+                    Assert(picker.Visible && PageField<string>(page, "_pickerFor") == "after", "a lista do macro da caixa nova não abriu");
                     PickWithKeys(picker, "portal 2");
                     PumpFor(40);
+                    Equal(w, PageField<string>(page, "_selectNode"), "o cartão da caixa nova não abriu");
                     var chosen = Flow.Load(pathA).Reactions[0].Next;
                     Equal("portal 2.json", chosen.Macro, "o macro escolhido não foi para a caixa");
                     Assert(chosen.Once && chosen.ArriveMs == FlowsPage.AfterStepWaitMs, "escolher o macro desfez o uma vez ou a espera");
                     var box = map.Rows[0].Next;
-                    Equal("depois do passo 1 · 3 passos", box.Sub, "a caixa não disse que vem logo depois do passo 1");
+                    Equal("Após etapa 1 · 3 comandos", box.Sub, "a caixa não disse que vem logo depois do passo 1");
                     Equal("roda 1 vez e espera", box.Loop, "a caixa não disse que roda uma vez");
                     Equal("3 s", box.Wait, "a caixa não disse a espera");
                     CheckPage35(form, page, "página com a caixa logo depois do passo 1");
@@ -816,6 +815,7 @@ namespace MacroTouch.Tests
                     try
                     {
                         var none = Answering("Cancelar", delegate { ClickMap(map, map.CenterOfNodeAdd(w)); });
+                        ChooseInMenu3515(page.MenuShown, "record", "gravar para o próximo passo");
                         Assert(none == null, "depois de um macro, o Próximo passo perguntou como começa: " + (none == null ? "" : string.Join(" | ", none)));
                     }
                     finally { MainForm.SheetForTests = null; }
@@ -826,11 +826,12 @@ namespace MacroTouch.Tests
                     Answering("Logo depois", delegate { ClickMap(map, map.CenterOfNextStep(0)); });
                     PumpFor(40);
                     var b1 = Flow.Load(pathB).Reactions[0];
-                    Assert(b1.Then == "switch" && b1.Next != null && !b1.Next.IsWatch && b1.Next.Once && b1.Next.ArriveMs == FlowsPage.AfterStepWaitMs,
-                           "o passo que continua não passou para uma caixa nova, uma vez e com a espera");
-                    Assert(picker.Visible && PageField<string>(page, "_pickerFor") == "node", "a lista do macro da caixa nova não abriu (passo que continua)");
+                    Assert(b1.Then == "continue" && b1.Next == null, "a lista mudou o passo antes da confirmação");
+                    Assert(picker.Visible && PageField<string>(page, "_pickerFor") == "after", "a lista do macro da caixa nova não abriu (passo que continua)");
                     Key(picker, Keys.Escape, false);
                     PumpFor(30);
+                    var cancelled = Flow.Load(pathB).Reactions[0];
+                    Assert(cancelled.Then == "continue" && cancelled.Next == null, "Esc deixou uma caixa vazia");
                     // No step yet: nothing to come right after: no question.
                     open(pathC);
                     sheetAsked = null;
@@ -838,6 +839,8 @@ namespace MacroTouch.Tests
                     try
                     {
                         var none = Answering("Cancelar", delegate { ClickMap(map, map.CenterOfAdd); });
+                        Assert(page.MenuShown.Items["live"] != null, "o primeiro passo exige uma gravação");
+                        ChooseInMenu3515(page.MenuShown, "record", "gravar para o primeiro passo");
                         Assert(none == null, "sem passo nenhum, o Primeiro passo perguntou como começa");
                     }
                     finally { MainForm.SheetForTests = null; }
@@ -848,7 +851,7 @@ namespace MacroTouch.Tests
                     var onLine = map.Rows.Find(x => x.Id == d1.Id).Next;
                     Assert(offLine != null && onLine != null, "a sonda: as duas caixas não vieram para o mapa");
                     Assert(offLine.Sub.StartsWith("macro · ") && !offLine.Sub.Contains("depois do passo"), "a caixa fora da linha não disse que é um macro: " + offLine.Sub);
-                    Equal("depois do passo 1 · 3 passos", onLine.Sub, "a caixa da linha não disse depois de qual passo vem");
+                    Equal("Após etapa 1 · 3 comandos", onLine.Sub, "a caixa da linha não disse depois de qual passo vem");
                 });
             }
             finally { FreshFlows(); DeletePortalMacros358(); DeleteMacros("posicionamento 1"); ResetFormState(); }

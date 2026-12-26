@@ -13,6 +13,9 @@ namespace MacroTouch.Tests
     {
         private static void RunFlowPreviewTests()
         {
+            Run("revisão global: prévia separa prioridades, recorte e macros de outro jogo", TestPreviewScopeAndCrop);
+            Run("revisão global: prévia da seleção preserva a volta e respeita entrada desligada", TestPreviewMapSelection);
+            Run("revisão global: prévia explica divergência de resolução sem bloquear outra alternativa", TestPreviewDeviceSize);
             Run("prévia offline: snapshot não altera fluxo, macros nem marcas do ensaio", TestPreviewSnapshot);
             Run("prévia offline: resposta temporária e continue não mudam o trecho", TestPreviewTemporaryAction);
             Run("prévia offline: restart reinicia o nó atual; espera não aparece entre ciclos", TestPreviewRestart);
@@ -26,8 +29,116 @@ namespace MacroTouch.Tests
             Run("prévia offline: histórico limitado e anterior não muda o fluxo", TestPreviewHistory);
             Run("prévia offline: tela, alternativas, layout e fronteira estrutural sem autoridade de input", TestPreviewUi);
         }
+        private static void TestPreviewDeviceSize()
+        {
+            var f = PreviewFlow();
+            var card = PreviewReaction("Carta");
+            card.Act = "clicks"; card.ClickRefW = 320; card.ClickRefH = 240;
+            card.Clicks.Add(new ReactionClick { X = 25, Y = 35 });
+            var ok = PreviewReaction("Outra");
+            ok.Images[0].RefH = 180;
+            var old = PreviewReaction("Somente 4 por 3");
+            var mixed = PreviewReaction("Alternativas");
+            mixed.Images.Add(ok.Images[0]);
+            f.Reactions.AddRange(new[] { card, ok, old, mixed });
+            var s = new FlowPreviewSession(f, delegate(string file)
+            {
+                return new Macro { Target = "emulator", Resolution = "1280x720", Steps = new List<Step> { new Step { X = 10, Y = 25 } } };
+            });
+            Assert(s.GuidedNotice.Contains("1280x720") && s.GuidedChoose(card.Id) && !s.GuidedCanAdvance, "tamanho errado sem aviso");
+            Assert(s.GuidedChoose(ok.Id) && s.GuidedCanAdvance, "perdeu a alternativa compatível");
+            Assert(s.GuidedChoose(old.Id) && !s.GuidedAdvance() && s.GuidedUnavailable.Contains("proporção"),
+                "a prévia avançou por uma imagem que o motor descarta");
+            Assert(s.GuidedChoose(mixed.Id) && s.GuidedCanAdvance && s.GuidedTriggerText.Contains("Imagem 1 ignorada"),
+                "o recorte incompatível bloqueou a alternativa ou ficou sem aviso");
+            Equal(1, s.DisplayImage(s.ReactionOf(mixed.Id)), "o cartão ainda usa o recorte descartado");
+            using (var form = new FlowPreviewForm(Theme.Preset("Escuro"), null, s))
+                StringContains(form.HintText, "Imagem 1 ignorada", "a alternativa descartada não ficou visível");
+            var unknown = new FlowPreviewSession(f, delegate
+            {
+                return new Macro { Target = "emulator", Resolution = "", Steps = new List<Step> { new Step { X = 10, Y = 25 } } };
+            });
+            Assert(unknown.GuidedChoose(old.Id) && unknown.GuidedCanAdvance, "inferiu uma proporção sem resolução conhecida");
+            var large = new FlowPreviewSession(f, delegate
+            {
+                var pc = PreviewMacro("Jogo");
+                pc.WindowWidth = 3840;
+                pc.WindowHeight = 2160;
+                return pc;
+            });
+            Assert(large.GuidedChoose(old.Id) && !large.GuidedCanAdvance && large.GuidedUnavailable.Contains("3840×2160"),
+                "a janela 4K virou dimensão desconhecida por exceder o limite de fotos");
+        }
+        private static void TestPreviewMapSelection()
+        {
+            var f = PreviewFlow();
+            var entry = PreviewReaction("Barra do chefe");
+            entry.Then = "switch"; entry.Next = PreviewNode("Unidades");
+            var card = PreviewReaction("Carta");
+            entry.Next.Reactions.Add(card);
+            f.Reactions.Add(entry);
+            var s = new FlowPreviewSession(f, PreviewResolver);
+            s.OpenSelection(entry.Next.Id, card.Id);
+            Equal(card.Id, s.ReactionId, "prévia não abriu a carta selecionada");
+            Assert(s.ContextSay.Contains("imagem anterior") && s.BackTo(0), "perdeu a condição de entrada ou o caminho de volta");
+            Equal(entry.Id, s.ReactionId, "a volta deveria destacar a entrada");
+            var general = PreviewReaction("Geral");
+            general.Everywhere = true;
+            f.Reactions.Add(general);
+            f.MainSkipGlobals.Add(general.Id);
+            s = new FlowPreviewSession(f, PreviewResolver);
+            s.OpenSelection("", general.Id);
+            Assert(s.NodeId == entry.Next.Id && s.ReactionId == general.Id && s.GuidedCanAdvance,
+                "a seleção da geral suspensa no começo abriu a reação local");
+            Assert(s.BackTo(0) && s.ReactionId == entry.Id, "a geral perdeu o caminho real da etapa onde está ativa");
+            entry.Next.SkipGlobals.Add(general.Id);
+            s = new FlowPreviewSession(f, PreviewResolver);
+            s.OpenSelection("", general.Id);
+            using (var form = new FlowPreviewForm(Theme.Preset("Escuro"), null, s))
+                Assert(s.ReactionId == general.Id && !s.GuidedCanAdvance && form.HintText.Contains("suspensa"),
+                    "sem etapa disponível, a prévia trocou a reação ou ocultou a suspensão");
+            f.Reactions.Remove(general);
+            f.MainSkipGlobals.Clear();
+            entry.Next.SkipGlobals.Clear();
+            entry.Off = true;
+            s = new FlowPreviewSession(f, PreviewResolver);
+            s.OpenSelection(entry.Next.Id, card.Id);
+            Assert(s.NodeId == "" && !s.GuidedCanAdvance && s.ReactionId == entry.Id, "avançou por uma entrada desligada");
+            Equal(0, s.InactiveCount, "entrada explicada em cartão foi contada outra vez");
+        }
+        private static void TestPreviewScopeAndCrop()
+        {
+            var f = PreviewFlow();
+            var other = PreviewReaction("Outro jogo");
+            other.Then = "switch"; other.Next = PreviewNode("outro");
+            var off = PreviewReaction("Desligada"); off.Off = true;
+            var card = PreviewReaction("Carta"); card.Act = "clicks";
+            card.ClickRefW = 320; card.ClickRefH = 240;
+            card.Clicks.Add(new ReactionClick { X = 27, Y = 39 });
+            card.Clicks.Add(new ReactionClick { X = 52, Y = 39 });
+            f.Reactions.AddRange(new[] { other, off, card });
+            var s = new FlowPreviewSession(f, delegate(string file)
+            {
+                var m = PreviewResolver(file);
+                if (file == other.Next.Macro) m.AppProcess = "outro.exe";
+                return m;
+            });
+            using (var form = new FlowPreviewForm(Theme.Preset("Escuro"), null, s))
+            {
+                Equal(1, s.InactiveCount, "desligada não contabilizada");
+                Equal(2, form.Tiles.Count, "quantidade de opções");
+                Assert(!form.Tiles[0].CanAct && form.Tiles[0].Number == 0, "destino incompatível recebeu prioridade");
+                Equal(1, form.Tiles[1].Number, "primeira reação válida sem prioridade");
+                Equal(1, form.Tiles[1].Clicks.Count, "cliques fora do recorte desenhados");
+                Equal(new Point(7, 9), form.Tiles[1].Clicks[0], "posição relativa no recorte");
+                form.Choose(card.Id);
+                StringContains(form.DecisionText, "1 clique fora do recorte", "clique oculto sem explicação");
+            }
+        }
+
         private static Macro PreviewMacro(string name)
-        { return new Macro { Name = name, Target = "desktop", Steps = new List<Step> { new Step { X = 15, Y = 25, DelayAfterMs = 1000 } } }; }
+        { return new Macro { Name = name, Target = "desktop", AppProcess = "preview.exe", CoordinateMode = "client",
+            WindowWidth = 320, WindowHeight = 240, Steps = new List<Step> { new Step { X = 15, Y = 25, DelayAfterMs = 1000 } } }; }
         private static Macro PreviewResolver(string file)
         { return file == "missing.json" || string.IsNullOrEmpty(file) ? null : PreviewMacro(file.Replace(".json", "")); }
         private static Reaction PreviewReaction(string name)
@@ -135,6 +246,7 @@ namespace MacroTouch.Tests
             var global = PreviewReaction("Extra global"); global.Everywhere = true; f.Reactions.Add(global);
             var timed = PreviewReaction("Travou"); timed.StallAfterMinutes = 10; timed.Then = "switch"; timed.Next = new FlowNode { Kind = "watch" };
             var back = PreviewReaction("Lobby"); back.Then = "back"; timed.Next.Reactions.Add(back); f.Reactions.Add(timed);
+            back.Images[0].Png = Sticker(32, 24, 972).ToPngBase64();
             var s = new FlowPreviewSession(f, PreviewResolver); PreviewWait(s); Assert(s.Choose(timed.Id), "recuperação não aparece como cenário");
             Assert(s.Detail.Contains("10 minutos ativos"), "prazo de recuperação omitido"); Assert(s.Next() && s.Next() && s.Next(), "recuperação não navegou");
             Assert(s.Recovery && PreviewChoice(s, global) == null, "global segue ativo dentro da recuperação");

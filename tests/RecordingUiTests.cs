@@ -124,7 +124,8 @@ namespace MacroTouch.Tests
             MainForm.ToFrontForTests = delegate(IntPtr w) { lock (toFront) toFront.Add(w); front = w; };
             // The recording's window opens by itself at the end: counted, not shown.
             var viewed = new List<string>();
-            MainForm.ShowViewerForTests = delegate(RecordingViewer v) { viewed.Add(v.Text); return null; };
+            string openedTarget = null;
+            MainForm.ShowViewerForTests = delegate(RecordingViewer v) { openedTarget = v.TargetNode; viewed.Add(v.Text); return null; };
             try
             {
                 using (var game = new QuietForm { ShowInTaskbar = false, Opacity = 0, Text = "Jogo de teste", ClientSize = new Size(640, 360), StartPosition = FormStartPosition.Manual })
@@ -166,7 +167,7 @@ namespace MacroTouch.Tests
                     // in front would pass for the game).
                     front = game.Handle;
                     bool started = false;
-                    var question = Answering("O Principal joga", delegate { started = host.RecordRound(flowPath, out why); });
+                    var question = Answering("O Principal joga", delegate { started = host.RecordRound(flowPath, out why, "ramo-antigo"); });
                     Assert(question != null, "Gravar uma rodada não perguntou quem joga");
                     string asked = string.Join(" | ", question);
                     StringContains(asked, "QUEM JOGA?", "a folha não disse o que pergunta");
@@ -262,6 +263,7 @@ namespace MacroTouch.Tests
                     Assert(bar.IsDisposed, "a faixa ficou aberta");
                     Equal("Gravação pronta", status.Text, "a manchete depois da gravação");
                     Equal("Gravação · Fluxo gravado", Joined(viewed), "a janela da gravação não abriu sozinha no fim (ou abriu outra)");
+                    Equal("ramo-antigo", openedTarget, "a rodada perdeu a caixa solicitada antes de reabrir");
                     StringContains(info.Text, " fotos · ", "a linha de baixo não disse o que foi gravado");
                     slotIsBack();
 
@@ -465,7 +467,7 @@ namespace MacroTouch.Tests
                     // One thing asked for a slot at a time (the slot busy: nothing starts).
                     SetRunning(form, 0, true);
                     rehearsals.SetValue(form, rehearsal(0));
-                    InvokeForm(form, "StartTake", new[] { typeof(int), typeof(string), typeof(bool) }, 0, "x.json", true);
+                    InvokeForm(form, "StartTake", new[] { typeof(int), typeof(string), typeof(bool), typeof(string), typeof(string) }, 0, "x.json", true, null, null);
                     Assert(takes.GetValue(form) != null, "a gravação pedida não ficou pendente (a prova não valeria)");
                     Assert(rehearsals.GetValue(form) == null, "pedir a gravação deixou o ensaio pedido antes para a mesma vaga");
                     InvokeForm(form, "StartRehearsal", new[] { typeof(int), typeof(string), typeof(bool) }, 0, "x.json", true);

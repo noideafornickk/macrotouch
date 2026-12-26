@@ -11,7 +11,7 @@ namespace MacroTouch.Tests
         private static void RunDetailCopy3510Tests()
         {
             Run("3.5.10 detalhes: espera distingue retorno ao principal da entrada por reação, sem alterar valores nem disparar eventos", TestArrivalCopy3510);
-            Run("3.5.10/3.5.15 detalhes: Quando aparecer / Faz / Depois, sem alterar a reação (a ordem é do topo do painel)", TestReactionCopy3510);
+            Run("3.5.10/3.5.15 detalhes: Quando aparecer / Fazer / Depois, sem alterar a reação (a ordem é do topo do painel)", TestReactionCopy3510);
             Run("3.5.10 detalhes: títulos e imagem cabem a 100%, 125% e 150%, também após mudar de macro para reação", TestDetailCopyLayout3510);
             Run("3.5.10/3.5.15 detalhes: Pôr no fim da linha está no ⋯; o pé do cartão não sobrepõe nem corta botões", TestReactionFooter3510);
         }
@@ -50,9 +50,9 @@ namespace MacroTouch.Tests
                 card.ActChosen += delegate { acts++; };
                 card.ThenChosen += delegate { thens++; };
                 card.Fill(reaction, ReactionPlace.InMain("Início", 1, 3), null, 0, false, "", false, false);
-                // 3.5.15 (I4): one glossary, Quando / Faz / Depois.
+                // 3.5.26: the card describes the sequence Quando aparecer / Fazer / Depois.
                 Equal("QUANDO APARECER", PageField<TextLabel>(card, "_whenCap").Text, "a imagem não tem título de condição");
-                Equal("FAZ", PageField<TextLabel>(card, "_actCap").Text, "a ação não tem o verbo do glossário");
+                Equal("FAZER", PageField<TextLabel>(card, "_actCap").Text, "a ação não tem o verbo do cartão");
                 Equal("DEPOIS", PageField<TextLabel>(card, "_thenCap").Text, "o destino perdeu o título");
                 Equal("Clicar,Rodar macro,Só olhar", string.Join(",", card.ActControl.Items.ToArray()), "a ação não usa as palavras do glossário");
                 // The order is the panel heading's (no arrows on the card: they were twins).

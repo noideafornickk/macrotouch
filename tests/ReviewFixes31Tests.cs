@@ -50,10 +50,17 @@ namespace MacroTouch.Tests
             Equal(70002, single.AimPid, "a janela mirada não é a aberta");
             Equal(5558, port, "a mira devolvida não é a feita");
             Emulator.AimFrom(single, one, new List<Adb.Instance> { instances[1] }, out port, out pid);
-            Equal(0, single.AimPort, "uma instância só: deixou de ser \"a única\" como sempre");
+            Equal(5558, single.AimPort, "instância única comprovada não usou a porta configurada");
+            Emulator.AimFrom(single, one, new List<Adb.Instance>(), out port, out pid);
+            Assert(port <= 0, "sem configuração a janela obteve uma porta de teste");
             var unknown = new List<Emulator.Player> { new Emulator.Player { Pid = 70003, Title = "Outro nome" } };
             Emulator.AimFrom(single, unknown, instances, out port, out pid);
-            Equal(0, single.AimPort, "um nome que não é de nenhuma instância: não ficou com \"a única\"");
+            Equal(-1, single.AimPort, "uma janela sem vínculo aceitou o único dispositivo anunciado");
+            Equal(-2, Adb.ChooseDevice(new[] { 5558 }, port), "a janela sem vínculo alcançou o Android oculto");
+            Equal(70003, pid, "a ambiguidade foi confundida com ausência de janela");
+            instances[0].Port = instances[1].Port;
+            Emulator.AimFrom(single, one, instances, out port, out pid);
+            Equal(-1, port, "duas instâncias na mesma porta foram tratadas como um alvo comprovado");
 
             // A run keeps its instance: aims are ignored until it ends, and the
             // run's device (and shell) is not let go by a check aiming elsewhere.
@@ -376,6 +383,8 @@ namespace MacroTouch.Tests
             MacroLibrary.Ensure();
             var none = new Type[0];
             var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            var previousPlayers = Emulator.PlayersForTests;
+            Emulator.PlayersForTests = delegate { return new List<Emulator.Player>(); };
             try
             {
                 // Windows shutting down while a new take records: saved, and no
@@ -405,6 +414,7 @@ namespace MacroTouch.Tests
 
                 using (var form = new MainForm())
                 {
+                    SupplyChipAdb(form);
                     form.Opacity = 0;
                     form.Show();
                     PumpFor(150);
@@ -416,6 +426,7 @@ namespace MacroTouch.Tests
                     var status = typeof(MainForm).GetMethod("ApplyEmuStatus", flags, null,
                         new[] { typeof(bool), typeof(bool), typeof(int), typeof(int), typeof(string), typeof(string), typeof(string) }, null);
                     status.Invoke(form, new object[] { true, true, 1280, 720, null, null, "BlueStacks App Player 1" });
+                    Equal("BlueStacks · ADB ok", chip.Text, "a resposta não chegou ao chip do emulador");
                     string tip = tips.GetToolTip(chip);
                     StringContains(tip, "1280×720", "a dica do chip perdeu o tamanho");
                     StringContains(tip, "\"BlueStacks App Player 1\"", "a dica do chip não disse qual instância é usada");
@@ -523,6 +534,7 @@ namespace MacroTouch.Tests
             }
             finally
             {
+                Emulator.PlayersForTests = previousPlayers;
                 ResetFormState();
             }
         }

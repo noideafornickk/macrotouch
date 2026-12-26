@@ -278,7 +278,7 @@ namespace MacroTouch.Tests
                     StringContains(nodeCard.SayText, "Nenhuma reação completa tira o fluxo daqui: ele fica no Luta do boss até parar.",
                                    "a saída incompleta (que a rodada deixa de fora) contou como saída");
                     ClickMap(map, map.CenterOfRow(map.Rows.FindIndex(x => x.Name == "Dentro")));
-                    Equal("Nada (segue o macro daqui)", card.ThenControl.Items[0], "o Nada de um nó sem macro");
+                    Equal("Continuar com o macro daqui", card.ThenControl.Items[0], "o Nada de um nó sem macro");
                     Equal("Recomeça o macro daqui", card.ThenControl.Items[1], "o Recomeça de um nó sem macro");
                 });
             }
@@ -709,9 +709,9 @@ namespace MacroTouch.Tests
                     Equal("repete até sair", map.Rows[2].Next.Loop, "o nó da Luta não disse que repete");
                     Equal("espera, nada roda", map.Rows[0].Next.Loop, "o nó Só olhar não disse que só olha");
                     // 3.5.9: on the line (after the Tela do chefão, step 1), it says the step it comes after.
-                    Equal("depois do passo 1 · 2 passos", map.Rows[2].Next.Sub, "o nó da Luta não disse o que é (depois de qual passo, quantos passos)");
+                    Equal("Após etapa 1 · 2 comandos", map.Rows[2].Next.Sub, "o nó da Luta não disse o que é (depois de qual passo, quantos passos)");
                     // Chosen first: the first on the map (the global).
-                    Equal("Desconectou", PaneTitle3515(card), "o painel não é o da global Desconectou"); StringContains(PaneSub3515(card), "vale no fluxo todo", "o topo do painel da global não disse que ela vale no fluxo todo");
+                    Equal("Desconectou", PaneTitle3515(card), "o painel não é o da global Desconectou"); StringContains(PaneSub3515(card), "No fluxo todo", "o topo do painel da global não disse que ela vale no fluxo todo");
                     Equal("continue,watch,switch,back:,stop", string.Join(",", card.ThenValues.ToArray()), "o Depois da global não tem as escolhas dela (sem Recomeça)");
                     Equal("Passa para uma espera ▶", card.ThenControl.Items[card.ThenControl.SelectedIndex], "o Depois da global não disse para onde ela passa");
                     Equal("Volta ao Enel-Portal ↩", card.ThenControl.Items[card.ThenValues.IndexOf("back:")], "a volta da global não disse o nome do principal");
@@ -723,7 +723,7 @@ namespace MacroTouch.Tests
                     var caption = map.GlobalsCaptionOnCanvas;
                     Assert(!caption.IsEmpty && caption.Top >= 0 && caption.Bottom <= map.RowOnCanvas(0).Top,
                            "o grupo Em todo o fluxo não ficou em cima da primeira global: " + caption + " / " + map.RowOnCanvas(0));
-                    Equal("as que valem no fluxo todo são olhadas antes; depois as do macro, de cima para baixo", map.HeadText, "o alto do mapa não disse a ordem com as globais");
+                    Equal("prioridade entre reações elegíveis · gerais antes das locais, de cima para baixo", map.HeadText, "o alto do mapa não disse a ordem com as globais");
 
                     // ↑/↓ on the closed Depois open its list: no step acts by itself
                     // (a step to Passa para opened the list of macros, one on a
@@ -762,7 +762,7 @@ namespace MacroTouch.Tests
                     ClickMap(map, map.CenterOfRow(1));
                     Equal("Tela inicial", PaneTitle3515(card), "o painel não é o da Tela inicial"); StringContains(PaneSub3515(card), "espera", "o caminho da ramificação da global não saiu de Em todo o fluxo");
                     Equal("continue,watch,switch,back:,stop", string.Join(",", card.ThenValues.ToArray()), "o Depois de uma reação do Só olhar ofereceu Recomeça");
-                    Equal("Nada (continua esperando)", card.ThenControl.Items[0], "o Nada do Só olhar falou de um macro");
+                    Equal("Continuar esperando", card.ThenControl.Items[0], "o Nada do Só olhar falou de um macro");
                     ClickMap(map, map.CenterOfNode(flow.Reactions[0].Next.Id));
                     Equal("Nova reação para esperar aqui", PageField<IconButton>(PageField<NodeCard>(page, "_nodeCard"), "_add").AccessibleName, "o cartão do Só olhar chamou-o de macro");   // 3.5.15: the caption is Nova reação ▾
                     StringContains(ReactionCard.SayFor(Reaction35("x", "continue"), new ReactionPlace { Here = "Só olhar", HereWatch = true }, false),
@@ -774,11 +774,11 @@ namespace MacroTouch.Tests
                     ClickMap(map, map.CenterOfRow(3));
                     Equal("Boss derrotado", PaneTitle3515(card), "o painel não é o da Boss derrotado"); StringContains(PaneSub3515(card), "Luta do boss", "o topo do painel não disse a caixa da reação");
                     Equal("continue,restart,watch,switch,back:,stop", string.Join(",", card.ThenValues.ToArray()), "o Depois de uma reação da Luta");
-                    Equal("Nada (segue o Luta do boss)", card.ThenControl.Items[0], "o Nada não disse o macro do nó");
+                    Equal("Continuar com o Luta do boss", card.ThenControl.Items[0], "o Nada não disse o macro do nó");
                     Equal("Recomeça o Luta do boss", card.ThenControl.Items[1], "o Recomeça não disse o macro do nó");
                     Equal("Volta ao Enel-Portal ↩", card.ThenControl.Items[card.ThenControl.SelectedIndex], "a volta escolhida não é a do arquivo");
                     StringContains(card.SayText, "volta ao Enel-Portal, do primeiro passo", "a frase não disse a volta");
-                    Equal("1ª de 2", OrderText3515(card), "a ordem não é a da lista da Luta");
+                    Equal("prioridade 1 de 2", OrderText3515(card), "a ordem não é a da lista da Luta");
                     CheckPage35(form, page, "Fluxos com uma reação da Luta escolhida");
                     // ↓ in its own list.
                     ClickControl(OrderButton3515(card, false));
@@ -789,13 +789,13 @@ namespace MacroTouch.Tests
                     // The main's own: Recompensa goes up past Tela do chefão, never past the global.
                     ClickMap(map, map.CenterOfRow(5));
                     Equal("Recompensa", PaneTitle3515(card), "o cartão de uma reação do principal ganhou um caminho");
-                    Equal("2ª de 2", OrderText3515(card), "a ordem contou a global junto com as do principal");
+                    Equal("prioridade 2 de 2", OrderText3515(card), "a ordem contou a global junto com as do principal");
                     Equal("continue,restart,watch,switch,stop", string.Join(",", card.ThenValues.ToArray()), "o Depois de uma reação do principal (sem volta)");
                     ClickControl(OrderButton3515(card, true));
                     f = Flow.Load(path);
                     Equal("Desconectou,Recompensa,Tela do chefão", string.Join(",", f.Reactions.ConvertAll(x => x.Name).ToArray()), "↑ não subiu a Recompensa só entre as do principal");
                     Assert(!OrderButton3515(card, true).Enabled, "a primeira do principal ainda podia subir (passaria da global)");
-                    Equal("1ª de 2", OrderText3515(card), "a ordem não seguiu o ↑");
+                    Equal("prioridade 1 de 2", OrderText3515(card), "a ordem não seguiu o ↑");
                     CallHidden(page, "DoMoveReaction", -1);
                     Equal("Desconectou,Recompensa,Tela do chefão", string.Join(",", Flow.Load(path).Reactions.ConvertAll(x => x.Name).ToArray()), "↑ passou a reação para o grupo das globais");
 
@@ -934,8 +934,9 @@ namespace MacroTouch.Tests
                     Assert(OwnVisibleState(nodeCard) && !OwnVisibleState(card), "o clique no nó não trocou o cartão da reação pelo do nó");
                     Equal(luta, map.SelectedNode, "o mapa não marcou o nó escolhido");
                     Equal("Enel-Portal › Luta do boss", PaneTitle3515(nodeCard), "o cartão do nó não mostrou o caminho");
-                    Equal("macro · 2 passos · Jogo de teste", nodeCard.KindText, "o cartão do nó não disse o que ele é");
-                    Equal("Repete até uma reação tirar o fluxo daqui.", nodeCard.SayText, "o cartão do nó não disse que ele repete");
+                    Equal("macro · 2 comandos · Jogo de teste", nodeCard.KindText, "o cartão do nó não disse o que ele é");
+                    StringContains(nodeCard.SayText, "Repete até uma reação tirar o fluxo daqui.", "o cartão do nó não disse que ele repete");
+                    StringContains(nodeCard.SayText, "Reações nesta etapa · 1 geral · 2 locais", "o cartão perdeu a contagem das reações");
                     CheckPage35(form, page, "Fluxos com o cartão do nó");
                     // Só olhar, then Trocar back to the macro.
                     ChooseNode3515(nodeCard, "more", "watch");
@@ -1013,7 +1014,7 @@ namespace MacroTouch.Tests
                     Equal("Tela do chefão", PaneTitle3515(card), "sem o nó, a página não escolheu a reação que passava para ele");
                     // Depois away from a branch asks too (the global and its Só olhar).
                     ClickMap(map, map.CenterOfRow(0));
-                    Equal("Desconectou", PaneTitle3515(card), "o clique não escolheu a global"); StringContains(PaneSub3515(card), "vale no fluxo todo", "o topo do painel da global não disse que ela vale no fluxo todo");
+                    Equal("Desconectou", PaneTitle3515(card), "o clique não escolheu a global"); StringContains(PaneSub3515(card), "No fluxo todo", "o topo do painel da global não disse que ela vale no fluxo todo");
                     int stop = card.ThenValues.IndexOf("stop");
                     asked = Answering("Cancelar", delegate { card.ThenControl.SelectedIndex = stop; });
                     Assert(asked != null, "tirar a ramificação pelo Depois não perguntou");
@@ -1062,7 +1063,7 @@ namespace MacroTouch.Tests
                     // The Avançado of the reaction that passes there.
                     restartAgain();
                     page.ShowAgain(path, flow.Reactions[1].Id);
-                    Equal("Tela do chefão", PaneTitle3515(card), "a página não voltou na Tela do chefão"); Assert(PaneSub3515(card).StartsWith("passo 1 ", StringComparison.Ordinal), "o topo do painel não disse que é o passo 1: " + PaneSub3515(card));
+                    Equal("Tela do chefão", PaneTitle3515(card), "a página não voltou na Tela do chefão"); Assert(PaneSub3515(card).StartsWith("Etapa 1 ", StringComparison.Ordinal), "o topo do painel não disse que é o passo 1: " + PaneSub3515(card));
                     FlowsPage.EditReactionForTests = delegate(Reaction r) { r.Next.Kind = "watch"; r.Next.Macro = ""; return r; };
                     try { ClickControl(PageField<IconButton>(card, "_advanced")); }
                     finally { FlowsPage.EditReactionForTests = null; }
@@ -1131,7 +1132,7 @@ namespace MacroTouch.Tests
                     PumpFor(60);
                     var then = PageField<Dropdown>(f, "_then");
                     Assert(!f.ThenValues.Contains("restart"), "a janela de uma reação do Só olhar ofereceu Recomeça: " + string.Join(",", f.ThenValues.ToArray()));
-                    Equal("Nada (continua esperando)", then.Items[0], "a janela de uma reação do Só olhar falou de um macro que continua");
+                    Equal("Continuar esperando", then.Items[0], "a janela de uma reação do Só olhar falou de um macro que continua");
                 }
                 // Vale no fluxo todo on one that recomeça: it continues instead.
                 using (var f = Quiet<ReactionForm>(delegate { return new ReactionForm(theme, settings, 1, Reaction35("Derrota", "restart"), macros, null, null, extras); }))
@@ -1167,7 +1168,7 @@ namespace MacroTouch.Tests
                     Equal("Volta ao Enel-Portal ↩", then.Items[then.SelectedIndex], "a volta da global não disse o principal");
                     CheckLayout(f, "janela da reação que vale no fluxo todo");
                     then.SelectedIndex = f.ThenValues.IndexOf("continue");
-                    Equal("Nada (segue o que estava rodando)", then.Items[then.SelectedIndex], "o Nada da global");
+                    Equal("Continuar com o que estava rodando", then.Items[then.SelectedIndex], "o Nada da global");
                     everywhere.Checked = false;
                     Equal("continue,restart,switch:watch,switch:pick,back:,back:n1,stop", string.Join(",", f.ThenValues.ToArray()), "desligado, o Depois não voltou ao do nó");
                     everywhere.Checked = true;
@@ -1191,7 +1192,7 @@ namespace MacroTouch.Tests
                     var moved = f.Reactions.Find(x => x.Name == "Derrota");
                     Assert(moved != null && moved.Everywhere, "a reação não foi para as globais");
                     Equal("Desconectou,Tela inicial,Derrota,Tela do chefão,Boss derrotado,Recompensa", string.Join(",", Names35(map).ToArray()), "o mapa não pôs a global nova no alto");
-                    Equal("Derrota", PaneTitle3515(card), "o painel não seguiu a reação para as globais"); StringContains(PaneSub3515(card), "vale no fluxo todo", "o topo do painel não disse que ela passou a valer no fluxo todo");
+                    Equal("Derrota", PaneTitle3515(card), "o painel não seguiu a reação para as globais"); StringContains(PaneSub3515(card), "No fluxo todo", "o topo do painel não disse que ela passou a valer no fluxo todo");
                     // Luta with 10 of its own and the 2 globals: 12. One global more is refused.
                     var g = Flow.Load(path);
                     while (g.Reactions[1].Next.Reactions.Count < Flow.MaxReactions - 2) g.Reactions[1].Next.Reactions.Add(Reaction35("L" + g.Reactions[1].Next.Reactions.Count, "continue"));

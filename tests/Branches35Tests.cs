@@ -677,7 +677,7 @@ namespace MacroTouch.Tests
             plain.Reactions[0].Everywhere = true;
             Assert(!((Dictionary<string, object>)ser.DeserializeObject(plain.ToJson())).ContainsKey("Reactions"), "um fluxo com uma global saiu legível pela 3.4");
 
-            // A 3.4.5 file (no new fields) opens as it was, its marks still good.
+            // A plain legacy document shape can still carry a current mark.
             var old = new Reaction { Name = "Recompensa", Act = "none", Then = "restart" };
             old.Images.Add(new ReactionImage { Png = Sticker(40, 30, 3560).ToPngBase64(), X = 10, Y = 10, W = 40, H = 30, RefW = 640, RefH = 360 });
             old.MarkChecked(true, "");
@@ -687,13 +687,14 @@ namespace MacroTouch.Tests
                           old.CheckedSig + "\",\"CheckedNote\":\"\",\"BadImage\":\"\",\"SourceRecording\":\"\",\"SourceMs\":-1}],\"LastRehearsal\":\"\",\"Recording\":\"\"}";
             var opened = Flow.FromJson(oldJson);
             Assert(opened != null && opened.Reactions.Count == 1, "o arquivo da 3.4.5 não abriu");
-            Assert(opened.Reactions[0].IsChecked, "o selo de um fluxo da 3.4.5 caiu ao abrir na 3.5");
+            Assert(opened.Reactions[0].IsChecked, "a leitura do formato antigo alterou a assinatura atual");
 
-            // The mark: where it leads is part of it now; "continua/recomeça/para" are not (as before).
+            // The destination is part of the rehearsal, including restart.
             var r = Reaction35("Chefão", "continue");
             r.MarkChecked(true, "");
             r.Then = "restart";
-            Assert(r.IsChecked, "trocar entre continua e recomeça apagou o selo (antes não apagava)");
+            Assert(!r.IsChecked, "trocar entre continua e recomeça manteve o selo");
+            r.MarkChecked(true, "");
             r.Then = "switch";
             r.Next = new FlowNode { Kind = "macro", Macro = "Luta do boss.json" };
             Assert(!r.IsChecked, "passar para outro macro não apagou o selo");

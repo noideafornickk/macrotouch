@@ -333,6 +333,21 @@ namespace MacroTouch.Tests
                 foreach (var t in refInput.Taps) Assert(t == new Point(7, 7), "sem imagem do jogo, clicou às cegas em " + t);
             }
             finally { refPlayer.StopAndWait(3000); }
+
+            foreach (var fallback in new[] { "click", "stop" })
+            {
+                var blindInput = new RecordingInput();
+                var blindPlayer = new Player { View = refused };
+                try
+                {
+                    blindPlayer.Start(FindingMacro(button, new Point(400, 300), new Size(800, 600), "all", fallback),
+                        PlayerSettings(false), blindInput, null, null, "", 0);
+                    Assert(WaitUntil(delegate { return !blindPlayer.IsRunning; }, 4000), "sem captura não parou: " + fallback);
+                    Equal(0, blindInput.Count, "sem captura usou o ponto gravado: " + fallback);
+                    StringContains(blindPlayer.LastDetail ?? "", "sem clicar", "não distinguiu imagem indisponível de botão ausente");
+                }
+                finally { blindPlayer.StopAndWait(3000); }
+            }
         }
 
         private static void TestStepFindSanitized()

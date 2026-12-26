@@ -137,6 +137,7 @@ namespace MacroTouch
 
         public event Action<string> RowClicked;      // a click: chosen, and its card opened
         public event Action<string> RowSelected;     // the keyboard on it: chosen
+        public event Action<string> BoxSelected;     // navigation, without activating the box
         public event Action MainClicked;
         public event Action AddClicked;
         public event Action<string> NodeClicked;     // 3.5: a macro a reaction passes to
@@ -157,7 +158,77 @@ namespace MacroTouch
         // whose card is open), else "main", "add", "n:<node>" or "a:<node>".
         private string _keyAt = "";
 
-        public FlowMap() { TabStop = true; }
+        public FlowMap()
+        {
+            TabStop = true;
+            AccessibleRole = AccessibleRole.List;
+            AccessibleName = "Mapa do fluxo";
+            AccessibleDescription = "Use as setas para percorrer, Enter para abrir ou Ctrl+L para listar todas as etapas.";
+        }
+
+        // Reuse the same path in both renderers. The selected item retains
+        // its own ring, separate from the line going through its ancestors.
+        private readonly HashSet<string> _pathRows = new HashSet<string>();
+        private readonly HashSet<string> _pathNodes = new HashSet<string>();
+
+        private void TraceSelection()
+        {
+            _pathRows.Clear();
+            _pathNodes.Clear();
+            if (MainSelected) { _pathNodes.Add(""); return; }
+            var row = Selected == null ? null : Rows.Find(r => r.Id == Selected);
+            if (row != null && row.Next != null) _pathNodes.Add(row.Next.Id);
+            if (row == null && !string.IsNullOrEmpty(SelectedNode))
+            {
+                _pathNodes.Add(SelectedNode);
+                row = Rows.Find(r => r.Next != null && r.Next.Id == SelectedNode);
+            }
+            while (row != null && _pathRows.Add(row.Id))
+            {
+                string origin = row.Node ?? "";
+                _pathNodes.Add(origin);
+                if (origin.Length == 0) break;
+                row = Rows.Find(r => r.Next != null && r.Next.Id == origin);
+            }
+        }
+
+        internal static string RowLabel(MapRow row)
+        {
+            string state = row.Off ? "desligada" : !string.IsNullOrEmpty(row.Missing) ? row.Missing : row.Global ? "geral" : "";
+            return (row.Step > 0 ? "Etapa " + row.Step : "Reação") + " · " + row.Name
+                + (state.Length == 0 ? "" : " · " + state);
+        }
+
+        internal void AnnounceSelection(bool syncCursor)
+        {
+            if (syncCursor) _keyAt = "";
+            string item = KeyNow;
+            string label = "Início · " + MainName;
+            int index;
+            if (item == "add") label = AddText;
+            else if (item.StartsWith("r:") && int.TryParse(item.Substring(2), out index) && index >= 0 && index < Rows.Count)
+            {
+                var row = Rows[index];
+                label = RowLabel(row) + " · " + row.Act + " · " + row.Then;
+            }
+            else if (item.StartsWith("p:") && int.TryParse(item.Substring(2), out index) && index >= 0 && index < Rows.Count)
+                label = NextStepText(Rows[index].NextStep);
+            else if (item.StartsWith("a:") || item.StartsWith("n:"))
+            {
+                var n = NodeById(item.Substring(2));
+                if (n != null) label = item.StartsWith("a:") ? n.AddText + " · " + n.Name : n.Name + " · " + n.Sub + " · " + n.Loop;
+            }
+            string name = "Mapa do fluxo · " + label;
+            if (AccessibleName == name) return;
+            AccessibleName = name;
+            if (IsHandleCreated) AccessibilityNotifyClients(AccessibleEvents.NameChange, -1);
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            base.OnGotFocus(e);
+            AnnounceSelection(false);
+        }
 
         private int Px(double v) { return (int)Math.Round(v * DeviceDpi / 96.0); }
         private double Dpi { get { return DeviceDpi / 96.0; } }
@@ -555,6 +626,7 @@ namespace MacroTouch
             string h = HitItem(e.Location);
             if (h.Length > 0) _keyAt = h.StartsWith("r:") ? "" : h;
             Act(h);
+            AnnounceSelection(false);
             // 3.5.3: what was clicked comes into view, as by the keyboard, with
             // where it comes from (the whole line of a reaction; for a macro a
             // reaction passes to, that reaction's card).
@@ -698,9 +770,12 @@ namespace MacroTouch
                 _keyAt = item.StartsWith("r:") ? "" : item;
                 int i;
                 if (item.StartsWith("r:") && int.TryParse(item.Substring(2), out i) && RowSelected != null) RowSelected(Rows[i].Id);
-                Reveal(RectOf(item));
+                else if ((item == "main" || item.StartsWith("n:")) && BoxSelected != null)
+                    BoxSelected(item == "main" ? "" : item.Substring(2));
+                RevealWithSource(KeyNow);
                 Invalidate();
             }
+            if (e.Handled) AnnounceSelection(false);
             base.OnKeyDown(e);
         }
 
@@ -794,6 +869,7 @@ namespace MacroTouch
             View(out z, out ox, out oy);
             float k = (float)(z * Dpi);
             PaintGrid(g, clip, z * Dpi, ox, oy);
+            TraceSelection();
             if (Overview) PaintOverview(g, clip, k);   // 3.5.15
             else
             {
@@ -812,6 +888,17 @@ namespace MacroTouch
             foreach (var n in _nodes)
                 if (ToScreen(AddRectOf(n)).IntersectsWith(clip)) PaintAdd(g, AddRectOf(n), n.AddText, n.AddNote, n.AddEnabled, _hover == "a:" + n.Id, k, n.NextStep > 0);
             for (int i = 0; i < Rows.Count; i++) if (HasNextStep(i)) PaintNextStep(g, i, k, clip);
+            }
+            if (Selected != null || !string.IsNullOrEmpty(SelectedNode) || MainSelected)
+            {
+                int index = Rows.FindIndex(row => row.Id == Selected);
+                RectangleF active = index >= 0 ? BranchRect(index) : RectOf(MainSelected ? "main" : "n:" + SelectedNode);
+                if (!active.IsEmpty)
+                {
+                    var r = ToScreen(active);
+                    float height = Math.Max(4, Math.Min(r.Height * .6f, Px(22)));
+                    Draw.FillRounded(g, Rectangle.Round(new RectangleF(r.Left - Px(3), r.Top + (r.Height - height) / 2, Px(5), height)), Px(2), T.Accent);
+                }
             }
             if (ShowsFocus)
             {
@@ -832,10 +919,10 @@ namespace MacroTouch
         {
             get
             {
-                return Rows.Exists(r => r.Global)
-                    ? "as que valem no fluxo todo são olhadas antes; depois as do macro, de cima para baixo"
+                return Rows.Exists(r => r.Global && !r.Off)
+                    ? "prioridade entre reações elegíveis · gerais antes das locais, de cima para baixo"
                     : (MainOnce ? "o principal roda uma vez" : "o principal roda em ciclos") +
-                      "; as reações são olhadas de cima para baixo e a de cima vence";
+                      " · a primeira reação elegível tem prioridade";
             }
         }
 
@@ -873,7 +960,7 @@ namespace MacroTouch
                 var b = ToScreen(target.Left, target.Top + target.Height / 2);
                 var bounds = RectangleF.FromLTRB(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Max(a.X, b.X) + 1, Math.Max(a.Y, b.Y) + 1);
                 if (!bounds.IntersectsWith(clip)) continue;
-                bool on = !isAdd && rows[i].Id == Selected;
+                bool on = !isAdd && _pathRows.Contains(rows[i].Id);
                 using (var pen = new Pen(isAdd ? Color.FromArgb(90, T.Muted) : on ? T.Accent : Theme.Blend(T.Border, T.Text, 0.25), Math.Max(1f, (on ? 2f : 1.4f) * k)))
                 {
                     if (isAdd) pen.DashStyle = DashStyle.Dash;
@@ -960,7 +1047,7 @@ namespace MacroTouch
 
         private void PaintNode(Graphics g, float k)
         {
-            PaintMacro(g, ToScreen(NodeRect), MainName, MainSub, MainLoop, MainWait, MainMissing, false, _hover == "main", MainSelected, k);
+            PaintMacro(g, ToScreen(NodeRect), MainName, MainSub, MainLoop, MainWait, MainMissing, false, _hover == "main", _pathNodes.Contains(""), k);
             if (MainRunStop) PaintStopped(g, ToScreen(NodeRect), k, "");
             PaintGlobalsTag(g, ToScreen(NodeRect), k, "", MainGlobalsOn, MainGlobalsOff);   // 3.5.9
         }
@@ -969,7 +1056,7 @@ namespace MacroTouch
         // card open it is marked as a chosen reaction is.
         private void PaintChildNode(Graphics g, MapNode n, float k)
         {
-            PaintMacro(g, ToScreen(NodeRectOf(n)), n.Name, n.Sub, n.Loop, n.Wait, n.Missing, n.Watch, _hover == "n:" + n.Id, n.Id == SelectedNode, k);
+            PaintMacro(g, ToScreen(NodeRectOf(n)), n.Name, n.Sub, n.Loop, n.Wait, n.Missing, n.Watch, _hover == "n:" + n.Id, _pathNodes.Contains(n.Id), k);
             if (n.RunStop) PaintStopped(g, ToScreen(NodeRectOf(n)), k, n.Id);
             PaintGlobalsTag(g, ToScreen(NodeRectOf(n)), k, n.Id ?? "", n.GlobalsOn, n.GlobalsOff);   // 3.5.9
         }
@@ -1088,7 +1175,7 @@ namespace MacroTouch
             var rr = Rectangle.Round(r);
             // Solid over the grid (a see-through tint showed the lines through it).
             Draw.FillRounded(g, rr, (int)(10 * k), missing ? Theme.Blend(T.Surface, T.Accent, 0.14) : on ? Theme.Blend(T.Surface, T.Accent, 0.12) : hot ? T.SurfaceHover : T.Surface);
-            using (var pen = new Pen(T.Accent, (on ? 2.4f : 1.6f) * k))
+            using (var pen = new Pen(on || missing ? T.Accent : Theme.Blend(T.Border, T.Text, .28), Math.Max(1f, (on ? 2.4f : 1.4f) * k)))
             {
                 if (missing || watch) pen.DashStyle = DashStyle.Dash;
                 using (var path = Draw.Rounded(rr, (int)(10 * k))) g.DrawPath(pen, path);
@@ -1173,7 +1260,7 @@ namespace MacroTouch
             var row = Rows[i];
             var br = ToScreen(BranchRect(i));
             var rr = Rectangle.Round(br);
-            bool on = row.Id == Selected, hot = _hover == "r:" + i;
+            bool on = _pathRows.Contains(row.Id), hot = _hover == "r:" + i;
             // 3.5.3: the card, and what goes after it (to the end of its band),
             // each drawn when it shows: with the card gone past the left edge,
             // what it does and what comes after still showed nothing.

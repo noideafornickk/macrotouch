@@ -233,24 +233,56 @@ namespace MacroTouch
             catch { }
         }
 
-        public static List<LibraryEntry> All()
+        // A folder that has never been created is empty. An inaccessible
+        // folder is unknown (Directory.Exists hides access failures).
+        internal static string[] LibraryFiles(string folder, string extension)
         {
-            var list = new List<LibraryEntry>();
             try
             {
-                if (!Directory.Exists(Dir)) return list;
-                foreach (var path in Directory.GetFiles(Dir, "*" + Extension))
-                    list.Add(Describe(path));
+                var attributes = File.GetAttributes(folder);
+                if ((attributes & FileAttributes.Directory) == 0 || IsRedirecting(folder))
+                    throw new IOException("A pasta não está disponível ou leva para outro lugar.");
+                if ((folder == TrashDir && IsRedirecting(Dir)) ||
+                    (folder == FlowLibrary.TrashDir && IsRedirecting(FlowLibrary.Dir)))
+                    throw new IOException("A pasta da Lixeira leva para outro lugar.");
             }
-            catch { }
-            list.Sort(delegate(LibraryEntry a, LibraryEntry b) { return b.Saved.CompareTo(a.Saved); });
-            AutomationCatalog.Annotate(list);
-            return list;
+            catch (FileNotFoundException) { return new string[0]; }
+            catch (DirectoryNotFoundException) { return new string[0]; }
+            return Directory.GetFiles(folder, "*" + extension);
+        }
+
+        public static List<LibraryEntry> All()
+        {
+            List<LibraryEntry> list;
+            string error;
+            if (TryAll(out list, out error)) return list;
+            throw new IOException(error);
+        }
+
+        public static bool TryAll(out List<LibraryEntry> list, out string error)
+        {
+            list = new List<LibraryEntry>();
+            error = null;
+            try
+            {
+                foreach (var path in LibraryFiles(Dir, Extension))
+                    list.Add(Describe(path));
+                list.Sort(delegate(LibraryEntry a, LibraryEntry b) { return b.Saved.CompareTo(a.Saved); });
+                AutomationCatalog.Annotate(list);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                list = null;
+                error = "Não consegui ler a pasta de macros. " + ex.Message;
+                return false;
+            }
         }
 
         public static LibraryEntry Describe(string path)
         {
             var e = new LibraryEntry { Path = path, Name = Path.GetFileNameWithoutExtension(path) };
+            if (IsRedirecting(path)) { e.Broken = true; return e; }
             try { e.Saved = File.GetLastWriteTime(path); }
             catch { e.Saved = DateTime.MinValue; }
             try
@@ -296,13 +328,20 @@ namespace MacroTouch
         // What Remover and Regravar set aside, newest first.
         public static List<LibraryEntry> Trashed()
         {
-            LastError = null;
-            var list = new List<LibraryEntry>();
+            List<LibraryEntry> list;
+            string error;
+            if (TryTrashed(out list, out error)) return list;
+            LastError = error;
+            return new List<LibraryEntry>();
+        }
+
+        public static bool TryTrashed(out List<LibraryEntry> list, out string error)
+        {
+            LastError = error = null;
+            list = new List<LibraryEntry>();
             try
             {
-                if (!Directory.Exists(TrashDir)) return list;
-                RequireTrashFolder();
-                foreach (var path in Directory.GetFiles(TrashDir, "*" + Extension))
+                foreach (var path in LibraryFiles(TrashDir, Extension))
                 {
                     try
                     {
@@ -313,9 +352,14 @@ namespace MacroTouch
                     catch (Exception ex) { LastError = ex.Message; }
                 }
             }
-            catch (Exception ex) { LastError = ex.Message; }
+            catch (Exception ex)
+            {
+                list = null;
+                LastError = error = "Não consegui ler a Lixeira de macros. " + ex.Message;
+                return false;
+            }
             list.Sort(delegate(LibraryEntry a, LibraryEntry b) { return b.Saved.CompareTo(a.Saved); });
-            return list;
+            return true;
         }
 
         // Back into the list under its own name, numbered if the name is
@@ -361,9 +405,7 @@ namespace MacroTouch
             int count = 0;
             try
             {
-                if (!Directory.Exists(TrashDir)) return 0;
-                RequireTrashFolder();
-                foreach (var path in Directory.GetFiles(TrashDir, "*" + Extension))
+                foreach (var path in LibraryFiles(TrashDir, Extension))
                     try { RequireTrashPath(path); count++; }
                     catch (Exception ex) { LastError = ex.Message; }
             }
@@ -427,10 +469,15 @@ namespace MacroTouch
         // gets a number, the way Windows does it.
         public static string UniqueName(string name, string ignorePath)
         {
+            return UniqueName(name, ignorePath, null);
+        }
+
+        private static string UniqueName(string name, string ignorePath, HashSet<string> reserved)
+        {
             var baseName = Sanitize(name);
             var candidate = baseName;
             long n = 2;
-            while (Taken(candidate, ignorePath))
+            while (Taken(candidate, ignorePath) || (reserved != null && reserved.Contains(Path.GetFileName(PathFor(candidate)))))
             {
                 var suffix = " " + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 // PathFor sanitizes to 60 characters too. Appending after a
@@ -476,15 +523,60 @@ namespace MacroTouch
             return Save(m.Clone(), name);
         }
 
+        internal static string SaveRecovered(Macro copy, string name, string original)
+        {
+            // The original can reappear. A copy must not take its place,
+            // even if the user typed the exact name of the missing file.
+            var reserved = FlowLibrary.ReferencedMacros(FlowLibrary.Dir);
+            reserved.Add(Path.GetFileName(original));
+            return Save(copy, name, reserved);
+        }
+
+        // An unreadable flow prevents us from proving that a name is free.
+        // Keep a portable copy outside the folders used for name resolution.
+        internal static string SaveStepDraft(Macro draft, out bool inLibrary)
+        {
+            var copy = draft.Clone();
+            string name = "Rascunho " + draft.Name;
+            copy.FrameRecordingId = "";
+            try
+            {
+                inLibrary = true;
+                return SaveImported(copy, name);
+            }
+            catch (Exception)
+            {
+                inLibrary = false;
+                string dir = Path.Combine(Settings.Dir, "Rascunhos");
+                Directory.CreateDirectory(dir);
+                if (IsRedirecting(dir)) throw new IOException("A pasta de rascunhos está redirecionada.");
+                copy.Name = Sanitize(name);
+                copy.AppExe = "";
+                string path = Path.Combine(dir, copy.Name + "-" + Guid.NewGuid().ToString("N").Substring(0, 8) + Extension);
+                copy.SaveNew(path);
+                return path;
+            }
+        }
+
         // --- writing -------------------------------------------------------
 
         public static string Save(Macro m, string name)
         {
+            return Save(m, name, null);
+        }
+
+        internal static string SaveImported(Macro m, string name, HashSet<string> reserved = null)
+        {
+            return Save(m, name, reserved ?? FlowLibrary.ReferencedMacros(FlowLibrary.Dir));
+        }
+
+        private static string Save(Macro m, string name, HashSet<string> reserved)
+        {
             Ensure();
-            m.Name = UniqueName(name, null);
-            var path = PathFor(m.Name);
+            m.Name = UniqueName(name, null, reserved);
+            var path = RequireLibraryPath(PathFor(m.Name));
             AutomationCatalog.ForgetFreshName(path);
-            m.Save(path);
+            m.SaveNew(path);
             return path;
         }
 
@@ -493,10 +585,16 @@ namespace MacroTouch
         {
             Ensure();
             if (string.IsNullOrEmpty(path)) return;
-            m.Save(RequireLibraryPath(path));
+            m.SaveEdited(RequireLibraryPath(path));
         }
 
         public static string Rename(string path, string newName)
+        {
+            Macro saved;
+            return Rename(path, newName, out saved);
+        }
+
+        internal static string Rename(string path, string newName, out Macro saved)
         {
             LastError = null;
             try
@@ -504,17 +602,21 @@ namespace MacroTouch
                 path = RequireLibraryPath(path);
                 var m = Macro.Load(path);
                 if (m == null) throw new InvalidDataException("O arquivo do macro não pôde ser lido.");
+                if (m.IsRecovered) throw new InvalidDataException(Macro.RecoveryHint);
                 m.Name = UniqueName(newName, path);
                 var target = PathFor(m.Name);
+                saved = m;
                 // A free basename can still carry the classification of a
                 // different macro sent to Lixeira. Clear it before creating
                 // the destination; a failed catalog write leaves both files
                 // and all flow references untouched.
-                if (!string.Equals(Path.GetFullPath(target), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))
-                    AutomationCatalog.ForgetFreshName(target);
-                m.Save(target);
-                if (!string.Equals(Path.GetFullPath(target), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(Path.GetFullPath(target), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))
+                    m.SaveEdited(path);
+                else
                 {
+                    AutomationCatalog.ForgetFreshName(target);
+                    saved = m.Clone();
+                    saved.SaveNew(target);
                     // Keep the old macro until all flows follow the new name.
                     // On a failed/partial rollback either reference must work.
                     try { FlowLibrary.RetargetMacro(path, target); }
@@ -528,7 +630,11 @@ namespace MacroTouch
                     {
                         throw new IOException("O novo nome foi salvo e os fluxos o acompanham, mas a organização da Biblioteca não pôde ser atualizada. Os dois macros foram mantidos. " + ex.Message, ex);
                     }
-                    try { FileRetry.Run(delegate { File.Delete(path); }); }
+                    try
+                    {
+                        m.CheckSource(path);
+                        FileRetry.Run(delegate { File.Delete(path); });
+                    }
                     catch (Exception ex)
                     {
                         throw new IOException("A cópia com o novo nome foi criada e os fluxos a acompanham, mas não consegui remover o arquivo antigo. Os dois macros foram mantidos.", ex);

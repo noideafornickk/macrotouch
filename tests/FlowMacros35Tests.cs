@@ -17,12 +17,94 @@ namespace MacroTouch.Tests
     {
         private static void RunFlowMacros35Tests()
         {
+            Run("Gravação pendente preserva mudança no mesmo destino e aceita outro ramo", TestPendingRecordingBinding);
+            Run("Ensaio distingue comandos novos no mesmo arquivo de mudanças auxiliares", TestRehearsedMacroContents);
             Run("3.5 gravar um novo: a vaga emprestada volta como estava; ligado ao nó; recusado de outro jogo; Voltar ao fluxo não muda nada", TestRecordForFlow35);
             Run("3.5 gravar um novo: pelo Passa para (cria o nó) e pelo Rodar um macro da reação; a pergunta do nome sugere fluxo e reação", TestRecordForParts35);
             Run("3.5 gravar um novo: o tipo da outra vaga recusa antes; o nome é só da gravação dela; Ensaiar, Trocar e o X durante a espera; página que não abre", TestRecordForFlowSlots35);
             Run("3.5 gravar um novo: o fluxo renomeado ou mandado para a Lixeira durante a espera", TestRecordForFlowMoved35);
             Run("3.5 renomear: sem reler o arquivo renomeado, a vaga fica no nome novo (o autoclique com o nome do jogo)", TestRenameKeepsSlot35);
             Run("3.5 editar passos: no arquivo do macro do nó; usado noutro lugar, pergunta (cópia só para este nó, ou nos dois)", TestEditFlowMacro35);
+        }
+
+        private static void TestPendingRecordingBinding()
+        {
+            ResetFormState();
+            Flow flow;
+            string path = BossFlowPath35(out flow);
+            try
+            {
+                WithFlowsPage35(delegate(MainForm form, FlowsPage page)
+                {
+                    var host = (IPageHost)form;
+                    var reaction = flow.Reactions[2];
+                    var target = new FlowRecordTarget
+                    {
+                        FlowPath = path, FlowName = "Registro", Part = "act", ReactionId = reaction.Id,
+                        What = "Recompensa", Desktop = true, Pending = new ReactionChange { Name = "Antigo" }
+                    };
+                    target.Expected = target.Binding(Flow.Load(path));
+                    string why;
+                    Assert(host.RecordForFlow(target, out why), "não iniciou a espera: " + why);
+                    var changed = Flow.Load(path);
+                    changed.FindReaction(reaction.Id).Name = "Revisada";
+                    FlowLibrary.SaveOver(changed, path);
+                    SaveTakeAsGame35(form, 2);
+                    string kept = SlotString(Slot(form, 0), "Path");
+                    InvokeForm(form, "FinishFlowRecord", Type.EmptyTypes);
+                    var saved = Flow.Load(path);
+                    Assert(saved.FindReaction(reaction.Id).Act == "none" && saved.FindReaction(reaction.Id).Name == "Revisada",
+                        "a solicitação antiga trocou a resposta ou o nome");
+                    Assert(File.Exists(kept), "a gravação recusada sumiu da Biblioteca");
+                    Assert(!host.RecordForFlow(target, out why), "aceitou solicitação anterior à edição");
+                    target.Expected = target.Binding(saved);
+                    Assert(host.RecordForFlow(target, out why), "não reabriu o pedido atualizado: " + why);
+                    saved.Reactions[1].Next.Once = true;
+                    FlowLibrary.SaveOver(saved, path);
+                    SaveTakeAsGame35(form, 3);
+                    string made = SlotString(Slot(form, 0), "Path");
+                    InvokeForm(form, "FinishFlowRecord", Type.EmptyTypes);
+                    saved = Flow.Load(path);
+                    Assert(saved.Reactions[1].Next.Once && saved.FindReaction(reaction.Id).Macro == Path.GetFileName(made),
+                        "uma mudança em outro ramo impediu a gravação ou foi perdida");
+                });
+            }
+            finally { FreshFlows(); DeleteMacros("Registro - ", "Enel-Portal", "Luta do boss"); }
+        }
+
+        private static void TestRehearsedMacroContents()
+        {
+            string stem = "Selo-" + Guid.NewGuid().ToString("N");
+            string path = SaveMacro(ClientMacro(stem, 2), stem);
+            try
+            {
+                var payload = Macro.Load(path);
+                var file = Path.GetFileName(path);
+                var response = Reaction35("Resposta", "continue");
+                response.Act = "macro"; response.Macro = file;
+                var branch = Reaction35("Destino", "switch");
+                branch.Next = new FlowNode { Kind = "macro", Macro = file };
+                string used = payload.ExecutionVersion();
+                response.MarkWithSignature(true, "ok", response.SignatureFor(used, null));
+                branch.MarkWithSignature(true, "ok", branch.SignatureFor(null, used));
+                Assert(response.IsChecked && branch.IsChecked, "a assinatura carregada divergiu antes da edição");
+                var copy = payload.Clone();
+                copy.Steps[0].X++;
+                MacroLibrary.Save(copy, stem + " outra");
+                payload.ShowGuideBeforePlay = !payload.ShowGuideBeforePlay;
+                MacroLibrary.SaveOver(payload, path);
+                Assert(response.IsChecked && branch.IsChecked, "cópia ou guia invalidou os comandos originais");
+                payload.Steps[0].DelayAfterMs++;
+                MacroLibrary.SaveOver(payload, path);
+                Assert(!response.IsChecked && !branch.IsChecked, "os passos mudaram no mesmo nome sem invalidar o selo");
+                response.MarkWithSignature(true, "antiga", response.SignatureFor(used, null));
+                Assert(!response.IsChecked, "salvar depois do ensaio certificou outra versão");
+                response.MarkChecked(true, "nova");
+                Assert(response.IsChecked, "não confirmou a nova versão");
+                File.Delete(path);
+                Assert(!response.IsChecked, "uma versão indisponível continuou conferida");
+            }
+            finally { DeleteMacros(stem); }
         }
 
         // The Fluxos page's host, as the main window is (for the tests).
@@ -511,6 +593,8 @@ namespace MacroTouch.Tests
                     Assert(!File.Exists(autoPath) && File.Exists(renamed), "o autoclique não foi renomeado");
                     Equal(renamed, SlotString(Slot(form, 0), "Path"), "sem reler o arquivo renomeado, a vaga ficou no nome velho (que sumiu)");
                     Equal(renamed, FormField<Settings>(form, "_settings").Slot1Path, "a vaga guardada ficou no nome velho");
+                    SlotMacro(form, 0).CheckSource(renamed);
+                    Assert(SlotMacro(form, 0).MatchesFile(renamed), "o autoclique conservou a origem do arquivo removido");
                     form.Hide();
                 }
             }
@@ -678,26 +762,41 @@ namespace MacroTouch.Tests
                     // A copy for a part no longer in the flow: nothing written,
                     // and said. A flow that cannot be written: the copy made is said.
                     var src = Macro.Load(lutaPath);
-                    var saveTypes = new[] { typeof(string), typeof(Macro), typeof(List<Step>), typeof(string), typeof(string), typeof(string), typeof(bool).MakeByRefType() };
+                    var saveTypes = new[] { typeof(string), typeof(Macro), typeof(List<Step>), typeof(string), typeof(string), typeof(string), typeof(bool).MakeByRefType(), typeof(bool).MakeByRefType() };
                     int filesBefore = Directory.GetFiles(MacroLibrary.Dir, "*.json").Length;
-                    var gone = new object[] { lutaPath, src, src.Steps, path, "nao-existe", null, true };
+                    var gone = new object[] { lutaPath, src, src.Steps, path, "nao-existe", null, true, false };
                     string said = null;
                     Answering("Salvar como cópia", delegate { said = (string)InvokeForm(form, "SaveFlowMacroSteps", saveTypes, gone); });
                     Equal("Os passos não foram salvos: a ramificação não está mais no fluxo.", said, "a cópia para uma parte que sumiu não disse o que houve");
                     Assert(!(bool)gone[6], "a cópia para uma parte que sumiu disse que deu certo");
                     Equal(filesBefore, Directory.GetFiles(MacroLibrary.Dir, "*.json").Length, "uma cópia órfã foi escrita na Biblioteca");
-                    var stuck = new object[] { lutaPath, src, src.Steps, path, luta, null, true };
+                    // The node still exists but it now uses the copy. An old
+                    // editor must not overwrite that newer assignment.
+                    var stale = new object[] { lutaPath, src, src.Steps, path, luta, null, true, false };
+                    Answering("Salvar como cópia", delegate { said = (string)InvokeForm(form, "SaveFlowMacroSteps", saveTypes, stale); });
+                    Assert(!(bool)stale[6] && !(bool)stale[7] && said.Contains("mudou"), "a troca de macro não foi percebida");
+                    Equal(filesBefore, Directory.GetFiles(MacroLibrary.Dir, "*.json").Length, "o editor antigo criou uma cópia");
+                    Equal(copyFile, Flow.Load(path).Reactions[1].Next.Macro, "o editor antigo trocou o nó");
+
+                    // Keep the copy shared, this time asking from its actual file.
+                    runs.Macro = copyFile;
+                    FlowLibrary.SaveOver(other, otherPath);
+                    string assignedPath = Path.Combine(MacroLibrary.Dir, copyFile);
+                    var assigned = Macro.Load(assignedPath);
+                    var stuck = new object[] { assignedPath, assigned, assigned.Steps, path, luta, null, true, false };
                     File.SetAttributes(path, FileAttributes.ReadOnly);
                     try { Answering("Salvar como cópia", delegate { said = (string)InvokeForm(form, "SaveFlowMacroSteps", saveTypes, stuck); }); }
                     finally { File.SetAttributes(path, FileAttributes.Normal); }
                     StringContains(said, "A nova versão foi salva como \"Luta do boss", "com o fluxo sem gravar, a cópia feita não foi dita");
                     StringContains(said, "na Biblioteca, mas esta ramificação não passou a usá-la", "com o fluxo sem gravar, não disse que a ramificação ficou como estava");
-                    Assert(!(bool)stuck[6], "com o fluxo sem gravar, disse que deu certo");
+                    Assert(!(bool)stuck[6] && (bool)stuck[7], "com o fluxo sem gravar, não distinguiu a cópia salva da troca que falhou");
                     Equal(copyFile, Flow.Load(path).Reactions[1].Next.Macro, "com o fluxo sem gravar, o nó mudou");
                     var made = new List<string>(Directory.GetFiles(MacroLibrary.Dir, "*.json"));
                     Equal(filesBefore + 1, made.Count, "a cópia dita não está na Biblioteca");
                     string quoted = said.Substring(said.IndexOf('"') + 1);
                     File.Delete(MacroLibrary.PathFor(quoted.Substring(0, quoted.IndexOf('"'))));
+                    runs.Macro = "Luta do boss.json";
+                    FlowLibrary.SaveOver(other, otherPath);
 
                     // The reaction's own macro, "Salvar nos dois": the shared file.
                     var g = Flow.Load(path);
@@ -717,6 +816,17 @@ namespace MacroTouch.Tests
                     Equal(3456, Macro.Load(lutaPath).Steps[0].DelayAfterMs, "Salvar nos dois não gravou no macro compartilhado");
                     Equal("Luta do boss.json", Flow.Load(path).Reactions[2].Macro, "Salvar nos dois trocou o macro da reação");
                     StringContains(PageField<TextLabel>(page, "_msg").Text, "todos que o usam ficam com a nova versão", "a página não disse que todos ficaram com a nova versão");
+
+                    DriveEditorFrom35(delegate { Answering("Salvar nos dois", delegate { ClickControl(editAct); }); },
+                                      delegate(EditorForm ed)
+                                      {
+                                          ExternalEditorChange3525(lutaPath);
+                                          SetFirstDelayAndSave35(ed, 5678);
+                                      });
+                    Equal(4321, Macro.Load(lutaPath).Steps[0].DelayAfterMs, "o editor de Fluxos sobrescreveu o arquivo externo");
+                    Equal(5678, FormField<Macro>(form, "_stepDraft").Steps[0].DelayAfterMs, "Fluxos perdeu o rascunho");
+                    Answering("Descartar", delegate { InvokeForm(form, "ResolveStepDraft", Type.EmptyTypes); });
+                    Assert(FormField<Macro>(form, "_stepDraft") == null, "descartar manteve o rascunho de Fluxos");
                 });
             }
             finally { FreshFlows(); DeleteMacros("Enel-Portal", "Luta do boss"); }

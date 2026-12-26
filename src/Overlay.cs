@@ -20,6 +20,10 @@ namespace MacroTouch
         private Theme _theme = Theme.Preset("Escuro");
         private readonly Timer _autoHide = new Timer();
         private readonly InputShieldForm _shield = new InputShieldForm();
+        // The preparation guide reuses the same marker renderer, in a purely
+        // passive layer. Its photo owns lifetime and window identity checks.
+        internal bool GuidePreview;
+        internal bool GuideExcludedFromCapture { get; private set; }
 
         // The markers at the scale of the screen they are on (this window is
         // per-monitor aware): fixed pixels and a 10 pt font of the system's
@@ -75,6 +79,7 @@ namespace MacroTouch
                 // Click-through is decided per pixel in WM_NCHITTEST below,
                 // so the markers can be grabbed while the rest stays glass.
                 cp.ExStyle |= Native.WS_EX_LAYERED | Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | Native.WS_EX_TOPMOST;
+                if (GuidePreview) cp.ExStyle |= Native.WS_EX_TRANSPARENT;
                 return cp;
             }
         }
@@ -471,6 +476,16 @@ namespace MacroTouch
                 if (_shield.Visible) _shield.Hide();
             }
             base.OnVisibleChanged(e);
+        }
+
+        protected override void OnHandleCreated(System.EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            if (GuidePreview)
+            {
+                GuideExcludedFromCapture = VisualReferenceOverlay.Exclude(Handle);
+                if (MacroTouch.Ui.ChromeForm.QuietForTests) Native.TrySetCloaked(Handle, true);
+            }
         }
 
         protected override void OnDpiChanged(DpiChangedEventArgs e)

@@ -69,6 +69,11 @@ namespace MacroTouch
         private TextLabel lblLoopUnit;
         private IconView lblSpeedWarn;
         private TipBox tipRun;
+        private Card guidePreparation;
+        private TextLabel lblGuideChoice, lblGuideHelp, lblGuidePhoto;
+        private ToggleSwitch swGuideBeforePlay;
+        private IconButton btnPrepareMacro, btnGuidePhoto;
+        private bool _syncingGuideChoice, _showGuidePreparation;
         // drawer: Detalhes
         private KvBlock kvTarget, kvCoords, kvRecorded, kvFile, kvKeys;
         private LinkText lnkKeys;
@@ -274,6 +279,8 @@ namespace MacroTouch
             btnDropSlot.BringToFront();
             slotRow0.Click += delegate { ClickSlot(0); };
             slotRow1.Click += delegate { ClickSlot(1); };
+            slotRow0.RenameRequested += delegate { RenameControlSlot(0); };
+            slotRow1.RenameRequested += delegate { RenameControlSlot(1); };
             btnAddSlot.Click += delegate { AddSecondSlot(); };
             btnClearSlot.Click += delegate { ClearSelectedSlot(); };
             btnDropSlot.Click += delegate { DropSecondSlot(); };
@@ -483,6 +490,28 @@ namespace MacroTouch
             tipRun = new TipBox();
             drawerRun.Content.Controls.Add(tipRun);
 
+            // Preparation is a property of the selected macro, next to how it
+            // runs. The photo is optional; a steps-only guide remains useful.
+            guidePreparation = new Card { InputStyle = true, Radius = 10, Visible = false };
+            lblGuideChoice = new TextLabel { Text = "Mostrar guia antes de rodar", Font = Fonts.Semi,
+                Wrap = true, TextAlign = ContentAlignment.TopLeft };
+            lblGuideHelp = new TextLabel { Text = "Você ajusta a câmera e confirma o início.", Font = Fonts.Small,
+                Secondary = true, Wrap = true, TextAlign = ContentAlignment.TopLeft };
+            lblGuidePhoto = new TextLabel { Font = Fonts.Small, Muted = true, Wrap = true, TextAlign = ContentAlignment.TopLeft };
+            swGuideBeforePlay = new ToggleSwitch { AccessibleName = "Mostrar guia antes de rodar" };
+            btnPrepareMacro = new IconButton { Icon = Icons.Eye, Caption = "Preparar macro", CaptionFont = Fonts.Control };
+            btnGuidePhoto = new IconButton { Icon = Icons.Photo, Caption = "Trocar foto", CaptionFont = Fonts.Control };
+            foreach (Control c in new Control[] { lblGuideChoice, lblGuideHelp, lblGuidePhoto,
+                swGuideBeforePlay, btnPrepareMacro, btnGuidePhoto }) guidePreparation.Controls.Add(c);
+            drawerRun.Content.Controls.Add(guidePreparation);
+            swGuideBeforePlay.CheckedChanged += delegate
+            { if (!_syncingGuideChoice) SetSelectedGuideBeforePlay(swGuideBeforePlay.Checked); };
+            btnPrepareMacro.Click += delegate { OpenSelectedPreparationGuide(); };
+            btnGuidePhoto.Click += delegate { EditSelectedVisualReference(); };
+            _tips.SetToolTip(swGuideBeforePlay, "Vale só para este macro. Rodar abre o guia; você confirma antes do primeiro passo.");
+            _tips.SetToolTip(btnPrepareMacro, "Ver a imagem, os passos ou ambos sobre o jogo, sem executar o macro.");
+            _tips.SetToolTip(btnGuidePhoto, "Guardar ou substituir a foto inteira usada para preparar este macro.");
+
             // Detalhes
             drawerDetails = new ScrollHost();
             pnlDrawer.Controls.Add(drawerDetails);
@@ -527,8 +556,11 @@ namespace MacroTouch
             btnExport.Click += delegate { ExportSelected(); };
             btnFolder.Click += delegate { MacroLibrary.OpenFolder(); };
             btnCamera.Click += delegate { TeachCamera(); };
-            btnVisualReference.Click += delegate { EditSelectedVisualReference(); };
-            _tips.SetToolTip(btnVisualReference, "Guarde uma referência e compare o enquadramento. O guia não move a câmera nem executa passos.");
+            btnVisualReference.Click += delegate {
+                if (CanPrepareMacro(_macro)) OpenSelectedPreparationGuide();
+                else EditSelectedVisualReference();
+            };
+            _tips.SetToolTip(btnVisualReference, "Veja a imagem, os passos ou ambos sobre o jogo para preparar o enquadramento.");
             _tips.SetToolTip(btnFolder, "Abrir pasta das automações");
             _tips.SetToolTip(btnCamera, "Ensinar ou reensinar a vista inicial antes de rodar este macro. Beta restrito a um mapa.");
             btnUnbind.Click += delegate { UnbindSelected(); };
@@ -597,9 +629,7 @@ namespace MacroTouch
             btnCompactStop.Click += delegate
             {
                 if (_recording) { if (_sel == 0 || !TwoSlots) StopRecording(); }
-                else if (TwoSlots) TogglePlay(0);
-                else if (Sel.Running) _player.Stop();
-                else StartPlaying();
+                else TogglePlay(CompactTwoRows ? 0 : _sel);
             };
             btnCompactExpand.Click += delegate { ExpandFromStrip(); };   // 3.5.8: on the result's page, when one waits
             _tips.SetToolTip(btnCompactStop, "Parar / rodar de novo");
@@ -613,6 +643,7 @@ namespace MacroTouch
             lblCompactMain.MouseDown += drag;
             lblCompactSub.MouseDown += drag;
             lblCompactLine.MouseDown += drag;
+            InitializeCompactPreparation();
             dotCompact.MouseDown += drag;
             BuildFlowLines();   // 3.5.8
         }
@@ -740,7 +771,7 @@ namespace MacroTouch
 
             // 3.5.8: a flow's tile is Ensaiar: the record key does not start it.
             btnRecord.Hint = !Sel.HasFlow && _hotkeys != null && _hotkeys.IsOn(HotkeyManager.IdRecord) ? _settings.RecordKey.Display() : "";
-            int playId = IsFlowSession(Sel) ? HotkeyManager.IdPlay : _sel == 1 ? HotkeyManager.IdPlay2 : HotkeyManager.IdPlay;
+            int playId = SlotPlayKeyId(_sel);
             btnPlay.Hint = _hotkeys != null && _hotkeys.IsOn(playId)
                 ? SlotPlayKey(_sel).Display() : "";
             btnPlay.Caption = Sel.Running ? "Parar" : Sel.HasFlow ? "Rodar fluxo" : "Rodar";   // 3.5.8
@@ -757,7 +788,8 @@ namespace MacroTouch
         // Fluxos page answers to the first key, whichever channel it runs on.
         private Hotkey SlotPlayKey(int index)
         {
-            return IsFlowSession(_slots[index]) ? _settings.PlayKey : index == 1 ? _settings.PlayKey2 : _settings.PlayKey;
+            int id = SlotPlayKeyId(index);
+            return id == HotkeyManager.IdPlay ? _settings.PlayKey : id == HotkeyManager.IdPlay2 ? _settings.PlayKey2 : null;
         }
 
         // 3.5: "Voltar ao fluxo" in the chip's place while a macro is recorded
@@ -1183,8 +1215,19 @@ namespace MacroTouch
             btnUnbind.Visible = bound;
             btnVisualReference.Visible = ((!blank && SupportsVisualReference(m)) || m.VisualReference != null) && !Sel.HasFlow;
             btnVisualReference.Enabled = RunningCount == 0 && !_recording && !Probing && !_cameraBusy;
-            btnVisualReference.Caption = m.VisualReference == null ? "Guardar enquadramento..." : "Ver enquadramento...";
+            btnVisualReference.Caption = CanPrepareMacro(m) ? "Preparar macro" : "Ver referência...";
             btnVisualReference.AccessibleName = btnVisualReference.Caption;
+            _showGuidePreparation = !blank && !Sel.HasFlow && CanPrepareMacro(m);
+            guidePreparation.Visible = _showGuidePreparation;
+            guidePreparation.Enabled = RunningCount == 0 && !_recording && !Probing && !_cameraBusy && !_disposedOrClosing;
+            _syncingGuideChoice = true;
+            try { swGuideBeforePlay.Checked = m.ShowGuideBeforePlay; }
+            finally { _syncingGuideChoice = false; }
+            bool hasPhoto = UsablePreparationPhoto(m) != null;
+            lblGuidePhoto.Text = hasPhoto ? "Foto salva · imagem e passos disponíveis" : m.VisualReference == null
+                ? "Sem foto salva · os passos continuam disponíveis" : "Foto indisponível · veja os passos ou troque a foto";
+            btnGuidePhoto.Caption = m.VisualReference != null ? "Trocar foto" : "Guardar foto";
+            btnGuidePhoto.AccessibleName = btnGuidePhoto.Caption;
             btnCamera.Visible = CameraBetaShown && !blank && m.IsDesktop && !m.IsAutoClick && m.IsBound &&
                                 m.CoordinateMode == "client" && !Sel.HasFlow;
             if (btnCamera.Visible)
@@ -1495,7 +1538,7 @@ namespace MacroTouch
 
             Bar.Bounds = new Rectangle(railCol, 0, Math.Max(Px(120), size.Width - railCol), top);
             Bar.HideTitle = EffectiveRailMode == "pinned";
-            Bar.Subtitle = OnPage ? _pages[_page].Title : WideNow ? "Controle" : "";
+            Bar.Subtitle = PageSubtitle();
             Bar.ShowMaximize = true;
             Bar.Maximized = WideNow;
             Bar.Invalidate();
@@ -1956,6 +1999,12 @@ namespace MacroTouch
             }
             runPanel.Bounds = new Rectangle(x, y, inner, py + Px(2));
             y = runPanel.Bottom + Px(10);
+            if (_showGuidePreparation)
+            {
+                LayoutGuidePreparation(inner);
+                guidePreparation.Location = new Point(x, y);
+                y = guidePreparation.Bottom + Px(12);
+            }
             lblKeysCap.Bounds = new Rectangle(x, y, inner, Px(14));
             y = lblKeysCap.Bottom + Px(6);
             int kh = kvKeys.PreferredHeightFor(inner) + Px(16);
@@ -1975,6 +2024,31 @@ namespace MacroTouch
             int tipY = Math.Max(y, drawerRun.ClientSize.Height - Px(12) - tipH);
             tipRun.Bounds = new Rectangle(x, tipY, inner, tipH);
             drawerRun.ContentHeight = tipRun.Bottom + Px(8);
+        }
+
+        private void LayoutGuidePreparation(int width)
+        {
+            int pad = Px(12), gap = Px(6), inner = Math.Max(Px(40), width - pad * 2);
+            int switchW = Px(40), switchH = Px(20);
+            int titleW = Math.Max(1, inner - switchW - Px(12));
+            int titleH = Math.Max(switchH, Draw.MeasureWrappedHeight(lblGuideChoice.Text, lblGuideChoice.Font, titleW));
+            lblGuideChoice.Bounds = new Rectangle(pad, pad, titleW, titleH);
+            swGuideBeforePlay.Bounds = new Rectangle(width - pad - switchW, pad + (titleH - switchH) / 2, switchW, switchH);
+            int y = lblGuideChoice.Bottom + gap;
+            int helpH = Draw.MeasureWrappedHeight(lblGuideHelp.Text, lblGuideHelp.Font, inner);
+            lblGuideHelp.Bounds = new Rectangle(pad, y, inner, helpH);
+            y = lblGuideHelp.Bottom + Px(8);
+            int photoH = Draw.MeasureWrappedHeight(lblGuidePhoto.Text, lblGuidePhoto.Font, inner);
+            lblGuidePhoto.Bounds = new Rectangle(pad, y, inner, photoH);
+            y = lblGuidePhoto.Bottom + Px(10);
+            // At the narrowest drawer width the labels stay legible on their
+            // own lines; no clipped text or off-card toggle at high DPI.
+            bool stack = inner < Px(260);
+            int buttonH = Px(32), half = (inner - gap) / 2;
+            btnPrepareMacro.Bounds = new Rectangle(pad, y, stack ? inner : half, buttonH);
+            btnGuidePhoto.Bounds = stack ? new Rectangle(pad, btnPrepareMacro.Bottom + gap, inner, buttonH)
+                : new Rectangle(btnPrepareMacro.Right + gap, y, inner - half - gap, buttonH);
+            guidePreparation.Size = new Size(width, btnGuidePhoto.Bottom + pad);
         }
 
         // One line of the panel at `y`: icon and name on the left, the control
@@ -2198,6 +2272,7 @@ namespace MacroTouch
                     row.StateColor = Color.Empty;
                     row.State = empty ? "" : "parado";
                 }
+                row.CanRename = CanRenameControlSlot(i);
                 // Set only when it changes: a running slot refreshes every tick.
                 string tip = empty ? "Escolher a automação desta vaga" : MacroName(s) + (row.State.Length > 0 ? " · " + row.State : "");
                 string had;
@@ -2269,11 +2344,23 @@ namespace MacroTouch
             // a macro that watches the screen). 3.5.19: each holds its macros,
             // shut (one with no main macro yet only holds them), and the list
             // goes by what went into a slot last.
-            var entries = MacroLibrary.All();
+            List<LibraryEntry> entries;
+            string readError;
+            if (!MacroLibrary.TryAll(out entries, out readError))
+            {
+                SetStatus("Biblioteca indisponível", _theme.Warning);
+                lblInfo.Text = readError;
+                return;
+            }
             List<LibraryEntry> drafts = null;
             if (required != "autoclick")
             {
-                var flows = FlowLibrary.AsGroups();
+                var flows = FlowLibrary.AsGroups(out readError);
+                if (!string.IsNullOrEmpty(readError))
+                {
+                    SetStatus("Somente macros disponíveis", _theme.Warning);
+                    lblInfo.Text = readError;
+                }
                 entries.AddRange(flows.FindAll(FlowLibrary.Choosable));
                 drafts = flows.FindAll(f => !FlowLibrary.Choosable(f));
             }
@@ -2485,6 +2572,7 @@ namespace MacroTouch
         {
             if (!_compact) return;
             _compact = false;
+            HideCompactPreparation();
             var kb = KeyboardFocus.Remembered(this);
             bool fromStrip = kb == null || pnlCompact.Contains(kb);
             if (_hoverTimer != null) _hoverTimer.Stop();
@@ -2588,7 +2676,10 @@ namespace MacroTouch
         // A file the library renamed (to), sent to Lixeira (to == null) or
         // changed in place (to == from). The slots and the modes' memories
         // follow at once.
-        void IPageHost.LibraryMoved(string from, string to)
+        void IPageHost.LibraryMoved(string from, string to, Macro saved)
+        { ApplyLibraryMove(from, to, saved); }
+
+        private bool ApplyLibraryMove(string from, string to, Macro saved)
         {
             _settings.RecentMacroMoved(from, to);   // 3.5.19: Trocar's order keeps its place
             // MacroLibrary.Rename already moved the dependencies before
@@ -2616,9 +2707,21 @@ namespace MacroTouch
                 if (!SamePath(s.Path, from)) continue;
                 if (to != null && s.HasFlow)
                 {
-                    // The flow's main macro renamed (or changed in place): the
-                    // flow comes back with it; failing that, the macro alone.
-                    if (LoadFlowInto(s, s.FlowPath) != null) { DropFlow(s); s.Path = to; LoadInto(s, to); }
+                    // A temporary lock after a rename must not lose the flow.
+                    // RefreshSlotFlow checks both files again before playing.
+                    if (LoadFlowInto(s, s.FlowPath) != null)
+                    {
+                        if (saved != null)
+                        {
+                            s.Flow.Retarget(Path.GetFileName(from), Path.GetFileName(to));
+                            s.FlowMainPath = s.Path = to;
+                            s.Macro = saved.Clone();
+                            s.Macro.LoopMode = s.Flow.LoopMode;
+                            s.Macro.MaxMinutes = s.Flow.MaxMinutes;
+                            s.Dirty = false;
+                        }
+                        else { DropFlow(s); LoadInto(s, to); }
+                    }
                     ResetSlotRuntime(s);
                     continue;
                 }
@@ -2635,12 +2738,12 @@ namespace MacroTouch
                 }
                 else
                 {
-                    s.Path = to;
-                    LoadInto(s, to);
+                    if (saved != null) LoadSavedInto(s, to, saved.Clone());
+                    else LoadInto(s, to);
                     ResetSlotRuntime(s);
                 }
             }
-            PersistSlots();
+            return PersistSlots();
         }
 
         private static bool SamePath(string a, string b)

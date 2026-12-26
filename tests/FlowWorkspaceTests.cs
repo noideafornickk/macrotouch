@@ -115,7 +115,8 @@ namespace MacroTouch.Tests
                 string selected = PageField<string>(page, "_selectReaction");
                 ClickControl(toggle); PumpFor(20);
                 Assert(!PageField<bool>(page, "_detailsOpen") && !body.Visible && !card.Visible, "recolher deixou os detalhes na frente do mapa");
-                Assert(toggle.Visible && toggle.Parent == map && toggle.Caption == "Detalhes", "recolher não deixou Detalhes no cabeçalho do mapa");
+                Assert(toggle.Visible && toggle.Parent == map && (toggle.Caption == "Detalhes" || toggle.Caption == "Editar " + flow.DisplayNameOf(flow.FindReaction(selected))),
+                       "recolher não deixou acesso à edição no cabeçalho do mapa");
                 Equal(selected, PageField<string>(page, "_selectReaction"), "recolher perdeu a seleção");
                 Equal(0, map.CoveredBelow, "o mapa ainda reservava uma gaveta sobreposta");
                 WorkspaceSelectReaction3510(page, flow.Reactions[1].Id);

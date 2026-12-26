@@ -348,7 +348,7 @@ namespace MacroTouch.Tests
                     page.MenuShown.Close();
                     Assert(flowMenu.Contains("export=Exportar…") && flowMenu.Contains("trash=Mandar para a Lixeira…") && !flowMenu.Contains("(off)"), "Exportar/Lixeira não ficaram acessíveis no ⋯: " + flowMenu);
                     // The map's heading: this main runs once.
-                    Equal("o principal roda uma vez; as reações são olhadas de cima para baixo e a de cima vence", page.MapControl.HeadText,
+                    Equal("o principal roda uma vez · a primeira reação elegível tem prioridade", page.MapControl.HeadText,
                           "o alto do mapa disse que o principal de uma vez roda em ciclos");
                     using (var cycling = new FlowMap())
                         StringContains(cycling.HeadText, "o principal roda em ciclos", "o alto do mapa de um principal em ciclo");

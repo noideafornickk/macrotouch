@@ -454,12 +454,19 @@ namespace MacroTouch.Tests
             host.AskAnswer = 0;
             Assert(!(bool)CallHidden(lib, "Confirm", "Apagar de vez?", "Farm", "Ele sai do disco.", "Apagar de vez"), "com Cancelar, a Biblioteca confirmou");
             // Remover proteção da janela had the red one first too.
-            string nowhere = Path.Combine(Path.GetTempPath(), "nao-existe-333.json");
-            host.AskAnswer = 0;
-            Equal("", LibraryPage.Unbind(host, nowhere, false, "Roblox"), "com Cancelar, Remover proteção não cancelou");
-            Equal("Cancelar|Remover proteção", string.Join("|", host.LastSpec.Buttons), "em Remover proteção, a ação não ficou por último");
-            host.AskAnswer = 1;
-            Assert(LibraryPage.Unbind(host, nowhere, false, "Roblox") != "", "com a ação escolhida, Remover proteção cancelou");
+            string name = "Protecao-" + Guid.NewGuid().ToString("N");
+            string path = SaveMacro(ClientMacro(name, 2), name);
+            try
+            {
+                host.AskAnswer = 0;
+                Equal("", LibraryPage.Unbind(host, path, false, "Jogo de teste"), "com Cancelar, Remover proteção não cancelou");
+                Equal("Cancelar|Remover proteção", string.Join("|", host.LastSpec.Buttons), "em Remover proteção, a ação não ficou por último");
+                Assert(Macro.Load(path).IsBound, "Cancelar removeu a proteção");
+                host.AskAnswer = 1;
+                Equal(null, LibraryPage.Unbind(host, path, false, "Jogo de teste"), "a confirmação não removeu a proteção");
+                Assert(!Macro.Load(path).IsBound, "o vínculo permaneceu após confirmar");
+            }
+            finally { DeleteMacros(name); }
         }
 
         // Desfazer takes back the clicks there already were (they came with no

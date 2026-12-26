@@ -83,6 +83,9 @@ namespace MacroTouch.Tests
                 });
                 using (editor)
                 {
+                    // This isolated fixture has no MainForm or live BlueStacks.
+                    editor.PrepareEmulatorTest = delegate(Step step, Func<bool> current, Action<string, Action> done)
+                    { if (current()) done(null, null); };
                     editor.ShowInTaskbar = false;
                     editor.Opacity = 0;
                     editor.Show();

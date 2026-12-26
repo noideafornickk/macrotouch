@@ -1531,15 +1531,18 @@ namespace MacroTouch.Tests
             public void GoTo(string page) { }
             public string SlotPath(int index) { return ""; }
             public void UseFromLibrary(string path) { }
-            public void LibraryMoved(string from, string to) { }
+            public void LibraryMoved(string from, string to, Macro saved = null) { }
             public void BringFromOtherVersion() { }
             public string SlotFlowPath(int index) { return ""; }
             public CaptureResult CaptureOver(string macroFile, CaptureRequest request, out string why) { why = null; return null; }
             public IGameView GameViewOf(string macroFile, out string why) { why = null; return null; }
             public bool UseFlow(string flowPath, out string why) { why = null; return true; }
             public bool Rehearse(string flowPath, out string why) { why = null; return true; }
-            public bool RecordRound(string flowPath, out string why) { why = null; return true; }
-            public void OpenRecording(string flowPath, string reactionId, string nodeId, int image) { }
+            public string RequestedTarget, OpenedTarget, ExpectedAfter;
+            public bool RecordRound(string flowPath, out string why, string target = null, string expectedAfter = null)
+            { RequestedTarget = target; ExpectedAfter = expectedAfter; why = null; return true; }
+            public void OpenRecording(string flowPath, string reactionId, string nodeId, int image, string expectedAfter)
+            { OpenedTarget = nodeId; ExpectedAfter = expectedAfter; }
             public bool RecordForFlow(FlowRecordTarget target, out string why) { why = null; return true; }
             public bool EditMacroFile(string macroFile, string flowPath, string nodeId, string reactionId, out string why) { why = null; return true; }
             public ReactionPick PickInRecording(string flowPath, Reaction working, IWin32Window owner, out string why) { why = null; return null; }

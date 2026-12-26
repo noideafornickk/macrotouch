@@ -438,6 +438,7 @@ namespace MacroTouch
         private bool EnsureSerialUnsafe()
         {
             int aim = AimNow;
+            if (aim < 0) { SetProblem(ProblemMany); return false; }
             if (!string.IsNullOrEmpty(Serial))
             {
                 var state = ExecuteTextRaw(TargetArgs(Serial, "get-state"), 5000);
@@ -450,7 +451,6 @@ namespace MacroTouch
                 Serial = "";
             }
 
-            if (aim < 0) { SetProblem(ProblemMany); return false; }
             var devices = EnumerateEmulatorSerialsUnsafe();
             if (aim > 0)
             {
@@ -1460,11 +1460,15 @@ namespace MacroTouch
 
         public bool TryGetScreenSize(out int width, out int height)
         {
-            width = 0; height = 0;
-            var output = Run("dumpsys display | grep -o 'mOverrideDisplayInfo=DisplayInfo{[^}]*'", 5000);
-            if (TryParseDisplayInfo(output, out width, out height)) return true;
-            output = Run("wm size", 5000);
+            if (TryGetRotatedSize(out width, out height)) return true;
+            var output = Run("wm size", 5000);
             return TryParseWmSize(output, out width, out height);
+        }
+
+        internal bool TryGetRotatedSize(out int width, out int height)
+        {
+            var output = Run("dumpsys display | grep -o 'mOverrideDisplayInfo=DisplayInfo{[^}]*'", 5000);
+            return TryParseDisplayInfo(output, out width, out height);
         }
 
         // The size touches are sent in, from Android's DisplayInfo line. Every

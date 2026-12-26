@@ -95,6 +95,13 @@ namespace MacroTouch
                 return false;
             }
             if (_flowRecord != null) { why = "Já há um macro novo esperando a gravação no Controle: grave-o, ou volte ao fluxo por lá."; return false; }
+            try { target.Captured = target.Binding(Flow.Load(target.FlowPath)); }
+            catch (Exception ex) { why = "Não consegui ler o fluxo: " + ex.Message; return false; }
+            if (target.Captured == null || (target.Expected != null && target.Expected != target.Captured))
+            {
+                why = "Esta parte do fluxo mudou. Abra o fluxo de novo antes de gravar.";
+                return false;
+            }
             // 3.5.2: a flow without a main records in the selected slot's kind.
             if (target.KindFromSlot)
                 target.Desktop = (Sel.Macro != null && !Sel.Macro.IsEmpty ? Sel.Macro.Target : _settings.Target) == "desktop";
@@ -160,6 +167,7 @@ namespace MacroTouch
                 What = f.DisplayNameOf(r),
                 Desktop = main.IsDesktop,
                 Pending = m.Pending,
+                Expected = m.Expected,
                 NewReaction = m.NewReaction
             };
             string refused;
@@ -290,6 +298,8 @@ namespace MacroTouch
             {
                 var f = Flow.Load(t.FlowPath);
                 if (f == null) return "o fluxo não pôde ser lido.";
+                if (t.Captured != null && t.Binding(f) != t.Captured)
+                    return "esta parte do fluxo mudou durante a gravação. Confira o destino antes de escolher o novo macro.";
                 if (t.Part == "main") return TieMain(f, t, file, made);   // 3.5.2
                 Macro main;
                 string mainPath;
@@ -331,7 +341,14 @@ namespace MacroTouch
                     }
                     else
                     {
-                        var n = r.Next ?? new FlowNode();
+                        var n = r.Then == "switch" && r.Next != null ? r.Next : new FlowNode();
+                        if (t.Part == "after")
+                        {
+                            var last = FlowsPage.AfterStep(f, f.Line(true));
+                            if (last == null || last.Id != r.Id) return "o último passo mudou. Confira o caminho antes de escolher o macro.";
+                            n.Once = true;
+                            n.ArriveMs = FlowsPage.AfterStepWaitMs;
+                        }
                         n.Kind = "macro";
                         n.Macro = file;
                         r.Then = "switch";
@@ -344,7 +361,7 @@ namespace MacroTouch
                 if (limit != null) return limit;
                 FlowLibrary.SaveOver(f, t.FlowPath);
                 // The branch made for it, once it is in the file.
-                if (t.Part == "switch") { var made2 = f.FindReaction(t.ReactionId); if (made2 != null && made2.Next != null) nodeId = made2.Next.Id; }
+                if (t.Part == "switch" || t.Part == "after") { var made2 = f.FindReaction(t.ReactionId); if (made2 != null && made2.Next != null) nodeId = made2.Next.Id; }
                 return null;
             }
             catch (Exception ex) { return ex.Message; }
@@ -363,8 +380,11 @@ namespace MacroTouch
                 var why = FlowMacroRefusal(current, made, label);
                 if (why != null) return why;
             }
-            else if (made == null || made.IsEmpty) return "o " + label + " ficou sem passos.";
-            else if (made.IsAutoClick) return "o " + label + " é um autoclique.";
+            else
+            {
+                var why = FlowMacroRefusal(made, made, label);
+                if (why != null) return why;
+            }
             var clash = FlowsPage.MainClash(f, made);
             if (clash != null) return "com o " + label + " como principal, " + clash;
             f.Main = file;
@@ -378,6 +398,8 @@ namespace MacroTouch
         {
             if (m == null || m.IsEmpty) return "o " + label + " ficou sem passos.";
             if (m.IsAutoClick) return "o " + label + " é um autoclique.";
+            if (m.Camera != null) return "o " + label + " usa a câmera beta, disponível apenas em macros individuais.";
+            if (!m.IsDesktop && FirstStepOutsideScreen(m) >= 0) return "algum passo do " + label + " fica fora da tela do emulador.";
             if (m.Target != main.Target) return "o " + label + " é de outro modo que o macro principal.";
             if (main.IsDesktop)
             {
@@ -405,6 +427,7 @@ namespace MacroTouch
                 why = "Pare os macros antes de editar passos: a tecla de emergência precisa continuar disponível.";
                 return false;
             }
+            if (_stepDraft != null) { ResolveStepDraft(); return true; }
             string label = Path.GetFileNameWithoutExtension(macroFile ?? "");
             var path = FlowLibrary.MacroPath(macroFile);
             Macro m = null;
@@ -421,8 +444,17 @@ namespace MacroTouch
             string said = null;
             bool good = true;
             EditSteps(m, label + " · " + ModeLabel(m),
-                delegate(Macro source, List<Step> steps) { said = SaveFlowMacroSteps(path, source, steps, flowPath, nodeId, reactionId, out good); },
-                delegate(string headline, string text) { said = headline + ": " + text; good = false; });
+                delegate(Macro source, List<Step> steps)
+                {
+                    bool written;
+                    said = SaveFlowMacroSteps(path, source, steps, flowPath, nodeId, reactionId, out good, out written);
+                    if (!good && !written) throw new IOException(said);
+                },
+                delegate(string headline, string text)
+                {
+                    said = !good && said != null ? text : headline + ": " + text;
+                    good = false;
+                });
             // The page read again (a copy moves this part to it), on the same part.
             if (_page == "fluxos") pageFlows.ShowAgain(flowPath, reactionId);
             if (said != null) pageFlows.Notice(said, good);
@@ -446,12 +478,15 @@ namespace MacroTouch
         // Salvar on a flow's macro: for all that use it, or a copy that only
         // this branch (or reaction) uses. Asked only when something else uses
         // it. What happened, in words (`good`: nothing went wrong).
-        private string SaveFlowMacroSteps(string path, Macro source, List<Step> steps, string flowPath, string nodeId, string reactionId, out bool good)
+        private string SaveFlowMacroSteps(string path, Macro source, List<Step> steps, string flowPath, string nodeId, string reactionId, out bool good, out bool written)
         {
             good = true;
+            written = false;
             string name = Path.GetFileNameWithoutExtension(path);
             string file = FlowLibrary.MacroFileOf(path);
-            var others = FlowLibrary.UsersOf(path);
+            List<FlowEntry> others;
+            string error;
+            if (!FlowLibrary.TryUsersOf(path, out others, out error)) { good = false; return "Passos não salvos. " + error; }
             others.RemoveAll(u => SamePath(u.Path, flowPath));
             Flow f = null;
             try { f = Flow.Load(flowPath); } catch { f = null; }
@@ -463,21 +498,12 @@ namespace MacroTouch
             string part = isMain ? "o principal deste fluxo" : nodeId != null ? "esta ramificação" : "esta reação";
             string choice = others.Count == 0 && !elsewhereHere && !SamePath(_slots[0].Path, path) && !(TwoSlots && SamePath(_slots[1].Path, path))
                 ? "both" : AskSharedFlowMacro(name, others, elsewhereHere, inSlot, part);
+            if (choice == "cancel") return "Edição cancelada. Os passos e o fluxo continuam como estavam.";
             var copy = source.Clone();
             copy.Steps = steps;
             try
             {
-                if (choice == "both")
-                {
-                    // The file's own repeat stays (read fresh, as a flow slot's save does).
-                    Macro disk = null;
-                    try { disk = Macro.Load(path); } catch { disk = null; }
-                    if (disk != null) { copy.LoopMode = disk.LoopMode; copy.MaxMinutes = disk.MaxMinutes; }
-                    MacroLibrary.SaveOver(copy, path);
-                    ReloadSlotsUsing(path);
-                    return "Passos do " + name + " salvos" + (others.Count > 0 || elsewhereHere || inSlot ? ": todos que o usam ficam com a nova versão." : ".");
-                }
-                // The part it goes to, first: gone, nothing is written.
+                // The part must still point to the exact file that was edited.
                 var g = Flow.Load(flowPath);
                 if (g == null) throw new IOException("o fluxo não pôde ser lido.");
                 var node = nodeId != null ? g.FindNode(nodeId) : null;
@@ -485,7 +511,19 @@ namespace MacroTouch
                 if (nodeId != null && node == null) throw new IOException("a ramificação não está mais no fluxo.");
                 if (nodeId == null && !isMain && reaction == null) throw new IOException("a reação não está mais no fluxo.");
                 if (isMain && !string.Equals(g.Main, file, StringComparison.OrdinalIgnoreCase)) throw new IOException("o principal do fluxo mudou.");
+                if ((node != null && (node.Kind != "macro" || !string.Equals(node.Macro, file, StringComparison.OrdinalIgnoreCase))) ||
+                    (reaction != null && (reaction.Act != "macro" || !string.Equals(reaction.Macro, file, StringComparison.OrdinalIgnoreCase))))
+                    throw new IOException("o macro desta parte do fluxo mudou. Abra os passos novamente.");
+                source.CheckSource(path);
+                if (choice == "both")
+                {
+                    MacroLibrary.SaveOver(copy, path);
+                    written = true;
+                    ReloadSlotsUsing(path);
+                    return "Passos do " + name + " salvos" + (others.Count > 0 || elsewhereHere || inSlot ? ": todos que o usam ficam com a nova versão." : ".");
+                }
                 string copyPath = MacroLibrary.Save(copy, name);
+                written = true;
                 string copyName = Path.GetFileNameWithoutExtension(copyPath);
                 try
                 {
@@ -524,8 +562,7 @@ namespace MacroTouch
             RefreshAll();
         }
 
-        // "both" or "copy". Closed without choosing is the copy: nothing
-        // shared changes, and nothing done is lost.
+        // Closing the question never changes a macro or its association.
         private string AskSharedFlowMacro(string name, List<FlowEntry> others, bool elsewhereHere, bool inSlot, string part)
         {
             string copyName;
@@ -542,8 +579,7 @@ namespace MacroTouch
             string message = "O " + name + " também é usado " + string.Join(" e ", where.ToArray()) + ".\n\n" +
                              "Salvar nos dois: todos ficam com a nova versão.\n" +
                              "Salvar como cópia: a nova versão vira \"" + copyName + "\" e só " + part + " passa a usá-la; o resto continua com o " + name + " de antes.";
-            int c = Ask("Salvar os passos · " + name, message, new[] { "Salvar como cópia", "Salvar nos dois" }, new[] { ButtonRole.Neutral, ButtonRole.Accent });
-            return c == 1 ? "both" : "copy";
+            return ChooseSharedSave("Salvar os passos · " + name, message);
         }
     }
 }

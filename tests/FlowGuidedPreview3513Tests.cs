@@ -131,6 +131,7 @@ namespace MacroTouch.Tests
             timed = PreviewReaction("Sem progresso"); timed.StallAfterMinutes = 10; timed.RecoveryMaxMinutes = 3;
             timed.Then = "switch"; timed.Next = new FlowNode { Kind = "watch" };
             back = PreviewReaction("Principal reconhecido"); back.Then = "back"; timed.Next.Reactions.Add(back);
+            back.Images[0].Png = Sticker(32, 24, 972).ToPngBase64();
             f.Reactions.AddRange(new[] { global, timed }); return f;
         }
         private static void TestGuidedPreviewRecovery3513()

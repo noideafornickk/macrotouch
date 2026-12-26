@@ -306,7 +306,8 @@ namespace MacroTouch
                 if (Directory.Exists(srcMacros))
                 {
                     Directory.CreateDirectory(dstMacros);
-                    foreach (var f in Files(srcMacros, "*" + MacroLibrary.Extension)) CopyMacro(f, dstMacros, r, false);
+                    var reserved = FlowLibrary.ReferencedMacros(Path.Combine(dst, "Fluxos"));
+                    foreach (var f in Files(srcMacros, "*" + MacroLibrary.Extension)) CopyMacro(f, dstMacros, r, false, reserved);
                     string srcTrash = Path.Combine(srcMacros, "Lixeira");
                     if (Directory.Exists(srcTrash))
                     {
@@ -336,7 +337,7 @@ namespace MacroTouch
                 string legacy = Path.Combine(src, "macro.json"), legacyTo = Path.Combine(dst, "macro.json");
                 if (File.Exists(legacy) && !File.Exists(legacyTo))
                 {
-                    try { File.Copy(legacy, legacyTo, false); }
+                    try { CopyMacroFile(legacy, legacyTo, null); }
                     catch (Exception ex) { r.Failed.Add("macro.json: " + ex.Message); }
                 }
                 if (withSettings && File.Exists(Path.Combine(src, "settings.json"))) CopySettings(src, dst, settingsNow, r);
@@ -450,18 +451,19 @@ namespace MacroTouch
             catch { return new string[0]; }
         }
 
-        private static void CopyMacro(string file, string toFolder, Result r, bool trash)
+        private static void CopyMacro(string file, string toFolder, Result r, bool trash, HashSet<string> reserved = null)
         {
             string name = Path.GetFileName(file);
             try
             {
                 string to = Path.Combine(toFolder, name);
-                if (File.Exists(to))
+                bool exists = File.Exists(to);
+                if (exists || (reserved != null && reserved.Contains(name)))
                 {
                     // The same macro, even written again here since (running it
                     // saves it: the bytes change, the macro does not). Compared
                     // by bytes only, the second import brought it numbered.
-                    if (SameBytes(file, to) || SameMacro(file, to)) { r.Same++; RememberAvailableMacro(file, to, r, trash); return; }
+                    if (exists && (SameBytes(file, to) || SameMacro(file, to))) { r.Same++; RememberAvailableMacro(file, to, r, trash); return; }
                     // Brought before under a number (Ajuda used twice): the
                     // same one, not a third copy.
                     string twin = NumberedTwin(file, toFolder, Path.GetFileNameWithoutExtension(name));
@@ -475,20 +477,36 @@ namespace MacroTouch
                     // A different one by that name here: the one brought gets
                     // the next free number, inside the file too, so the list
                     // does not show two of the same name.
-                    string free = FreeName(toFolder, Path.GetFileNameWithoutExtension(name));
+                    string free = FreeName(toFolder, Path.GetFileNameWithoutExtension(name), reserved);
                     to = Path.Combine(toFolder, free + MacroLibrary.Extension);
-                    Macro m = null;
-                    try { m = Macro.Load(file); } catch { m = null; }
-                    if (m != null) { m.Name = free; m.Save(to); }
-                    else File.Copy(file, to, false);   // unreadable here too: brought as it is
+                    CopyMacroFile(file, to, free);
                     r.Renamed++;
                     if (!trash) r.RenamedTo[name] = Path.GetFileName(to);
                 }
-                else File.Copy(file, to, false);
+                else CopyMacroFile(file, to, null);
                 if (trash) r.Trash++; else r.Copied++;
                 RememberAvailableMacro(file, to, r, trash);
             }
             catch (Exception ex) { r.Failed.Add(name + ": " + ex.Message); }
+        }
+
+        // Only flow rounds are transferred. The chosen photo belongs to
+        // the macro itself, but its gallery is private to the source copy.
+        private static void CopyMacroFile(string file, string to, string newName)
+        {
+            Macro m;
+            try { m = Macro.Load(file); }
+            catch (IOException) { throw; }
+            catch (UnauthorizedAccessException) { throw; }
+            catch { m = null; }
+            if (m == null || (newName == null && string.IsNullOrEmpty(m.FrameRecordingId)))
+            {
+                File.Copy(file, to, false);
+                return;
+            }
+            if (newName != null) m.Name = newName;
+            m.FrameRecordingId = "";
+            m.SaveNew(to);
         }
 
         private static void RememberAvailableMacro(string source, string target, Result r, bool trash)
@@ -538,10 +556,11 @@ namespace MacroTouch
         private static bool SameContent(Macro mine, Macro other)
         {
             var ser = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
-            string kept = mine.Name;
+            string kept = mine.Name, frames = mine.FrameRecordingId;
             mine.Name = other.Name;
+            mine.FrameRecordingId = other.FrameRecordingId;
             try { return JsonCanon.Same(ser, mine, other); }
-            finally { mine.Name = kept; }
+            finally { mine.Name = kept; mine.FrameRecordingId = frames; }
         }
 
         // "Nome 2", "Nome 3"... already here holding this very macro under its
@@ -573,12 +592,13 @@ namespace MacroTouch
 
         // "Nome 2", "Nome 3"...: the first number free in `folder`, the way
         // the library numbers a repeated name.
-        private static string FreeName(string folder, string stem)
+        private static string FreeName(string folder, string stem, HashSet<string> reserved)
         {
             for (int n = 2; n < 100000; n++)
             {
                 string candidate = Numbered(stem, n);
-                if (!File.Exists(Path.Combine(folder, candidate + MacroLibrary.Extension))) return candidate;
+                string file = candidate + MacroLibrary.Extension;
+                if ((reserved == null || !reserved.Contains(file)) && !File.Exists(Path.Combine(folder, file))) return candidate;
             }
             throw new IOException("não há nome livre para " + stem);
         }

@@ -86,10 +86,10 @@ namespace MacroTouch.Tests
             int selected;
             var choices = ReactionCard.ThenOptions(r, place, out selected);
             Equal("continue", choices[0].Key, "a escolha Nada mudou a semântica do arquivo");
-            Equal("Nada (segue o Portal 2)", choices[0].Value, "Nada não diz qual etapa fica");
+            Equal("Continuar com o Portal 2", choices[0].Value, "Nada não diz qual etapa fica");
             Equal("Passa para uma espera ▶", choices.Find(x => x.Key == "watch").Value,
                   "a espera nova ainda parece continuar na etapa atual");
-            Equal("nada (segue o Portal 2)", ReactionCard.ThenShort(r, place), "a linha do cartão não acompanha o Depois");
+            Equal("continuar com o Portal 2", ReactionCard.ThenShort(r, place), "a linha do cartão não acompanha o Depois");
 
             var noAction = Reaction35("Sem ação", "continue");
             StringContains(ReactionCard.SayFor(noAction, place, false), "não clica nem muda de caminho",   // 3.5.15 (I4): "caminho"

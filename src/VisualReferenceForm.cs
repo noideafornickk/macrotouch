@@ -31,13 +31,53 @@ namespace MacroTouch
         private readonly IconButton _add = new IconButton { Icon = Icons.Plus, Caption = "Novo ponto", Role = ButtonRole.Neutral };
         private readonly IconButton _removePoint = new IconButton { Icon = Icons.Trash, Caption = "Remover ponto", Role = ButtonRole.DangerOutline };
         private readonly IconButton _captureButton = new IconButton { Icon = Icons.Image, Caption = "Guardar referência", Role = ButtonRole.Accent };
-        private readonly IconButton _guide = new IconButton { Icon = Icons.Eye, Caption = "Mostrar guia no jogo", Role = ButtonRole.Neutral };
+        private readonly IconButton _chooseRecording = new IconButton { Icon = Icons.Image, Caption = "Escolher na gravação", Role = ButtonRole.Accent };
+        private readonly TextLabel _recordingNote = new TextLabel { Font = Fonts.Small, Secondary = true, Wrap = true, TextAlign = ContentAlignment.TopLeft };
+        private readonly IconButton _guide = new IconButton { Icon = Icons.Eye, Caption = "Ver no jogo", Role = ButtonRole.Neutral };
         private readonly IconButton _compare = new IconButton { Icon = Icons.Image, Caption = "Comparar com o jogo", Role = ButtonRole.Neutral };
         private readonly IconButton _remove = new IconButton { Icon = Icons.Trash, Caption = "Remover referência", Role = ButtonRole.DangerOutline };
         private readonly IconButton _cancel = new IconButton { Caption = "Cancelar", Role = ButtonRole.Neutral };
         private readonly IconButton _save = new IconButton { Caption = "Salvar", Role = ButtonRole.Accent };
         private bool _ready, _layout, _updating, _accepted, _discardConfirmed;
         private Action<VisualReference> _compareRequested;
+        private Func<VisualReference> _chooseFromRecording;
+        private readonly List<Step> _guideSteps = new List<Step>();
+        private bool _simplePhotoMode;
+        // The Control's optional photo manager is deliberately separate from
+        // the passive game guide. Flow occurrences retain their existing editor.
+        public bool SimplePhotoMode
+        {
+            get { return _simplePhotoMode; }
+            set
+            {
+                if (_simplePhotoMode == value) return;
+                _simplePhotoMode = value;
+                Text = value ? "Foto do macro" : "Enquadramento";
+                Bar.Subtitle = Text;
+                _notice.Text = value
+                    ? "Escolha uma foto da gravação para lembrar o enquadramento. Você também pode capturar a tela atual; a troca só é guardada ao salvar."
+                    : "Veja a imagem, os passos ou ambos sobre o jogo para preparar a câmera manualmente. O visualizador deixa o mouse passar e não executa o macro.";
+                _picture.ReadOnly = value;
+                _picture.AccessibleName = value ? "Foto inteira do macro" : "Foto de referência e pontos nomeados";
+                RefreshAvailability(); PerformLayout();
+            }
+        }
+        public bool ShowGuideOnOpen { get; set; }
+        public Func<VisualReference> ChooseFromRecording
+        {
+            get { return _chooseFromRecording; }
+            set { _chooseFromRecording = value; RefreshAvailability(); PerformLayout(); }
+        }
+        public IList<Step> GuideSteps
+        {
+            get { return _guideSteps.AsReadOnly(); }
+            set
+            {
+                _guideSteps.Clear();
+                if (value != null) foreach (var step in value) if (step != null) _guideSteps.Add(step.Clone());
+                RefreshAvailability();
+            }
+        }
 
         public VisualReference Result { get; private set; }
         public bool Changed { get; private set; }
@@ -61,12 +101,12 @@ namespace MacroTouch
             Frosted = true; SmokesOwner = true; AllowMinimize = false;
             ShowInTaskbar = false; KeyPreview = true;
             _title.Text = string.IsNullOrWhiteSpace(contextLabel) ? "Referência visual" : contextLabel;
-            _notice.Text = "Guia visual: não ajusta a câmera nem executa passos. As imagens ficam no seu computador e acompanham a exportação.";
+            _notice.Text = "Veja a imagem, os passos ou ambos sobre o jogo para preparar a câmera manualmente. O visualizador deixa o mouse passar e não executa o macro.";
             _help.Text = "Clique na foto para marcar um ponto; clique em um marcador para selecioná-lo. Os pontos são lembretes visuais e não alteram os cliques do macro.";
             foreach (Control c in new Control[] { _title, _notice, _body, _status, _cancel, _save }) Controls.Add(c);
-            foreach (Control c in new Control[] { _captureButton, _guide, _compare, _remove, _picture, _help, _pointCard }) _body.Content.Controls.Add(c);
+            foreach (Control c in new Control[] { _chooseRecording, _recordingNote, _captureButton, _guide, _compare, _remove, _picture, _help, _pointCard }) _body.Content.Controls.Add(c);
             foreach (Control c in new Control[] { _pointLabel, _points, _name, _xLabel, _x, _yLabel, _y, _add, _removePoint }) _pointCard.Controls.Add(c);
-            foreach (var b in new[] { _captureButton, _guide, _compare, _remove, _add, _removePoint, _cancel, _save })
+            foreach (var b in new[] { _chooseRecording, _captureButton, _guide, _compare, _remove, _add, _removePoint, _cancel, _save })
             {
                 b.CaptionFont = Fonts.Control;
                 b.AccessibleName = b.Caption;
@@ -77,7 +117,8 @@ namespace MacroTouch
             _x.AccessibleName = "Posição horizontal do ponto em pixels";
             _y.AccessibleName = "Posição vertical do ponto em pixels";
             _captureButton.Click += delegate { CaptureReference(); };
-            _guide.Click += delegate { InvokeReferenceAction(_showGuide); };
+            _chooseRecording.Click += delegate { ChooseRecordingReference(); };
+            _guide.Click += delegate { ShowGuideForCurrent(); };
             _compare.Click += delegate { InvokeReferenceAction(_compareRequested); };
             _remove.Click += delegate { if (ConfirmRemove()) ReplaceReference(null); };
             _add.Click += delegate { if (_working != null) AddPoint(new Point(_working.Width / 2, _working.Height / 2)); };
@@ -96,7 +137,12 @@ namespace MacroTouch
             MinimumSize = new Size(Math.Min(Px(580), ClientSize.Width), Math.Min(Px(460), ClientSize.Height));
             StartPosition = FormStartPosition.CenterParent; DialogPlacement.Track(this);
             ReplaceReference(initial);
-            Shown += delegate { RefreshAvailability(); PerformLayout(); };
+            Shown += delegate
+            {
+                RefreshAvailability(); PerformLayout();
+                if (!SimplePhotoMode && ShowGuideOnOpen && _guide.Enabled)
+                    BeginInvoke((Action)delegate { if (!IsDisposed) ShowGuideForCurrent(); });
+            };
         }
 
         private int Px(int v) { return LogicalToDeviceUnits(v); }
@@ -112,18 +158,44 @@ namespace MacroTouch
                 string why = fresh.InvalidReason();
                 if (why != null) { Say(why); return; }
                 ReplaceReference(fresh);
-                Say("Referência capturada. Salve para manter esta imagem; Cancelar preserva a anterior.");
+                Say(SimplePhotoMode ? "Foto capturada. Salve para usar esta imagem; Cancelar preserva a anterior."
+                    : "Referência capturada. Salve para manter esta imagem; Cancelar preserva a anterior.");
             }
             catch (Exception ex) { Say("Não foi possível capturar: " + ex.Message); }
         }
 
+        private void ChooseRecordingReference()
+        {
+            if (!SimplePhotoMode || _chooseFromRecording == null) return;
+            try
+            {
+                var selected = _chooseFromRecording();
+                if (selected == null) return;
+                string why = selected.InvalidReason();
+                if (why != null) { Say("Não foi possível usar a foto: " + why); return; }
+                ReplaceReference(selected);
+                Say("Foto escolhida · " + selected.Label + ". Salve para usá-la; Cancelar preserva a anterior.");
+            }
+            catch (Exception ex) { Say("Não foi possível escolher a foto: " + ex.Message); }
+        }
+
         private void InvokeReferenceAction(Action<VisualReference> action)
         {
+            if (SimplePhotoMode) return;
             if (_working == null || action == null) return;
             string why = _working.InvalidReason();
             if (why != null) { Say(why); return; }
             try { action(_working.Clone()); }
             catch (Exception ex) { Say(ex.Message); }
+        }
+
+        internal void ShowGuideForCurrent()
+        {
+            if (SimplePhotoMode || _showGuide == null) return;
+            var reference = _working != null && _working.InvalidReason() == null ? _working.Clone() : null;
+            if (reference == null && _guideSteps.Count == 0) { Say("Guarde uma foto ou escolha um macro com passos para visualizar."); return; }
+            try { _showGuide(reference); }
+            catch (Exception ex) { Say("Não foi possível abrir o visualizador: " + ex.Message); }
         }
 
         internal void ReplaceReference(VisualReference value)
@@ -138,8 +210,6 @@ namespace MacroTouch
             }
             _working = copy;
             _picture.ReplaceImage(image, copy);
-            _captureButton.Caption = copy == null ? "Guardar referência" : "Substituir referência";
-            _captureButton.AccessibleName = _captureButton.Caption;
             Say(why ?? (copy == null ? "Guarde uma foto do jogo no enquadramento desejado." : copy.Width + " × " + copy.Height + " px · use a mesma posição do personagem e o mesmo zoom."));
             RefreshPoints(0); RefreshAvailability(); PerformLayout();
         }
@@ -147,9 +217,20 @@ namespace MacroTouch
         private void RefreshAvailability()
         {
             bool valid = _working != null && _working.InvalidReason() == null;
+            _chooseRecording.Visible = _recordingNote.Visible = SimplePhotoMode;
+            _chooseRecording.Enabled = SimplePhotoMode && _chooseFromRecording != null;
+            _recordingNote.Text = _chooseFromRecording == null
+                ? "Não há imagens desta gravação neste PC. Nas novas gravações, ative Guardar imagens ao gravar em Janela."
+                : "A gravação fica neste PC. A foto escolhida será guardada no próprio macro ao salvar.";
+            _guide.Visible = _compare.Visible = _help.Visible = _pointCard.Visible = !SimplePhotoMode;
+            _captureButton.Caption = SimplePhotoMode ? "Capturar foto atual" : _working == null ? "Guardar referência" : "Substituir referência";
+            _captureButton.Role = SimplePhotoMode ? ButtonRole.Neutral : ButtonRole.Accent;
+            _captureButton.AccessibleName = _captureButton.Caption;
+            _remove.Caption = SimplePhotoMode ? "Remover foto" : "Remover referência";
+            _remove.AccessibleName = _remove.Caption;
             _captureButton.Enabled = _capture != null;
-            _guide.Enabled = valid && _showGuide != null;
-            _compare.Enabled = valid && _compareRequested != null;
+            _guide.Enabled = !SimplePhotoMode && (valid || _guideSteps.Count > 0) && _showGuide != null;
+            _compare.Enabled = !SimplePhotoMode && valid && _compareRequested != null;
             _remove.Enabled = _working != null;
             _add.Enabled = valid && _working.Points.Count < VisualReference.MaxPoints;
             _save.Enabled = _working == null || valid;
@@ -157,6 +238,7 @@ namespace MacroTouch
 
         internal void AddPoint(Point location)
         {
+            if (SimplePhotoMode) return;
             if (_working == null || _working.InvalidReason() != null) return;
             if (_working.Points.Count >= VisualReference.MaxPoints) { Say("Esta referência já tem 32 pontos. Remova um antes de adicionar outro."); return; }
             if (location.X < 0 || location.Y < 0 || location.X >= _working.Width || location.Y >= _working.Height) return;
@@ -201,7 +283,7 @@ namespace MacroTouch
 
         internal void RenameSelectedPoint(string name)
         {
-            if (_updating || SelectedPoint == null) return;
+            if (SimplePhotoMode || _updating || SelectedPoint == null) return;
             string value = (name ?? "").Trim();
             if (value.Length == 0) return; // typing an empty draft does not destroy the last meaningful label
             if (value.Length > VisualReference.MaxNameLength) value = value.Substring(0, VisualReference.MaxNameLength);
@@ -211,13 +293,13 @@ namespace MacroTouch
 
         private void MoveSelectedPoint()
         {
-            if (_updating || SelectedPoint == null) return;
+            if (SimplePhotoMode || _updating || SelectedPoint == null) return;
             SelectedPoint.X = _x.Value; SelectedPoint.Y = _y.Value; _picture.Invalidate();
         }
 
         internal void RemoveSelectedPoint()
         {
-            if (SelectedPoint == null) return;
+            if (SimplePhotoMode || SelectedPoint == null) return;
             int at = _points.SelectedIndex; _working.Points.RemoveAt(at);
             RefreshPoints(at); RefreshAvailability();
         }
@@ -225,13 +307,16 @@ namespace MacroTouch
         private bool ConfirmRemove()
         {
             if (_working == null) return false;
-            using (var ask = new ChoiceForm(T, S, "Remover referência?", "A foto e os pontos desta referência serão removidos ao salvar. Os passos do macro não mudam.", new[] { "Cancelar", "Remover" }, new[] { ButtonRole.Neutral, ButtonRole.DangerOutline }, null, null))
+            string title = SimplePhotoMode ? "Remover foto?" : "Remover referência?";
+            string description = SimplePhotoMode ? "A foto deste macro será removida ao salvar. Os passos continuam disponíveis no guia."
+                : "A foto e os pontos desta referência serão removidos ao salvar. Os passos do macro não mudam.";
+            using (var ask = new ChoiceForm(T, S, title, description, new[] { "Cancelar", "Remover" }, new[] { ButtonRole.Neutral, ButtonRole.DangerOutline }, null, null))
             { ask.PlaceOver(this); ask.ShowDialog(this); return ask.Choice == 1; }
         }
 
         internal bool SaveReference()
         {
-            if (SelectedPoint != null && _name.Enabled && string.IsNullOrWhiteSpace(_name.Text))
+            if (!SimplePhotoMode && SelectedPoint != null && _name.Enabled && string.IsNullOrWhiteSpace(_name.Text))
             { Say("Dê um nome ao ponto selecionado antes de salvar."); _name.Focus(); return false; }
             string why = _working == null ? null : _working.InvalidReason();
             if (why != null) { Say(why); return false; }
@@ -289,6 +374,21 @@ namespace MacroTouch
                 _status.Bounds = new Rectangle(p, foot - Px(48), w, Px(42));
                 _body.Bounds = new Rectangle(p, y, w, Math.Max(1, _status.Top - gap - y));
                 int iw = Math.Max(1, _body.Content.ClientSize.Width - Px(10)), half = Math.Max(1, (iw - gap) / 2), bh = Px(32);
+                if (SimplePhotoMode)
+                {
+                    _chooseRecording.Bounds = new Rectangle(0, 0, iw, bh);
+                    int noteHeight = Draw.MeasureWrappedHeight(_recordingNote.Text, _recordingNote.Font, iw) + Px(3);
+                    _recordingNote.Bounds = new Rectangle(0, _chooseRecording.Bottom + gap, iw, noteHeight);
+                    _captureButton.Bounds = new Rectangle(0, _recordingNote.Bottom + gap, iw, bh);
+                    _remove.Bounds = new Rectangle(0, _captureButton.Bottom + gap, iw, bh);
+                    int photoTop = _remove.Bottom + gap;
+                    int naturalHeight = _working != null && _working.Width > 0 && _working.Height > 0
+                        ? (int)Math.Round((double)iw * _working.Height / _working.Width) : (int)Math.Round(iw * 0.52);
+                    int pictureHeight = Math.Max(Px(150), Math.Min(Px(420), naturalHeight));
+                    _picture.Bounds = new Rectangle(0, photoTop, iw, pictureHeight);
+                    _body.ContentHeight = _picture.Bottom + Px(2);
+                    return;
+                }
                 _captureButton.Bounds = new Rectangle(0, 0, half, bh); _guide.Bounds = new Rectangle(half + gap, 0, iw - half - gap, bh);
                 _compare.Bounds = new Rectangle(0, bh + gap, half, bh); _remove.Bounds = new Rectangle(half + gap, bh + gap, iw - half - gap, bh);
                 int py = 2 * (bh + gap);
@@ -320,6 +420,12 @@ namespace MacroTouch
     {
         private Bitmap _image;
         private VisualReference _reference;
+        private bool _readOnly;
+        internal bool ReadOnly
+        {
+            get { return _readOnly; }
+            set { if (_readOnly == value) return; _readOnly = value; Cursor = value ? Cursors.Default : Cursors.Cross; Invalidate(); }
+        }
         internal int Selected = -1;
         internal event Action<Point, int> Picked;
         internal bool ImageReleased { get { return _image == null; } }
@@ -352,7 +458,7 @@ namespace MacroTouch
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            if (e.Button != MouseButtons.Left || _image == null || _reference == null) return;
+            if (ReadOnly || e.Button != MouseButtons.Left || _image == null || _reference == null) return;
             Point at; var r = ImageRect;
             if (!MapPoint(e.Location, r, _image.Size, out at)) return;
             int selected = -1; double nearest = Dp.Of(this, 12) * Dp.Of(this, 12);
@@ -370,7 +476,7 @@ namespace MacroTouch
             var g = Prep(e); Draw.FillRounded(g, ClientRectangle, 8, T.Surface);
             if (_image == null) { Draw.Text(g, "Nenhuma referência guardada\r\nPrepare a vista desejada e capture o jogo.", Fonts.Body, T.Muted, Rectangle.Inflate(ClientRectangle, -20, -20), ContentAlignment.MiddleCenter); return; }
             var r = ImageRect; g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(_image, r);
-            if (_reference != null && _reference.Points != null)
+            if (!ReadOnly && _reference != null && _reference.Points != null)
                 for (int i = 0; i < _reference.Points.Count; i++)
                 {
                     var p = _reference.Points[i]; if (p == null) continue;

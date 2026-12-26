@@ -51,6 +51,11 @@ namespace MacroTouch
         public string WhoPlays { get; set; }      // "main": the main macro played | "person": the person played
         public string Target { get; set; }        // "desktop" | "emulator"
         public string AppName { get; set; }
+        // Optional local macro-photo context. Empty on existing flow rounds.
+        public string Purpose { get; set; }
+        public string AppProcess { get; set; }
+        public int ReferenceWidth { get; set; }
+        public int ReferenceHeight { get; set; }
         public string Started { get; set; }       // local time, "2026-09-25 10:32:15"
         public string Ended { get; set; }         // "" while it records (or when the app closed during it)
         public string LastUsed { get; set; }      // recorded or opened: what "sem uso há N dias" counts from
@@ -71,6 +76,8 @@ namespace MacroTouch
             WhoPlays = "main";
             Target = "";
             AppName = "";
+            Purpose = "";
+            AppProcess = "";
             Started = "";
             Ended = "";
             LastUsed = "";
@@ -176,6 +183,10 @@ namespace MacroTouch
             if (WhoPlays != "person") WhoPlays = "main";
             if (Target != "desktop" && Target != "emulator") Target = "";
             AppName = Flow.Clean(AppName, 120);
+            Purpose = Purpose == MacroFrameRecording.Purpose ? Purpose : "";
+            AppProcess = Flow.Clean(AppProcess, 128);
+            if (ReferenceWidth < 0) ReferenceWidth = 0;
+            if (ReferenceHeight < 0) ReferenceHeight = 0;
             DateTime t;
             if (!TryParseTime(Started, out t)) Started = "";
             if (!TryParseTime(Ended, out t)) Ended = "";
@@ -280,43 +291,100 @@ namespace MacroTouch
             catch { }
         }
 
-        // For the settings: how many recordings there are, of which flows
-        // (one no flow has any more says so) and what they take on the disk.
-        public static string Summary(out int count, out long bytes)
+        private static string[] RecordingFolders()
         {
-            var all = All();
-            count = all.Count;
-            bytes = TotalBytes();
-            if (all.Count == 0) return "Nenhuma gravação guardada.";
-            var owner = new Dictionary<string, string>();
-            foreach (var e in FlowLibrary.All()) AddOwner(owner, e.Path, "");
             try
             {
-                if (Directory.Exists(FlowLibrary.TrashDir))
-                    foreach (var path in Directory.GetFiles(FlowLibrary.TrashDir, "*" + FlowLibrary.Extension)) AddOwner(owner, path, " (na Lixeira)");
+                if ((File.GetAttributes(Dir) & FileAttributes.Directory) == 0 || MacroLibrary.IsRedirecting(Dir))
+                    throw new IOException("Não consegui acessar a pasta de gravações.");
             }
-            catch { }
+            catch (FileNotFoundException) { return new string[0]; }
+            catch (DirectoryNotFoundException) { return new string[0]; }
+            return Directory.GetDirectories(Dir);
+        }
+
+        // Account for a cache with a missing/unreadable index too. The user
+        // must still be able to retry deletion even with retention set to Never.
+        public static string Summary(out int count, out long bytes)
+        {
+            var all = new List<RoundRecording>();
+            bytes = 0;
+            count = 0;
+            try
+            {
+                foreach (var folder in RecordingFolders())
+                {
+                    var id = Path.GetFileName(folder);
+                    if (!IsValidId(id) || MacroLibrary.IsRedirecting(folder)) continue;
+                    bool own = false;
+                    foreach (var file in Directory.GetFiles(folder))
+                    {
+                        if (!IsOwnFile(Path.GetFileName(file))) continue;
+                        own = true;
+                        if (bytes >= 0)
+                        {
+                            try { bytes += new FileInfo(file).Length; }
+                            catch { bytes = -1; }
+                        }
+                    }
+                    if (!own) continue;
+                    count++;
+                    var r = Open(id);
+                    if (r != null) all.Add(r);
+                }
+            }
+            catch (Exception ex)
+            {
+                count = -1;
+                bytes = -1;
+                return "Não consegui conferir as gravações. " + ex.Message;
+            }
+            if (count == 0) return "Nenhuma gravação guardada.";
+            all.Sort(delegate(RoundRecording a, RoundRecording b) { return string.CompareOrdinal(b.Id, a.Id); });
+            var owner = new Dictionary<string, string>();
+            List<FlowEntry> flows;
+            string error;
+            bool known = FlowLibrary.TryAll(out flows, out error);
+            if (known)
+            {
+                foreach (var e in flows)
+                {
+                    if (e.Broken) { known = false; continue; }
+                    if (IsValidId(e.Recording) && !owner.ContainsKey(e.Recording)) owner[e.Recording] = e.Name;
+                }
+            }
+            try
+            {
+                foreach (var path in MacroLibrary.LibraryFiles(FlowLibrary.TrashDir, FlowLibrary.Extension))
+                    if (!AddOwner(owner, path, " (na Lixeira)")) known = false;
+            }
+            catch { known = false; }
             var names = new List<string>();
+            if (count > all.Count) names.Add((count - all.Count) + " sem índice legível");
             foreach (var r in all)
             {
                 string name;
-                names.Add(owner.TryGetValue(r.Id, out name) ? name : (r.FlowName.Length > 0 ? r.FlowName : "gravação") + " (sem fluxo)");
+                names.Add(r.Purpose == MacroFrameRecording.Purpose ? (r.MainName.Length > 0 ? r.MainName : "gravação") + " (macro)" :
+                    owner.TryGetValue(r.Id, out name) ? name : (r.FlowName.Length > 0 ? r.FlowName : "gravação") +
+                    (known ? " (sem fluxo)" : " (vínculo não verificado)"));
             }
             string list = names.Count == 1 ? names[0]
                         : names.Count <= 4 ? string.Join(", ", names.GetRange(0, names.Count - 1).ToArray()) + " e " + names[names.Count - 1]
                         : string.Join(", ", names.GetRange(0, 3).ToArray()) + " e mais " + (names.Count - 3);
-            return (all.Count == 1 ? "1 gravação: " : all.Count + " gravações: ") + list + ".";
+            return (count == 1 ? "1 gravação: " : count + " gravações: ") + list + ".";
         }
 
-        private static void AddOwner(Dictionary<string, string> owner, string flowPath, string where)
+        private static bool AddOwner(Dictionary<string, string> owner, string flowPath, string where)
         {
             try
             {
+                if (MacroLibrary.IsRedirecting(flowPath)) return false;
                 var f = Flow.Load(flowPath);
                 if (f != null && IsValidId(f.Recording) && !owner.ContainsKey(f.Recording))
                     owner[f.Recording] = (f.Name.Length > 0 ? f.Name : Path.GetFileNameWithoutExtension(flowPath)) + where;
+                return f != null;
             }
-            catch { }
+            catch { return false; }
         }
 
         // Brings a recording from another copy of the app (Trazer de outra
@@ -344,7 +412,7 @@ namespace MacroTouch
                 foreach (var file in Directory.GetFiles(from))
                 {
                     var name = Path.GetFileName(file);
-                    if (!IsOwnFile(name) || name.EndsWith(".tmp", StringComparison.Ordinal)) continue;
+                    if (!IsOwnFile(name) || name == MacroFrameRecording.PendingFile || name.EndsWith(".tmp", StringComparison.Ordinal)) continue;
                     if (CopyFileForTests != null) CopyFileForTests(name);
                     File.Copy(file, Path.Combine(part, name), false);
                 }
@@ -377,16 +445,21 @@ namespace MacroTouch
         // must not delete it.
         internal static bool UsedByAnotherFlow(string id, string except)
         {
-            foreach (var e in FlowLibrary.All())
+            List<FlowEntry> flows;
+            string error;
+            if (!FlowLibrary.TryAll(out flows, out error)) return true;
+            foreach (var e in flows)
             {
-                if (e.Broken || string.Equals(e.Path, except, StringComparison.OrdinalIgnoreCase)) continue;
-                try
-                {
-                    var fl = Flow.Load(e.Path);
-                    if (fl != null && fl.Recording == id) return true;
-                }
-                catch { return true; }   // unread: kept, the cleanup by age takes it later
+                if (string.Equals(e.Path, except, StringComparison.OrdinalIgnoreCase)) continue;
+                if (e.Broken || e.Recording == id) return true;
             }
+            try
+            {
+                var owners = new Dictionary<string, string>();
+                foreach (var path in MacroLibrary.LibraryFiles(FlowLibrary.TrashDir, FlowLibrary.Extension))
+                    if (!AddOwner(owners, path, "") || owners.ContainsKey(id)) return true;
+            }
+            catch { return true; }
             return false;
         }
 
@@ -485,7 +558,7 @@ namespace MacroTouch
         internal static bool IsOwnFile(string name)
         {
             if (string.IsNullOrEmpty(name)) return false;
-            if (name == RoundRecording.IndexName) return true;
+            if (name == RoundRecording.IndexName || name == MacroFrameRecording.PendingFile) return true;
             if (name.StartsWith(RoundRecording.IndexName + ".", StringComparison.Ordinal) && name.EndsWith(".tmp", StringComparison.Ordinal))
             {
                 var mid = name.Substring(RoundRecording.IndexName.Length + 1, name.Length - RoundRecording.IndexName.Length - 5);
@@ -515,25 +588,32 @@ namespace MacroTouch
             if (folder == null) { LastError = "Nome de gravação inválido."; return false; }
             try
             {
-                if (!Directory.Exists(folder)) return true;
+                try { File.GetAttributes(folder); }
+                catch (DirectoryNotFoundException) { return true; }
+                catch (FileNotFoundException) { return true; }
                 if (MacroLibrary.IsRedirecting(Dir) || MacroLibrary.IsRedirecting(folder))
                 {
                     LastError = "A pasta da gravação leva para outro lugar; o MacroTouch não apaga nada nela.";
                     return false;
                 }
-                bool emptied = true;
+                // The index goes last. If even one photo is held open, keep
+                // the index so this recording remains visible and retryable.
                 foreach (var file in Directory.GetFiles(folder))
                 {
-                    if (!IsOwnFile(Path.GetFileName(file))) { emptied = false; continue; }
-                    try { FileRetry.Run(delegate { File.Delete(file); }); }
-                    catch (Exception ex) { LastError = ex.Message; emptied = false; }
+                    var name = Path.GetFileName(file);
+                    if (!IsOwnFile(name) || name == RoundRecording.IndexName || name == MacroFrameRecording.PendingFile) continue;
+                    FileRetry.Run(delegate { File.Delete(file); });
                 }
-                if (Directory.GetDirectories(folder).Length > 0) emptied = false;
-                if (!emptied)
+                var index = Path.Combine(folder, RoundRecording.IndexName);
+                FileRetry.Run(delegate { File.Delete(index); });
+                FileRetry.Run(delegate { File.Delete(Path.Combine(folder, MacroFrameRecording.PendingFile)); });
+                var remaining = Directory.GetFiles(folder);
+                foreach (var file in remaining)
+                    if (IsOwnFile(Path.GetFileName(file))) throw new IOException("Restam imagens na pasta da gravação.");
+                if (remaining.Length > 0 || Directory.GetDirectories(folder).Length > 0)
                 {
-                    if (LastError == null) LastError = "Ficaram na pasta da gravação arquivos que não são dela.";
-                    // Its index is gone: what is left is no longer a recording.
-                    return !File.Exists(Path.Combine(folder, RoundRecording.IndexName));
+                    LastError = "Ficaram na pasta da gravação arquivos que não são dela.";
+                    return true;
                 }
                 FileRetry.Run(delegate { Directory.Delete(folder, false); });
                 return true;
@@ -541,7 +621,7 @@ namespace MacroTouch
             catch (Exception ex)
             {
                 LastError = ex.Message;
-                return !File.Exists(Path.Combine(folder, RoundRecording.IndexName));
+                return false;
             }
         }
 
@@ -550,17 +630,24 @@ namespace MacroTouch
         public static int DeleteAll(ICollection<string> keep)
         {
             int n = 0;
+            string problem = null;
             try
             {
-                if (!Directory.Exists(Dir) || MacroLibrary.IsRedirecting(Dir)) return 0;
-                foreach (var folder in Directory.GetDirectories(Dir))
+                foreach (var folder in RecordingFolders())
                 {
                     var id = Path.GetFileName(folder);
-                    if (!IsValidId(id) || (keep != null && keep.Contains(id))) continue;
-                    if (Delete(id)) n++;
+                    if (!IsValidId(id) || (keep != null && keep.Contains(id)) || MacroLibrary.IsRedirecting(folder)) continue;
+                    try
+                    {
+                        if (!Array.Exists(Directory.GetFiles(folder), file => IsOwnFile(Path.GetFileName(file)))) continue;
+                        if (Delete(id)) n++;
+                        else problem = LastError;
+                    }
+                    catch (Exception ex) { problem = ex.Message; }
                 }
             }
-            catch { }
+            catch (Exception ex) { problem = ex.Message; }
+            LastError = problem;
             return n;
         }
 
@@ -597,7 +684,7 @@ namespace MacroTouch
                         if (File.Exists(Path.Combine(folder, RoundRecording.IndexName))) continue;   // unreadable now, not proven garbage
                         if (!TryParseIdTime(id, out last) || now - last < TimeSpan.FromDays(1)) continue;
                     }
-                    else
+                    else if (!MacroFrameRecording.PendingWithoutOwner(r))
                     {
                         if (keepDays <= 0) continue;
                         last = r.LastUsedTime();
@@ -684,6 +771,8 @@ namespace MacroTouch
         private int _latestVersion;         // under _gate: counts the photos written
         private RoundRecording _finished;   // what Finish returned
         private bool _finishCalled;
+        internal string FinishError { get; private set; }
+        internal bool WriteFailed { get; private set; }
         // The flow's thread only.
         private long _nextDue;
         private long _lastSkippedSecond = -1;
@@ -711,6 +800,14 @@ namespace MacroTouch
         // when it cannot start: too little disk, a folder that cannot be made.
         public static RoundRecorder Start(string flowName, string mainName, bool personPlays, string target, string appName,
                                           DateTime now, out string refusal)
+        { return StartCore(flowName, mainName, personPlays, target, appName, now, "", "", Size.Empty, out refusal); }
+
+        internal static RoundRecorder StartMacroReference(string macroName, string process, Size size, DateTime now, out string refusal)
+        { return StartCore(macroName, macroName, true, "desktop", Path.GetFileNameWithoutExtension(process), now,
+            MacroFrameRecording.Purpose, process, size, out refusal); }
+
+        private static RoundRecorder StartCore(string flowName, string mainName, bool personPlays, string target, string appName,
+                                               DateTime now, string purpose, string process, Size referenceSize, out string refusal)
         {
             refusal = null;
             try
@@ -746,6 +843,8 @@ namespace MacroTouch
                     WhoPlays = personPlays ? "person" : "main",
                     Target = target == "desktop" || target == "emulator" ? target : "",
                     AppName = Flow.Clean(appName, 120),
+                    Purpose = purpose, AppProcess = process,
+                    ReferenceWidth = referenceSize.Width, ReferenceHeight = referenceSize.Height,
                     Started = RoundRecording.TimeText(now),
                     LastUsed = RoundRecording.TimeText(now)
                 };
@@ -843,13 +942,18 @@ namespace MacroTouch
                 };
         }
 
-        private void StopBy(string reason)
+        private void StopBy(string reason, bool writeFailed = false)
         {
             lock (_gate)
             {
-                if (_limit != null || _closing) return;
+                // Draining the queue can fail after Stop or after a normal
+                // time/size limit. Keep that failure for the final decision.
+                bool notify = _limit == null && !_closing;
+                if (!notify && !writeFailed) return;
+                if (writeFailed) WriteFailed = true;
                 _limit = reason;
                 _accepting = false;
+                if (!notify) return;
             }
             var e = Stopped;
             if (e != null) try { e(reason); } catch { }
@@ -869,7 +973,7 @@ namespace MacroTouch
                 try { Write(item); }
                 catch (Exception ex)
                 {
-                    StopBy("não consegui salvar a foto (" + ex.Message.Trim() + ")");
+                    StopBy("não consegui salvar a foto (" + ex.Message.Trim() + ")", true);
                     lock (_gate) _queue.Clear();
                 }
             }
@@ -888,7 +992,7 @@ namespace MacroTouch
                 long free = FreeSpace(_rec.Folder);
                 if (free >= 0 && free < MinFreeToGoOn)
                 {
-                    StopBy("o disco ficou quase cheio (" + Megabytes(free) + " livres)");
+                    StopBy("o disco ficou quase cheio (" + Megabytes(free) + " livres)", true);
                     lock (_gate) _queue.Clear();
                     return;
                 }
@@ -956,8 +1060,8 @@ namespace MacroTouch
         }
 
         // Stops taking photos, writes what is queued and the final index.
-        // Null when nothing was recorded (its folder is deleted then). Called
-        // again, it returns the same.
+        // Null when nothing was recorded (its folder is deleted then), or
+        // when the last index could not be committed and read back whole.
         public RoundRecording Finish(string reason, DateTime now)
         {
             lock (_gate)
@@ -968,7 +1072,11 @@ namespace MacroTouch
                 _closing = true;
                 Monitor.PulseAll(_gate);
             }
-            WaitForWriter();
+            if (!WaitForWriter())
+            {
+                FinishError = "a gravação ainda estava guardando fotos";
+                return null;
+            }
             bool any;
             lock (_gate)
             {
@@ -978,7 +1086,6 @@ namespace MacroTouch
                     _rec.Ended = RoundRecording.TimeText(now);
                     _rec.LastUsed = _rec.Ended;
                     _rec.EndReason = _limit ?? Flow.Clean(reason, 160);
-                    try { _rec.Save(); } catch { }
                 }
             }
             if (!any)
@@ -986,11 +1093,21 @@ namespace MacroTouch
                 RoundRecordings.Delete(_rec.Id);
                 return null;
             }
-            RoundRecording saved;
-            try { saved = RoundRecording.Load(_rec.Folder); }
-            catch { saved = null; }
-            lock (_gate) _finished = saved;
-            return saved;
+            try
+            {
+                _rec.Save();
+                var saved = RoundRecording.Load(_rec.Folder);
+                if (saved == null || !saved.Finished || saved.Ended != _rec.Ended ||
+                    saved.Shots.Count != _rec.Shots.Count || saved.Photos != _rec.Photos)
+                    throw new InvalidDataException("o índice final da gravação está incompleto");
+                lock (_gate) _finished = saved;
+                return saved;
+            }
+            catch (Exception ex)
+            {
+                FinishError = ex.Message;
+                return null;
+            }
         }
 
         // Cancelled: nothing is kept.
@@ -1005,17 +1122,16 @@ namespace MacroTouch
                 _queue.Clear();
                 Monitor.PulseAll(_gate);
             }
-            WaitForWriter();
-            RoundRecordings.Delete(_rec.Id);
+            if (WaitForWriter()) RoundRecordings.Delete(_rec.Id);
         }
 
         // The writer ends once the queue is written. Asked from the writer
         // itself (a Stopped handler), it cannot wait for itself: the photo
         // being written is the last one either way.
-        private void WaitForWriter()
+        private bool WaitForWriter()
         {
             var w = _writer;
-            if (w != null && w != Thread.CurrentThread) w.Join(15000);
+            return w == null || (w != Thread.CurrentThread && w.Join(15000));
         }
 
         // ---- the pictures ----

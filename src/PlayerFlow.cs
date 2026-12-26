@@ -18,6 +18,7 @@ namespace MacroTouch
     // A reaction as a run sees it.
     public sealed class FlowRunReaction
     {
+        internal string ResponseVersion, DestinationVersion;
         public int Index;                        // its place in the run: 0 is looked at first
         public int Number;                       // its place on the Fluxos page (1 is the first there)
         public string Id = "";
@@ -40,6 +41,7 @@ namespace MacroTouch
         // 3.5.1: looked for in the whole flow (FlowRun.Globals), and whether it
         // lives in a "Só olhar": what is said of what comes after.
         public bool Everywhere, InWatch;
+        internal bool RecoveryClick;             // enforce the same rule when the rehearsal edits it
         public int ActDelayMs;                   // 3.5.3: seen, it waits this long before it acts
         public int StallAfterMinutes;             // 0: normal reaction; positive: recovery scene after no progress
         public int RecoveryMaxMinutes = 2;
@@ -115,6 +117,9 @@ namespace MacroTouch
         // the branch one of them opened itself).
         public List<FlowRunReaction> Globals = new List<FlowRunReaction>();
         public int CheckEveryMs = 300;           // how often the screen is looked at
+        internal const int AndroidCheckMs = 900;
+        internal Size AndroidSize;               // logical Android pixels, independent of the Windows host
+        internal bool AcceptsSize(Size size) { return AndroidSize.IsEmpty || size == AndroidSize; }
         public bool Guarded;                     // visual progress/recovery is opted in
         public int MaxRecoveries = 2;
         public IFlowRehearsal Rehearsal;         // null: a real run
@@ -151,6 +156,9 @@ namespace MacroTouch
         public int Score;
         public Rectangle Area;                   // where it was looked for (view pixels)
         public Rectangle Match;                  // where the best likeness was (view pixels)
+        internal FlowRunImage Evidence;          // which alternative the question actually showed
+        internal List<FlowRunImage> Images;      // version evaluated by this occurrence, replaced as a whole
+        internal bool Partial;
         public bool Armed;                       // may fire (not waiting for its picture to go away)
         public bool Denied;                      // turned off in this rehearsal ("não é isso")
         // Diagnostic only: why this reading is not eligible to fire. Never
@@ -183,9 +191,14 @@ namespace MacroTouch
     {
         // After each look at the screen (worker thread).
         public event Action<FlowLook> FlowLooked;
+        public event Action<FlowRunReaction> FlowDetected;
+        internal event Action<FlowRunReaction> FlowConfirmationExpired;
+        private volatile string _flowObservation = "";
+        public string FlowObservation { get { return _flowObservation; } }
         // A reaction was acted on: "fez" (did its answer), "viu" (seen in a
         // rehearsal where nothing plays), "negada" ("não é isso").
         public event Action<FlowRunReaction, string> FlowActed;
+        internal event Action<FlowRunReaction, string, FlowSeen> RehearsalActed;
         // What runs now: -1 the node's macro or a reaction's index, then what
         // waits under it (top first). Empty "under" and top -2: nothing runs.
         public event Action<int, int[]> FlowStack;
@@ -231,6 +244,8 @@ namespace MacroTouch
 
         private void ClearRunCaches()
         {
+            _flowObservation = "";
+            _androidReadAt = 0;
             lock (_needles) _needles.Clear();
             lock (_scaledNeedles) _scaledNeedles.Clear();
             Resume();
@@ -302,6 +317,10 @@ namespace MacroTouch
             // 3.5.3: a wait before its first step (Leading while it lasts).
             public int LeadMs;
             public bool Leading;
+            public FlowSeen ConfirmedAt;
+            public Size ConfirmedSize;
+            public bool Sent;
+            public int StepReadFailures;
         }
 
         private FlowFrame _heldFrame;
@@ -312,7 +331,13 @@ namespace MacroTouch
         // of the pause they were in.
         private void SyncHeld(FlowFrame frame)
         {
-            if (_heldFrame == frame) return;
+            if (_heldFrame == frame)
+            {
+                // A question may have put the keys away. Restore them only
+                // if this very frame has actually resumed, after checking focus.
+                RepressHeldAfterPause();
+                return;
+            }
             var old = _heldFrame;
             if (old != null && !_heldReleased)
             {
@@ -340,7 +365,9 @@ namespace MacroTouch
         // Per reaction of the whole run (its Key), kept across the nodes.
         private sealed class FlowMemory
         {
-            public bool[] Armed, Denied, Confirmed;
+            public bool[] Armed, Denied;
+            public List<FlowRunImage>[] Confirmed;
+            public int CaptureFailures;
             public long[] ActedAt;
             public bool[] Present;
             public int[] AbsentSamples, PresentSamples;
@@ -355,6 +382,7 @@ namespace MacroTouch
             public long ActiveMs, LastWallMs, LastProgressMs;
             public bool CountActive = true;
             public bool RecoveryActive;
+            public FlowRunReaction RecoveryTrigger;
             public long RecoveryStartedMs;
             public int RecoveryLimitMs, Recoveries;
         }
@@ -441,7 +469,7 @@ namespace MacroTouch
                 var all = run.AllReactions();
                 for (int i = 0; i < all.Count; i++) all[i].Key = i;
                 int n = all.Count;
-                var mem = new FlowMemory { Armed = new bool[n], Denied = new bool[n], Confirmed = new bool[n], ActedAt = new long[n],
+                var mem = new FlowMemory { Armed = new bool[n], Denied = new bool[n], Confirmed = new List<FlowRunImage>[n], ActedAt = new long[n],
                     Present = new bool[n], AbsentSamples = new int[n], PresentSamples = new int[n], RecoveryAttempts = new int[n],
                     LastWallMs = clock.ElapsedMilliseconds };
                 for (int i = 0; i < n; i++) mem.Armed[i] = true;
@@ -452,12 +480,27 @@ namespace MacroTouch
                 RaiseStack(stack);
 
                 long nextCheck = 0, lastHealth = -healthIntervalMs;
-                int failures = 0;
                 long actionTotal = 0;
                 int actionCount = 0;
                 bool fatal = false;
                 string stopBy = null;
                 bool healthPending = false;
+                // Both the step loop and its interruptible waits can ask.
+                // The target may have changed while the user answered, even
+                // when an emulator's regular health interval has not elapsed.
+                Func<bool> observe = delegate
+                {
+                    int questions = mem.Questions;
+                    bool acted = FlowCheck(run, place, stack, mem, clock, ref stopBy);
+                    if (mem.Questions != questions)
+                    {
+                        lastHealth = -healthIntervalMs;
+                        nextCheck = 0;
+                        return true;
+                    }
+                    nextCheck = clock.ElapsedMilliseconds + Math.Max(run.CheckEveryMs, (int)Math.Min(5000, mem.LastCheckMs * 2));
+                    return acted;
+                };
                 // Used by waits and searches, where no button is held down.
                 // Yield first; the outer loop owns pause/recovery and the
                 // stack. An interrupted search is retried from a fresh image.
@@ -473,13 +516,11 @@ namespace MacroTouch
                     }
                     if (clock.ElapsedMilliseconds >= nextCheck)
                     {
-                        int questions = mem.Questions;
-                        bool acted = FlowCheck(run, place, stack, mem, clock, ref stopBy);
-                        nextCheck = clock.ElapsedMilliseconds + Math.Max(run.CheckEveryMs, (int)Math.Min(5000, mem.LastCheckMs * 2));
+                        bool acted = observe();
                         // Even "not this" lent the screen to a question:
                         // discard a search's old picture and exclude that
                         // human time from the interrupted movement/pause.
-                        if (acted || stopBy != null || mem.Questions != questions) return true;
+                        if (acted || stopBy != null || mem.CaptureFailures > 0) return true;
                     }
                     return CancelRequested || _pauseRequested;
                 };
@@ -493,6 +534,7 @@ namespace MacroTouch
                         if (!WaitWhilePaused()) break;
                         DiagnosticStack(stack);
                         CountFlowActive(mem, clock, true);
+                        lastHealth = -healthIntervalMs;
                         nextCheck = 0;   // the screen may be anything now
                         continue;
                     }
@@ -515,8 +557,8 @@ namespace MacroTouch
                             return fine;
                         };
                         if (wasUnhealthy) { diagnostic.Pause(pausedMessage); CountFlowActive(mem, clock, false); ReleaseHeldForPause(); }
-                        if (!EnsureHealthy(observedHealth, recovered, pausedMessage)) break;
-                        if (wasUnhealthy) { CountFlowActive(mem, clock, true); RepressHeldAfterPause(); DiagnosticStack(stack); }
+                        if (!EnsureHealthy(observedHealth, recovered, pausedMessage, false)) break;
+                        if (wasUnhealthy) { CountFlowActive(mem, clock, true); DiagnosticStack(stack); }
                         // A healthy target does not invalidate the capture
                         // schedule. Only actual recovery needs a fresh look.
                         if (wasUnhealthy) nextCheck = 0;
@@ -524,13 +566,12 @@ namespace MacroTouch
 
                     if (clock.ElapsedMilliseconds >= nextCheck)
                     {
-                        bool acted = FlowCheck(run, place, stack, mem, clock, ref stopBy);
-                        nextCheck = clock.ElapsedMilliseconds + Math.Max(run.CheckEveryMs, (int)Math.Min(5000, mem.LastCheckMs * 2));
+                        bool acted = observe();
                         if (stopBy != null || CancelRequested) break;
                         if (acted) continue;
                     }
 
-                    if (stack.Count == 0)
+                    if (stack.Count == 0 || mem.CaptureFailures > 0)
                     {
                         // Nothing plays (a rehearsal where the person plays):
                         // only look, at the pace of the looks.
@@ -540,7 +581,9 @@ namespace MacroTouch
                     }
 
                     var frame = stack[stack.Count - 1];
-                    SyncHeld(frame);
+                    // A successful periodic look alone cannot resume the keys
+                    // of a step whose own button search still needs a retry.
+                    if (frame.StepReadFailures == 0) SyncHeld(frame);
                     if (!frame.Started)
                     {
                         frame.Started = true;
@@ -553,10 +596,14 @@ namespace MacroTouch
                         if (frame.WaitLeftMs > 0)
                         {
                             WaitLead(frame, checkpoint);
+                            // A reaction or arrival can wait less than the polling
+                            // interval, yet the device can rotate before its first tap.
+                            _androidReadAt = 0;
                             if (stopBy != null) break;
                             continue;
                         }
                         frame.Leading = false;
+                        _flowObservation = "";
                         DiagnosticStack(stack);
                         Emit(PlayerState.Running, "Rodando");
                         PrepareFlowTravel(frame, s, 0, true);
@@ -565,11 +612,24 @@ namespace MacroTouch
                     if (frame.WaitLeftMs > 0 || (frame.Travel != null && frame.TravelAt < frame.Travel.Count))
                     {
                         WaitFlowFrame(frame, checkpoint);
+                        _androidReadAt = 0; // a look during the delay predates the next action
                         if (stopBy != null) break;
                         continue;
                     }
                     if (frame.Idx >= frame.Steps.Count)
                     {
+                        bool skippedAnswer = frame.Of != null && !frame.Sent && frame.Steps.Count != 0;
+                        if (skippedAnswer || (frame.ConfirmedAt != null && !frame.Sent &&
+                            !ConfirmationStillSeen(run, frame.Of, frame.ConfirmedAt, frame.ConfirmedSize)))
+                        {
+                            if (skippedAnswer) Say(frame.Of.Name + ": todos os comandos foram pulados. Não avancei.");
+                            if (run.Guarded) { stopBy = skippedAnswer ? "nenhum comando da resposta foi enviado" : "cena mudou antes da transição"; break; }
+                            stack.RemoveAt(stack.Count - 1);
+                            if (frame.ConfirmedAt != null) ExpireConfirmation(mem, frame.Of);
+                            RaiseStack(stack);
+                            nextCheck = 0;
+                            continue;
+                        }
                         // Nothing stays pressed past the end of a cycle or of
                         // a reaction's answer.
                         ReleaseAllHeld();
@@ -592,6 +652,8 @@ namespace MacroTouch
                             continue;
                         }
                         stack.RemoveAt(stack.Count - 1);
+                        if (frame.ConfirmedAt != null) mem.Confirmed[frame.Of.Key] = frame.ConfirmedAt.Images;
+                        Acted(frame.Of, "fez", frame.ConfirmedAt);
                         ApplyThen(run, place, frame.Of, stack, mem, clock, ref stopBy);
                         RaiseStack(stack);
                         if (stopBy != null) break;
@@ -601,9 +663,9 @@ namespace MacroTouch
                     var st = frame.Steps[frame.Idx];
                     EnsureFlowJitter(frame, s);
                     string findFailure;
-                    bool searchYielded;
+                    bool searchYielded, unreadable;
                     if (st.HasFind) diagnostic.Search(true);
-                    var runStep = ResolveFind(st, st.Source, frame.Input, out findFailure, checkpoint, out searchYielded);
+                    var runStep = ResolveFind(st, st.Source, frame.Input, out findFailure, checkpoint, out searchYielded, out unreadable, run);
                     if (st.HasFind) diagnostic.Search(false);
                     if (CancelRequested) break;
                     if (searchYielded) { if (stopBy != null) break; continue; }
@@ -614,9 +676,45 @@ namespace MacroTouch
                         fatal = true;
                         break;
                     }
+                    if (!unreadable && frame.StepReadFailures > 0) SyncHeld(frame);
+                    bool checkConfirmation = frame.ConfirmedAt != null && !frame.Sent && !mem.RecoveryActive;
+                    // One size observation per positional action. A capture
+                    // by the watcher or Find can supply it for this step.
+                    if (!unreadable && !checkConfirmation && runStep != null && !runStep.IsKey && AndroidReadDue(run))
+                    {
+                        unreadable = !CheckAndroidBeforeTouch(run);
+                        if (CancelRequested || _pauseRequested) continue;
+                    }
+                    if (unreadable)
+                    {
+                        // A periodic success between failed button reads
+                        // must not give that same step unlimited retries.
+                        mem.CaptureFailures = frame.StepReadFailures;
+                        CaptureFailed(run, mem, ref stopBy);
+                        if (stopBy != null) break;
+                        frame.StepReadFailures = mem.CaptureFailures;
+                        nextCheck = clock.ElapsedMilliseconds + Math.Max(20, Math.Min(FlowRun.AndroidCheckMs, run.CheckEveryMs));
+                        continue;
+                    }
+                    frame.StepReadFailures = 0;
+                    int dispatchMs = 0;
                     if (runStep != null)
                     {
-                        if (mem.RecoveryActive && frame.Of != null && !RecoveryActionStillSeen(frame.Of, true))
+                        if (checkConfirmation && !ConfirmationStillSeen(run, frame.Of, frame.ConfirmedAt, frame.ConfirmedSize))
+                        {
+                            if (run.Guarded)
+                            {
+                                stopBy = "cena mudou antes da resposta";
+                                LastDetail = "O recorte aprovado no ensaio mudou. Parei sem enviar a resposta.";
+                                break;
+                            }
+                            stack.RemoveAt(stack.Count - 1);
+                            ExpireConfirmation(mem, frame.Of);
+                            RaiseStack(stack);
+                            nextCheck = 0;
+                            continue;
+                        }
+                        if (mem.RecoveryActive && frame.Of != null && !RecoveryActionStillSeen(run, frame.Of))
                         {
                             reason = "Fluxo parado: cena da recuperação mudou";
                             LastDetail = "A imagem ensinada desapareceu antes do clique de recuperação. Parei sem clicar.";
@@ -650,7 +748,10 @@ namespace MacroTouch
                                 return !fine;
                             };
                         }
+                        long beforeDispatch = clock.ElapsedMilliseconds;
                         bool ok = Execute(runStep, s, frame.Input, frame.JitterX, frame.JitterY, actionCancelled, frame.Speed);
+                        _androidReadAt = 0; // even a key can rotate the display
+                        dispatchMs = EmulatorOverhead(frame.Input, runStep, clock.ElapsedMilliseconds - beforeDispatch);
                         if (CancelRequested) break;
                         if (actionHealthLost)
                         {
@@ -664,7 +765,7 @@ namespace MacroTouch
                             // Replayed in full once the game is back, as in Loop.
                             diagnostic.Pause(pausedMessage);
                             CountFlowActive(mem, clock, false);
-                            if (!EnsureHealthy(healthy, recovered, pausedMessage)) break;
+                            if (!EnsureHealthy(healthy, recovered, pausedMessage, false)) break;
                             DiagnosticStack(stack);
                             CountFlowActive(mem, clock, true);
                             lastHealth = clock.ElapsedMilliseconds;
@@ -673,7 +774,7 @@ namespace MacroTouch
                         }
                         if (ok)
                         {
-                            failures = 0;
+                            if (!st.IsKey || !_skipped) frame.Sent = true;
                             if (!st.IsKey)
                             {
                                 actionTotal += frame.Input.LastActionMs;
@@ -691,7 +792,7 @@ namespace MacroTouch
                             {
                                 diagnostic.Pause(pausedMessage);
                                 CountFlowActive(mem, clock, false);
-                                if (!EnsureHealthy(healthy, recovered, pausedMessage)) break;
+                                if (!EnsureHealthy(healthy, recovered, pausedMessage, false)) break;
                                 DiagnosticStack(stack);
                                 CountFlowActive(mem, clock, true);
                                 lastHealth = clock.ElapsedMilliseconds;
@@ -715,21 +816,10 @@ namespace MacroTouch
                                 fatal = true;
                                 break;
                             }
-                            failures++;
-                            if (failures >= 3 && healthy != null)
-                            {
-                                diagnostic.Pause(pausedMessage);
-                                CountFlowActive(mem, clock, false);
-                                ReleaseHeldForPause();
-                                if (WaitUntil(healthy, pausedMessage)) break;
-                                CountFlowActive(mem, clock, true);
-                                failures = 0;
-                                if (CancelRequested) break;
-                                if (recovered != null) recovered();
-                                DiagnosticStack(stack);
-                                RepressHeldAfterPause();
-                                Emit(PlayerState.Running, "Rodando");
-                            }
+                            reason = UncertainTouch;
+                            LastDetail = TouchFailure(frame.Of == null ? frame.Node.Name : frame.Of.Name, st.Source);
+                            fatal = true;
+                            break;
                         }
                     }
                     frame.Idx++;
@@ -737,12 +827,19 @@ namespace MacroTouch
                     // Its pause comes next (at the top: it may be interrupted
                     // and resumed). With a key held it keeps its recorded time.
                     frame.Exact = frame.Held.Count > 0;
-                    PrepareFlowTravel(frame, s, frame.Exact ? st.DelayAfterMs
-                        : JitterDelay(ScaleDelay(st.DelayAfterMs, frame.Speed), s.JitterPercent, 0), false);
+                    int delay = frame.Exact ? st.DelayAfterMs : JitterDelay(ScaleDelay(st.DelayAfterMs, frame.Speed), s.JitterPercent, 0);
+                    if (!frame.Exact && frame.Idx < frame.Steps.Count) delay = Math.Max(0, delay - dispatchMs);
+                    PrepareFlowTravel(frame, s, delay, false);
                 }
                 if (fatal) { }
                 else if (stopBy != null) reason = "Fluxo parado: " + stopBy;
                 else if (!_stop && DeadlineReached) reason = TimeReason(s);
+            }
+            catch (AndroidSizeChangedException ex)
+            {
+                diagnostic.CaptureFailed(false);
+                reason = "Fluxo parado: a resolução do Android mudou";
+                LastDetail = ex.Message;
             }
             catch (KeyPlaybackException ex)
             {
@@ -754,6 +851,7 @@ namespace MacroTouch
                 reason = "Erro inesperado";
                 LastDetail = ex.Message;
             }
+            _flowObservation = "";
             diagnostic.End(reason);
             Finish(reason);
         }
@@ -779,7 +877,7 @@ namespace MacroTouch
             if (frame.SafeRecovery || frame.Steps == null || frame.Steps.Count == 0 || !s.FollowPath ||
                 !frame.Input.SupportsPath || !AnyPath(frame.Steps)) return;
             bool wrap = frame.Idx >= frame.Steps.Count;
-            if (wrap && frame.Of != null) return; // a response runs once, not a new cycle
+            if (wrap && (frame.Of != null || (frame.Node != null && frame.Node.Once))) return;
             var next = frame.Steps[wrap ? 0 : frame.Idx];
             // A found button has a fresh destination; its old recorded path
             // cannot be used as an approach to that destination. A key has
@@ -914,7 +1012,7 @@ namespace MacroTouch
             while (_pauseRequested && !CancelRequested)
                 WaitHandle.WaitAny(handles, 200);
             if (CancelRequested) return false;
-            RepressHeldAfterPause();
+            // SyncHeld decides which frame (if any) resumes after a fresh look.
             Emit(PlayerState.Running, "Rodando");
             return true;
         }
@@ -931,34 +1029,87 @@ namespace MacroTouch
             return at < 0 ? place.Watched.Count : at;
         }
 
+        private sealed class AndroidSizeChangedException : InvalidOperationException
+        {
+            public AndroidSizeChangedException(Size expected, Size current)
+                : base("A tela do Android passou de " + expected.Width + "×" + expected.Height +
+                    " para " + current.Width + "×" + current.Height + ". Confira a resolução e inicie o fluxo novamente.") { }
+        }
+
+        private long _androidReadAt;
+
+        private bool AndroidReadDue(FlowRun run)
+        {
+            return !run.AndroidSize.IsEmpty &&
+                (_androidReadAt == 0 || (Stopwatch.GetTimestamp() - _androidReadAt) * 1000.0 / Stopwatch.Frequency >= FlowRun.AndroidCheckMs);
+        }
+
+        private bool CheckAndroidBeforeTouch(FlowRun run)
+        {
+            var live = View as EmulatorGameView;
+            Size current;
+            if (live != null && live.TryLogicalSize(out current))
+            {
+                if (!run.AcceptsSize(current)) throw new AndroidSizeChangedException(run.AndroidSize, current);
+                return true;
+            }
+            Pixels picture;
+            Point origin;
+            return !CancelRequested && GrabGame(run, out picture, out origin);
+        }
+
+        // All player captures, including the private ones for a step or a
+        // confirmation, must agree with the input's fixed Android bounds.
+        private bool GrabGame(FlowRun run, out Pixels picture, out Point origin)
+        {
+            var view = View;
+            picture = null;
+            origin = Point.Empty;
+            try { if (view == null || !view.Grab(out picture, out origin) || picture == null) return false; }
+            catch { return false; }
+            if (run != null && !run.AndroidSize.IsEmpty)
+            {
+                if (!run.AcceptsSize(picture.Size)) throw new AndroidSizeChangedException(run.AndroidSize, picture.Size);
+                _androidReadAt = Stopwatch.GetTimestamp();
+            }
+            return true;
+        }
+
+        private void CaptureFailed(FlowRun run, FlowMemory mem, ref string stopBy, bool suspend = true)
+        {
+            var diagnostic = _flowDiagnosticSession;
+            if (diagnostic != null) diagnostic.CaptureFailed(View == null);
+            if (!suspend) return;
+            ReleaseHeldForPause();
+            mem.CaptureFailures++;
+            _flowObservation = "Sem imagem do jogo · tentando novamente (" + mem.CaptureFailures + "/3)";
+            if (run.Guarded || mem.CaptureFailures >= 3)
+            {
+                stopBy = "captura da caixa falhou; parei antes de outro clique";
+                LastDetail = "Não consegui observar o jogo. Verifique se ele está visível e se a captura está disponível.";
+            }
+        }
+
         // Looks at the screen once. True when a reaction acted (the stack
         // changed, or the flow was told to stop through `stopBy`).
         private bool FlowCheck(FlowRun run, FlowPlace place, List<FlowFrame> stack, FlowMemory mem, Stopwatch clock, ref string stopBy)
         {
             TickFlowActive(mem, clock);
-            var view = View;
-            if (view == null)
-            {
-                var diagnostic = _flowDiagnosticSession;
-                if (diagnostic != null) diagnostic.CaptureFailed(true);
-                if (run.Guarded) stopBy = "sem imagem para conferir a caixa";
-                return false;
-            }
             var started = Stopwatch.StartNew();
             Pixels picture;
             Point origin;
-            bool grabbed;
-            try { grabbed = view.Grab(out picture, out origin); }
-            catch { grabbed = false; picture = null; origin = Point.Empty; }
+            bool grabbed = GrabGame(run, out picture, out origin);
             TickFlowActive(mem, clock);
-            if (!grabbed || picture == null)
+            if (!grabbed)
             {
-                var diagnostic = _flowDiagnosticSession;
-                if (diagnostic != null) diagnostic.CaptureFailed(false);
                 mem.LastCheckMs = started.ElapsedMilliseconds;
-                if (run.Guarded) stopBy = "captura da caixa falhou; parei antes de outro clique";
+                // A capture failure is not evidence that a stop condition
+                // disappeared. Freeze input while retrying, including held keys.
+                bool required = run.Guarded || place.Watched.Count > 0 || !run.AndroidSize.IsEmpty || mem.CaptureFailures > 0;
+                CaptureFailed(run, mem, ref stopBy, required);
                 return false;
             }
+            mem.CaptureFailures = 0;
 
             int stageLimitMs = 0;
             if (run.Guarded && !mem.RecoveryActive)
@@ -987,20 +1138,36 @@ namespace MacroTouch
             FlowSeen rescueSeen = null;
             int rescueAt = -1;
             bool triggerUp = TriggerStillUp(mem, picture, clock, run.Guarded);
+            bool blockedByTrigger = false;
+            bool rescueBlocked = false;
+            bool incompatible = false;
+            bool partial = false;
             for (int i = 0; i < place.Watched.Count; i++)
             {
                 var r = place.Watched[i];
                 int k = r.Key;
-                var seen = new FlowSeen { Index = r.Index, Denied = mem.Denied[k] };
+                var seen = new FlowSeen { Index = r.Index, Denied = mem.Denied[k], Images = r.Images };
                 seen.Watched = i < limit && !mem.Denied[k] && r.StallAfterMinutes >= 0 && (!mem.RecoveryActive || !r.Everywhere);
                 if (mem.Denied[k]) seen.WaitReason = "denied";
                 else if (r.StallAfterMinutes < 0) seen.WaitReason = "disabled";
                 else if (mem.RecoveryActive && r.Everywhere) seen.WaitReason = "recovery-global";
                 else if (i >= limit) seen.WaitReason = top != null && top.Of == r ? "executing" : "priority";
-                var hit = LookFor(r, picture, ScaledNeedle);
+                FlowRunImage evidence;
+                var hit = LookFor(r, picture, ScaledNeedle, seen.Images, out evidence);
                 seen.Area = hit.Area;
+                seen.Evidence = evidence;
+                seen.Partial = hit.Partial;
                 if (seen.Watched)
                 {
+                    if (hit.Partial) partial = true;
+                    if (hit.Unusable && r.Images != null && r.Images.Count != 0)
+                    {
+                        seen.WaitReason = "incompatible-image";
+                        incompatible = true;
+                        mem.PresentSamples[k] = mem.AbsentSamples[k] = 0;
+                        look.Seen.Add(seen);
+                        continue;
+                    }
                     seen.Found = hit.Found;
                     seen.Score = hit.Score;
                     seen.Match = hit.Match;
@@ -1027,8 +1194,15 @@ namespace MacroTouch
                     // brought the flow here to go. Guarded flows also prevent
                     // an identical global image from acting as a new stage.
                     if (triggerUp && r != mem.Trigger && (!r.Everywhere ||
-                        (run.Guarded && SameImage(r, mem.Trigger)))) { seen.Armed = false; seen.WaitReason = "trigger-clear"; }
-                    if (mem.RecoveryActive && mem.PresentSamples[k] < 2) { seen.Armed = false; seen.WaitReason = "recovery-stability"; }
+                        (run.Guarded && SameImage(r, mem.Trigger))))
+                    {
+                        seen.Armed = false;
+                        seen.WaitReason = "trigger-clear";
+                        blockedByTrigger = true;
+                        if (hit.Found && r.StallAfterMinutes > 0) rescueBlocked = true;
+                    }
+                    else if (mem.RecoveryActive && hit.Found && mem.PresentSamples[k] < 2)
+                    { seen.Armed = false; seen.WaitReason = "recovery-stability"; }
                     if (hit.Found && seen.Armed)
                     {
                         if (r.StallAfterMinutes > 0)
@@ -1045,6 +1219,10 @@ namespace MacroTouch
                 }
                 look.Seen.Add(seen);
             }
+            _flowObservation = blockedByTrigger ? "Aguardando sumir · " + mem.Trigger.Name :
+                top != null && top.Of != null && top.Leading ? LeadText(top, (top.WaitLeftMs + 999) / 1000) :
+                incompatible ? "Recorte incompatível com a janela" :
+                partial ? "Alguns recortes não puderam ser comparados" : "";
             mem.LastCheckMs = started.ElapsedMilliseconds;
             var observedDiagnostic = _flowDiagnosticSession;
             if (observedDiagnostic != null) observedDiagnostic.Observe(look);
@@ -1060,8 +1238,9 @@ namespace MacroTouch
                 }
                 if (rescue == null)
                 {
-                    stopBy = "sem progresso e sem tela de recuperação reconhecida";
-                    LastDetail = "A caixa excedeu o prazo configurado, mas nenhuma imagem de recuperação ensinada apareceu. Parei sem clicar.";
+                    stopBy = rescueBlocked ? "recuperação bloqueada pela imagem anterior" : "sem progresso e sem tela de recuperação reconhecida";
+                    LastDetail = rescueBlocked ? "A imagem de recuperação apareceu enquanto eu aguardava sumir " + mem.Trigger.Name + ". Parei sem clicar." :
+                        "A caixa excedeu o prazo configurado, mas nenhuma imagem de recuperação ensinada apareceu. Parei sem clicar.";
                     return false;
                 }
                 winner = rescue;
@@ -1080,7 +1259,8 @@ namespace MacroTouch
 
             mem.Armed[winnerAt] = false;
             mem.ActedAt[winnerAt] = clock.ElapsedMilliseconds;
-            if (run.Rehearsal != null && !mem.Confirmed[winnerAt])
+            bool asking = run.Rehearsal != null && mem.Confirmed[winnerAt] != winnerSeen.Images;
+            if (asking)
             {
                 mem.Questions++;
                 FlowAnswer answer;
@@ -1089,27 +1269,35 @@ namespace MacroTouch
                 CountFlowActive(mem, clock, false);
                 var confirmingDiagnostic = _flowDiagnosticSession;
                 if (confirmingDiagnostic != null) confirmingDiagnostic.Pause("Aguardando a confirmação do ensaio; a imagem mostrada é da leitura anterior à pergunta.");
+                // Human decision time is not playback time. Stop() still
+                // signals _stopEvent while this clock is paused.
+                clock.Stop();
                 try { answer = run.Rehearsal.FirstTime(winner, winnerSeen, look, _stopEvent); }
                 catch { answer = FlowAnswer.Deny; }
+                finally { clock.Start(); }
                 CountFlowActive(mem, clock, true);
                 if (CancelRequested) return false;
                 if (answer == FlowAnswer.Stop) { _stop = true; _stopEvent.Set(); return false; }
                 if (answer == FlowAnswer.Deny)
                 {
                     DiagnosticStack(stack);
-                    RepressHeldAfterPause();
                     mem.Denied[winnerAt] = true;
-                    Acted(winner, "negada");
-                    return false;
+                    Acted(winner, "negada", winnerSeen);
+                    return true;
                 }
-                mem.Confirmed[winnerAt] = true;
                 // The time spent answering does not count against the rearm.
                 mem.ActedAt[winnerAt] = clock.ElapsedMilliseconds;
                 // The question may have stayed open while the game changed.
                 // Never use its pre-question image to authorize an action or
                 // a return from recovery to the main macro.
-                if (run.Guarded && !RecoveryActionStillSeen(winner, mem.RecoveryActive))
+                if ((run.Main != null || run.Guarded) && !ConfirmationStillSeen(run, winner, winnerSeen, picture.Size))
                 {
+                    if (!run.Guarded)
+                    {
+                        ExpireConfirmation(mem, winner);
+                        DiagnosticStack(stack);
+                        return true;
+                    }
                     stopBy = "cena mudou durante a confirmação";
                     LastDetail = "A imagem ensinada não estava mais presente após a pergunta do ensaio. Parei sem agir.";
                     return false;
@@ -1124,7 +1312,7 @@ namespace MacroTouch
                         return false;
                     }
                 }
-                RepressHeldAfterPause();
+                if (CancelRequested) return false;
                 DiagnosticStack(stack);
             }
             if (!mem.RecoveryActive && winner.StallAfterMinutes == 0 && winnerFresh)
@@ -1133,7 +1321,13 @@ namespace MacroTouch
             {
                 // Returning resumes the main macro, so it needs the same
                 // fresh, position-stable proof as a taught recovery click.
-                if (!RecoveryActionStillSeen(winner, true))
+                if (SameImage(winner, mem.RecoveryTrigger))
+                {
+                    stopBy = "a imagem de retorno repete o gatilho da recuperação";
+                    LastDetail = "Ensine uma imagem diferente para confirmar a volta ao principal. Parei sem reiniciá-lo.";
+                    return false;
+                }
+                if (!RecoveryActionStillSeen(run, winner))
                 {
                     stopBy = "lobby da recuperação não confirmado";
                     LastDetail = "A imagem de retorno mudou antes de reiniciar o principal. Parei sem clicar.";
@@ -1152,7 +1346,8 @@ namespace MacroTouch
                 // Rehearsal where the person plays: nothing is ever done, not
                 // in any node. The flow still follows where the reaction leads
                 // (3.5), so what it looks for next is the new node's.
-                Acted(winner, "viu");
+                mem.Confirmed[winnerAt] = winnerSeen.Images;
+                Acted(winner, "viu", winnerSeen);
                 if (winner.Then == "switch" && winner.Next != null) { BeginFlowTransition(run, winner, mem, clock); EnterNode(run, place, winner.Next, true, stack, mem, clock); RaiseStack(stack); return true; }
                 if (winner.Then == "back")
                 {
@@ -1170,20 +1365,29 @@ namespace MacroTouch
                 }
                 return false;
             }
-            Acted(winner, "fez");
-            if (winner.Response != null && winner.Response.Count > 0 && winner.ResponseInput != null)
+            bool responds = winner.Response != null && winner.Response.Count > 0;
+            if (responds && (winner.ResponseInput == null ||
+                (mem.RecoveryActive && (winner.Response.Count != 1 || winner.Images.Count != 1 || winner.ActDelayMs != 0))))
             {
-                stack.Add(new FlowFrame { Steps = winner.Response, Input = winner.ResponseInput, Speed = winner.ResponseSpeed, Idx = 0, Of = winner, LeadMs = winner.ActDelayMs, SafeRecovery = mem.RecoveryActive });
+                stopBy = "resposta inválida";
+                LastDetail = "Revise os comandos e as imagens de " + winner.Name + ". Parei sem agir.";
+                return false;
+            }
+            var detected = FlowDetected;
+            if (detected != null) try { detected(winner); } catch { }
+            if (responds || winner.ActDelayMs > 0)
+            {
+                stack.Add(new FlowFrame {
+                    Steps = winner.Response ?? new List<Step>(), Input = winner.ResponseInput,
+                    Speed = winner.ResponseSpeed, Of = winner, LeadMs = winner.ActDelayMs,
+                    SafeRecovery = mem.RecoveryActive, ConfirmedAt = run.Rehearsal != null ? winnerSeen : null,
+                    ConfirmedSize = picture.Size
+                });
                 RaiseStack(stack);
                 return true;
             }
-            if (winner.ActDelayMs > 0)
-            {
-                // 3.5.3: nothing to do but its wait, then what comes after.
-                stack.Add(new FlowFrame { Steps = new List<Step>(), Input = winner.ResponseInput, Speed = 1.0, Idx = 0, Of = winner, LeadMs = winner.ActDelayMs, SafeRecovery = mem.RecoveryActive });
-                RaiseStack(stack);
-                return true;
-            }
+            if (asking) mem.Confirmed[winnerAt] = winnerSeen.Images;
+            Acted(winner, "fez", winnerSeen);
             ApplyThen(run, place, winner, stack, mem, clock, ref stopBy);
             RaiseStack(stack);
             return true;
@@ -1192,20 +1396,29 @@ namespace MacroTouch
         // The best of a reaction's pictures in `view`.
         internal static LookResult LookFor(FlowRunReaction r, Pixels view, Func<Pixels, int, int, Pixels> scaler)
         {
-            var best = new LookResult();
-            bool first = true;
-            var images = r.Images;
+            FlowRunImage ignored;
+            return LookFor(r, view, scaler, r.Images, out ignored);
+        }
+
+        private static LookResult LookFor(FlowRunReaction r, Pixels view, Func<Pixels, int, int, Pixels> scaler,
+                                        List<FlowRunImage> images, out FlowRunImage evidence)
+        {
+            var best = new LookResult { Unusable = true };
+            evidence = null;
             if (images == null) return best;
+            bool skipped = false;
             foreach (var im in images)
             {
-                if (im == null || im.Needle == null) continue;
+                if (im == null || im.Needle == null) { skipped = true; continue; }
                 var hit = ImageFind.Look(view, im.Needle, im.Cut, im.Ref, r.NearOnly, r.MinScore, scaler);
-                if (first || (hit.Found && !best.Found) || (hit.Found == best.Found && hit.Score > best.Score))
+                if (hit.Unusable) { skipped = true; continue; }
+                if (best.Unusable || (hit.Found && !best.Found) || (hit.Found == best.Found && hit.Score > best.Score))
                 {
-                    if (first || !hit.Unusable) best = hit;
-                    first = false;
+                    best = hit;
+                    evidence = im;
                 }
             }
+            best.Partial = skipped && !best.Unusable;
             return best;
         }
 
@@ -1244,6 +1457,7 @@ namespace MacroTouch
             if (run.Guarded && r.StallAfterMinutes > 0)
             {
                 mem.RecoveryActive = true;
+                mem.RecoveryTrigger = r;
                 mem.RecoveryStartedMs = mem.ActiveMs;
                 mem.RecoveryLimitMs = checked(r.RecoveryMaxMinutes * GuardMinuteMs);
                 mem.Recoveries++;
@@ -1332,7 +1546,9 @@ namespace MacroTouch
         private bool TriggerStillUp(FlowMemory mem, Pixels picture, Stopwatch clock, bool guarded)
         {
             if (mem.Trigger == null) return false;
-            bool found = LookFor(mem.Trigger, picture, ScaledNeedle).Found;
+            var hit = LookFor(mem.Trigger, picture, ScaledNeedle);
+            // An incompatible view does not prove the previous image is gone.
+            bool found = hit.Found || hit.Unusable;
             if (guarded)
             {
                 if (found) { mem.TriggerAbsentSamples = 0; return true; }
@@ -1360,16 +1576,37 @@ namespace MacroTouch
             return false;
         }
 
-        private bool RecoveryActionStillSeen(FlowRunReaction reaction, bool exactLocation)
+        private void ExpireConfirmation(FlowMemory mem, FlowRunReaction reaction)
         {
-            var view = View;
-            if (view == null) return false;
+            mem.Confirmed[reaction.Key] = null;
+            var expired = FlowConfirmationExpired;
+            if (expired != null) try { expired(reaction); } catch { }
+        }
+
+        // Approving one alternative does not approve a different card,
+        // a moved popup or a resized view that appeared while answering.
+        private bool ConfirmationStillSeen(FlowRun run, FlowRunReaction reaction, FlowSeen seen, Size approvedSize)
+        {
+            var image = seen.Evidence;
+            if (image == null || reaction.Images != seen.Images || !reaction.Images.Contains(image)) return false;
             Pixels picture;
             Point origin;
+            if (!GrabGame(run, out picture, out origin) || picture.Size != approvedSize) return false;
             try
             {
-                if (!view.Grab(out picture, out origin) || picture == null) return false;
-                if (!exactLocation) return LookFor(reaction, picture, ScaledNeedle).Found;
+                var hit = ImageFind.Look(picture, image.Needle, image.Cut, image.Ref, reaction.NearOnly, reaction.MinScore, ScaledNeedle);
+                return hit.Found && Math.Abs(hit.Match.X - seen.Match.X) <= 3 && Math.Abs(hit.Match.Y - seen.Match.Y) <= 3;
+            }
+            catch { return false; }
+        }
+
+        private bool RecoveryActionStillSeen(FlowRun run, FlowRunReaction reaction)
+        {
+            Pixels picture;
+            Point origin;
+            if (!GrabGame(run, out picture, out origin)) return false;
+            try
+            {
                 // A taught click is in fixed window coordinates. A visually
                 // identical popup somewhere else cannot authorize that point.
                 // The builder also requires exactly one picture for a clicked
@@ -1390,8 +1627,10 @@ namespace MacroTouch
             catch { return false; }
         }
 
-        private void Acted(FlowRunReaction r, string what)
+        private void Acted(FlowRunReaction r, string what, FlowSeen occurrence)
         {
+            var rehearsal = RehearsalActed;
+            if (rehearsal != null && occurrence != null) try { rehearsal(r, what, occurrence); } catch { }
             var e = FlowActed;
             if (e != null) try { e(r, what); } catch { }
         }

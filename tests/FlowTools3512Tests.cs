@@ -72,14 +72,14 @@ namespace MacroTouch.Tests
             public string SlotPath(int index) { return ""; }
             public string SlotFlowPath(int index) { return ""; }
             public void UseFromLibrary(string path) { throw NoRuntime(); }
-            public void LibraryMoved(string from, string to) { }
+            public void LibraryMoved(string from, string to, Macro saved = null) { }
             public void BringFromOtherVersion() { throw NoRuntime(); }
             public CaptureResult CaptureOver(string macroFile, CaptureRequest request, out string why) { throw NoRuntime(); }
             public IGameView GameViewOf(string macroFile, out string why) { GameViewRequests++; why = "Jogo não está aberto"; return null; }
             public bool UseFlow(string path, out string why) { throw NoRuntime(); }
             public bool Rehearse(string path, out string why) { throw NoRuntime(); }
-            public bool RecordRound(string path, out string why) { throw NoRuntime(); }
-            public void OpenRecording(string path, string reactionId, string nodeId, int image) { throw NoRuntime(); }
+            public bool RecordRound(string path, out string why, string target = null, string expectedAfter = null) { throw NoRuntime(); }
+            public void OpenRecording(string path, string reactionId, string nodeId, int image, string expectedAfter) { throw NoRuntime(); }
             public bool RecordForFlow(FlowRecordTarget target, out string why) { throw NoRuntime(); }
             public bool EditMacroFile(string macroFile, string flowPath, string nodeId, string reactionId, out string why) { throw NoRuntime(); }
             public ReactionPick PickInRecording(string path, Reaction working, IWin32Window owner, out string why) { throw NoRuntime(); }

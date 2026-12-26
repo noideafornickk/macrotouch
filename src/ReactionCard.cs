@@ -25,6 +25,7 @@ namespace MacroTouch
         public bool NextMissing;            // the macro it passes to is not in the library
         public bool NextOnce;               // 3.5.15 (D1): the box it passes to runs once, then waits
         public int NextReactions = -1;      // -1: caller has not inspected the branch
+        public string RecoveryProblem;
         public int Step;                    // 3.5.6: its number in the line of steps (0: not a step)
 
         // What a card says of a place it is not told about: the main's, 3.4's.
@@ -55,7 +56,7 @@ namespace MacroTouch
         private string _previewFor;   // 3.5.2: the reaction whose picture is shown
         private readonly IconButton _image = new IconButton { Icon = Icons.Image, Caption = "Trocar a imagem", Role = ButtonRole.Neutral, CaptionFont = Fonts.Control, MenuArrow = true };
         private readonly IconButton _score = new IconButton { Caption = "Precisão", Role = ButtonRole.Neutral, CaptionFont = Fonts.Control, MenuArrow = true };
-        private readonly TextLabel _actCap = new TextLabel { Text = "FAZ", Font = Fonts.Eyebrow, Muted = true, Tag = "muted" };
+        private readonly TextLabel _actCap = new TextLabel { Text = "FAZER", Font = Fonts.Eyebrow, Muted = true, Tag = "muted" };
         private readonly Segmented _act = new Segmented { ItemPadding = 9, Fill = true };
         // 3.5.15: with Rodar macro, the macro itself: its name and steps (a
         // click opens the list to choose another), its steps edited beside it.
@@ -82,6 +83,8 @@ namespace MacroTouch
 
         public event Action PickClicked, LiveClicked, MoreClicked, AdvancedClicked, RemoveClicked;
         public event Action LineEndClicked;   // 3.5.5
+        public event Action PreviewClicked;
+        public bool PreviewEnabled = true;
         public event Action EditMacroClicked, RecordMacroClicked;
         public event Action<string> ActChosen, ThenChosen;
         public event Action<int> MinScoreChosen;   // 3.5.15: Precisão, from its menu
@@ -195,7 +198,8 @@ namespace MacroTouch
                 _then.SelectedIndex = chosen;
                 _then.Invalidate();
                 _say.Text = SayFor(r, at, hasRecording);
-                _say.ForeColor = r.IsBad || missing.Length > 0 ? T.Warning : T.TextSecondary;
+                if (!string.IsNullOrEmpty(at.RecoveryProblem)) _say.Text += "\nRecuperação · " + at.RecoveryProblem;
+                _say.ForeColor = r.IsBad || missing.Length > 0 || !string.IsNullOrEmpty(at.RecoveryProblem) ? T.Warning : T.TextSecondary;
                 // 3.5.2: another reaction starts on its first picture; a click on
                 // the photo shows the next ("1 de 2" in its tag).
                 if (_previewFor != r.Id) { _preview.Shown = 0; _previewFor = r.Id; }
@@ -265,6 +269,7 @@ namespace MacroTouch
         {
             if (_r == null) return;
             var m = NewMenu();
+            if (PreviewClicked != null) AppMenu.Add(m, "Prévia desta etapa", Icons.Film, delegate { Raise(PreviewClicked); }, PreviewEnabled).Name = "previewstep";
             AppMenu.Add(m, LineEndCaption, Icons.Copy, delegate { Raise(LineEndClicked); }).Name = "lineend";
             if (_r.Act == "macro") AppMenu.Add(m, "Gravar um macro novo para ela", Icons.Record, delegate { Raise(RecordMacroClicked); }).Name = "recordmacro";
             AppMenu.Separator(m);
@@ -304,8 +309,8 @@ namespace MacroTouch
         {
             var list = new List<KeyValuePair<string, string>>();
             string here = at.Global ? "o que estava rodando" : at.Here.Length > 0 ? "o " + (!plain ? at.Here : at.Path.Length == 0 ? "principal" : "macro") : "";
-            list.Add(new KeyValuePair<string, string>("continue", at.HereWatch && !at.Global ? "Nada (continua esperando)"
-                : here.Length > 0 ? "Nada (segue " + here + ")" : "Nada (segue de onde parou)"));
+            list.Add(new KeyValuePair<string, string>("continue", at.HereWatch && !at.Global ? "Continuar esperando"
+                : here.Length > 0 ? "Continuar com " + here : "Continuar de onde parou"));
             // No "Recomeça" for one looked for everywhere: which macro? (A file
             // with it is refused as damaged: Flow.Damage.) Nor in a "Só olhar":
             // nothing runs there to start again.
@@ -396,7 +401,8 @@ namespace MacroTouch
             else if (r.Then == "stop") then = "o fluxo para.";
             else if (at.HereWatch && !at.Global) then = "o fluxo continua esperando.";
             else then = r.Then == "restart" ? main + " começa do começo." : main + " segue de onde parou.";
-            return does + " e " + then + (r.Off ? " Está desligada: o fluxo não olha por ela." : "");
+            return does + " e " + then + (r.Off ? " Está desligada: o fluxo não olha por ela." : "")
+                + (r.Act == "clicks" && r.Where == "all" ? " Mesmo se a imagem aparecer em outro lugar, o clique fica no ponto gravado." : "");
         }
 
         // ---- layout: one column, the panel's width ----

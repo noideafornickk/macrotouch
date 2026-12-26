@@ -1,6 +1,6 @@
 # Ideias para melhorias do MacroTouch
 
-Atualizado em 23/10/2026, com a implementação assistiva da 3.5.22.
+Atualizado em 09/11/2026, com a preparação manual e escolha de fotos da 3.5.26 em validação local.
 
 Lista aberta para consultar, discutir e ampliar ao longo do tempo. O corte assistivo de I08–I10 foi implementado; os demais itens continuam propostas. A automação da câmera está condicionada às provas de viabilidade. A direção é tornar os macros mais adaptáveis e confiáveis sem complicar a interface.
 
@@ -10,7 +10,7 @@ O [estudo de enquadramento](docs/enquadramento.md) registra implementação, val
 
 ### I08 Referência visual e pequenos ajustes da câmera
 
-Implementado: guardar/substituir/remover a foto e guia transparente no PC. Pendente: captura automática ao começar a gravação e ajuste automático.
+Implementado: guardar/substituir/remover a foto, captura inicial opcional e visualizador Imagem / Passos / Ambos no PC. **Mostrar guia antes de rodar** é uma escolha por macro, com ajuste manual e confirmação de início. Foto e passos ocupam a área gravada; editar reutiliza o editor existente, e trocar a foto é opcional. Na 3.5.26, o olho junto à tecla na pílula abre esse guia, e **Escolher na gravação** permite selecionar uma foto da gravação original quando **Janela > Guardar imagens ao gravar** estiver habilitado. A foto aceita fica no macro mesmo após a limpeza da sequência local. Macros antigos não ganham imagens retroativamente. Pendente: ajuste automático; o quadro mais repetido pode não corresponder ao início e não é escolhido automaticamente.
 
 Guardar a vista desejada e mostrá-la como guia transparente no jogo. Primeiro isso ajuda a reencontrar o ângulo manualmente; depois testar correção automática de pequenos desvios, com personagem e zoom no contexto esperado. Medir o erro perto dos alvos antes de autorizar cliques, preservando confirmação humana na primeira versão ativa.
 
