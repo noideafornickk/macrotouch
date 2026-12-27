@@ -141,6 +141,18 @@ namespace MacroTouch
         public event Action<int, int, bool> KeyLight;       // vk, scan, down
         public event Action<bool, bool> ButtonLight;        // right, down
 
+        // Optional gallery only. The hook emits an active-clock time, never
+        // pixels or a key code. The final Build filters out stray inputs.
+        internal event Action<long> FrameAction;
+        internal event Action FrameStopping;
+        internal MacroFrameTiming FrameTiming { get; private set; }
+
+        private void MarkFrameAction(long at)
+        {
+            var mark = FrameAction;
+            if (mark != null) try { mark(at); } catch { }
+        }
+
         // The app's own keys (vk, MOD_* held): never recorded. Set by the app.
         public Func<int, uint, bool> AppKeyFilter;
 
@@ -244,6 +256,7 @@ namespace MacroTouch
             _lastKeptX = int.MinValue;
             _clock = Stopwatch.StartNew();
             _stoppedAtMs = null;
+            FrameTiming = null;
             _preparingGame = false;
             _pausedMs = 0;
             _chooseFirst = chooseFirst;
@@ -323,6 +336,8 @@ namespace MacroTouch
 
         private void StopHooks()
         {
+            var stop = FrameStopping;
+            if (stop != null) try { stop(); } catch { }
             if (_hook != IntPtr.Zero)
             {
                 Native.UnhookWindowsHookEx(_hook);
@@ -869,6 +884,8 @@ namespace MacroTouch
                     if (!Emulator.ToAndroid(_surface, pt.X, pt.Y, out ax, out ay)) return;
                 }
 
+                if (FrameAction != null && _chooseFirst && _desktop && !right && _downHasClient && _downClient.Contains(ax, ay))
+                    MarkFrameAction(now);
                 if (_chooseFirst) RaiseButton(right, true);
                 if (right)
                 {
@@ -1045,6 +1062,7 @@ namespace MacroTouch
             if (scan == 0) scan = KeyNames.ScanOf(vk);
             var k = new KeyCapture { Vk = vk, Scan = scan, Name = KeyNames.Name(vk, scan), DownMs = Now() };
             _keysDown[vk] = k;
+            if (FrameAction != null && !KeyNames.IsModifier(vk)) MarkFrameAction(k.DownMs);
             var light = KeyLight;
             if (light != null) try { light(vk, scan, true); } catch { }
             if (CountChanged != null) CountChanged(Count);
@@ -1092,6 +1110,7 @@ namespace MacroTouch
         {
             public long T;        // when it starts
             public long End;      // when the next one may start (its pause counts from here)
+            public long MouseUp;  // physical release, even when a tap overlaps a key
             public Step Step;
             public bool Mouse;
             public int Order;
@@ -1122,6 +1141,7 @@ namespace MacroTouch
         private List<Step> Build()
         {
             BuildProblem = null;
+            FrameTiming = null;
             var blocks = new List<RecordingBlock>();
             var orderedKeys = new List<KeyCapture>(_keys);
             orderedKeys.Sort(delegate(KeyCapture a, KeyCapture b)
@@ -1181,7 +1201,7 @@ namespace MacroTouch
                 // A tap consumes no playback time. Subtracting its physical
                 // button-down duration would shorten the key held around it.
                 long end = owner.Keys.Count > 0 ? c.DownMs + s.ActionMs() : c.UpMs;
-                owner.Events.Add(new Event { T = c.DownMs, End = end, Step = s, Mouse = true, Order = order++ });
+                owner.Events.Add(new Event { T = c.DownMs, End = end, MouseUp = c.UpMs, Step = s, Mouse = true, Order = order++ });
             }
 
             foreach (var block in blocks)
@@ -1221,6 +1241,10 @@ namespace MacroTouch
             });
 
             var events = new List<Event>();
+            // Preserve physical times in final step order, before shifting
+            // blocks or rounding playback delays. KeepOnWindow rebuilds this.
+            var timing = FrameAction != null && _stoppedAtMs.HasValue
+                ? MacroFrameTiming.Begin(order, _stoppedAtMs.Value) : null;
             Event previous = null;
             foreach (var block in blocks)
             {
@@ -1238,6 +1262,7 @@ namespace MacroTouch
                         return new List<Step>();
                     }
                     long moved = Math.Max(at, earliest) - e.T;
+                    if (timing != null) timing.Add(e.T, e.Mouse ? e.MouseUp : e.End);
                     e.T += moved;
                     e.End += moved;
                     events.Add(e);
@@ -1270,6 +1295,7 @@ namespace MacroTouch
                 long lastEnd = events[events.Count - 1].End;
                 long stoppedAt = _stoppedAtMs ?? lastEnd;
                 steps[steps.Count - 1].DelayAfterMs = ClampKeyDelay(stoppedAt - lastEnd);
+                if (timing != null && timing.Bind(steps)) FrameTiming = timing;
             }
             return steps;
         }

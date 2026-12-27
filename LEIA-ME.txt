@@ -176,9 +176,12 @@ existente pode ser vista/removida mesmo depois de desvincular a janela.
 Limites: JPEG de 2 MiB, 4096 px por lado, 8 milhões de pixels e 32 pontos por
 referência; permanecem os limites totais de 8 MiB/macro e 24 MiB/fluxo. Uma
 referência inválida é recusada para visualização, sem mudar a execução comum.
-Em Janela, Guardar imagens ao gravar oferece uma foto inicial e guarda até
-uma imagem por segundo durante a gravação manual dos passos no PC. Captura a
-área do jogo escolhido, com ele em foco, sem fotografar a área de trabalho
+Em Janela, Guardar imagens ao gravar oferece uma foto inicial e tenta guardar
+uma foto por segundo durante a gravação manual dos passos no PC. Também pode
+guardar fotos perto dos cliques esquerdos e das teclas, junto com os horários
+originais das ações. Em janelas grandes ou se o PC estiver ocupado, pode
+haver menos fotos. Eventos rápidos ainda podem ficar entre duas imagens.
+Captura a área do jogo escolhido, com ele em foco, sem fotografar a área de trabalho
 inteira. O que estiver sobre o jogo pode aparecer na foto. O cache reutiliza os
 limites de 20 minutos, fila e disco das gravações; pode expirar pela retenção
 em Ao rodar > Gravações. A foto escolhida fica incorporada ao macro e continua

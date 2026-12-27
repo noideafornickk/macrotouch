@@ -10,11 +10,12 @@ namespace MacroTouch
     public partial class MainForm
     {
         private MacroFrameRecording _macroFrames;
+        private MacroFrameSampler _macroFrameSampler;
         private Timer _macroFramesTimer;
         private IntPtr _macroFramesWindow;
         private uint _macroFramesPid;
         private Size _macroFramesSize;
-        private int _macroFramesGeneration;
+        private volatile int _macroFramesGeneration;
         private volatile bool _macroFrameBusy;
         private sealed class FrameSave
         {
@@ -59,47 +60,86 @@ namespace MacroTouch
                 return;
             }
             _macroFrames = recorder; _macroFramesWindow = hwnd; _macroFramesPid = state.ProcessId; _macroFramesSize = size;
-            using (var image = first.Decode()) recorder.Feed(Pixels.FromBitmap(image), 0);
-            _macroFramesTimer = new Timer { Interval = RoundRecorder.EveryMs };
+            using (var image = first.Decode()) recorder.Offer(Pixels.FromBitmap(image), 0, false);
+            _macroFrameSampler = new MacroFrameSampler(recorder, size);
+            _recorder.FrameAction += _macroFrameSampler.Press;
+            _recorder.FrameStopping += StopFrameSampling;
+            _recorder.StateChanged += OnFrameFocusChanged;
+            // A cheap clock tick can retry a regular photo crossed by input.
+            // ShouldCapture gates all window inspection and pixel work.
+            _macroFramesTimer = new Timer { Interval = Math.Min(250, _macroFrameSampler.Interval) };
             _macroFramesTimer.Tick += delegate { CaptureMacroFrame(); };
             _macroFramesTimer.Start();
+        }
+
+        private void StopFrameSampling()
+        {
+            // Stop can precede CloseMacroFrames by a whole save dialog.
+            _macroFramesGeneration++;
+            if (_macroFramesTimer != null) _macroFramesTimer.Stop();
+            if (_macroFrameSampler != null)
+            {
+                _macroFrameSampler.FlushBefore();
+                _macroFrameSampler.Pause();
+            }
+        }
+
+        private void OnFrameFocusChanged()
+        {
+            // Active time freezes in the background. Invalidate in-flight
+            // and buffered pixels even if focus returns within the same ms.
+            if (_recorder.GameInFront || _macroFrameSampler == null) return;
+            _macroFramesGeneration++;
+            _macroFrameSampler.Pause();
         }
 
         private void CaptureMacroFrame()
         {
             var recorder = _macroFrames;
-            if (!_recording || recorder == null) return;
+            var sampler = _macroFrameSampler;
+            if (!_recording || recorder == null || sampler == null) return;
+            long at = _recorder.ElapsedMs;
+            recorder.CheckClock(at);
             if (!recorder.Accepting)
             {
                 if (_macroFramesTimer != null) _macroFramesTimer.Stop();
+                sampler.Pause();
                 _recordNote = "As imagens da gravação pararam: " + (recorder.Status.Limit ?? "limite do cache") + ". Os passos continuam sendo gravados.";
                 _recordNoteUntil = Environment.TickCount + 8000;
                 RefreshRecordingLine();
                 return;
             }
             if (_macroFrameBusy || !_recorder.GameInFront) return;
+            if (!sampler.ShouldCapture(at)) return;
             var hwnd = _macroFramesWindow; var pid = _macroFramesPid; var size = _macroFramesSize;
             var before = FrameWindowState(hwnd);
-            if (!RecordingFrameWindowMatches(before, pid, size)) return;
+            if (!RecordingFrameWindowMatches(before, pid, size)) { sampler.Failed(at); return; }
             var exclusion = new MacroFrameExclusion(before.Client);
-            if (!exclusion.Ready) { exclusion.Dispose(); return; }
+            if (!exclusion.Ready) { exclusion.Dispose(); sampler.Failed(at); return; }
             int generation = _macroFramesGeneration;
-            long at = _recorder.ElapsedMs;
+            sampler.FlushBefore();
+            var buffer = sampler.TakeBuffer();
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            long anchor = _recorder.ElapsedMs;
             _macroFrameBusy = true;
             // Only the native screen grab happens here. UI/window enumeration
             // stays on the UI thread; hooks and the writer never capture it.
             Task.Run(delegate
             {
                 Pixels picture = null;
+                long began = anchor, finished = anchor;
                 try
                 {
-                    Native.TryDwmFlush();
+                    if (exclusion.Changed) Native.TryDwmFlush();
                     var start = FrameWindowState(hwnd);
-                    if (RecordingFrameWindowMatches(start, pid, size) && start.Client == before.Client)
+                    if (generation == _macroFramesGeneration && recorder.Accepting &&
+                        RecordingFrameWindowMatches(start, pid, size) && start.Client == before.Client)
                     {
-                        Point origin; Pixels made;
-                        if (new DesktopGameView(delegate { return hwnd; }).Grab(out made, out origin) && origin == before.Client.Location)
+                        Pixels made;
+                        began = anchor + clock.ElapsedMilliseconds;
+                        if (DesktopGameView.GrabClient(start.Client, buffer, out made))
                         {
+                            finished = anchor + clock.ElapsedMilliseconds;
                             var after = FrameWindowState(hwnd);
                             if (RecordingFrameWindowMatches(after, pid, size) && after.Client == before.Client) picture = made;
                         }
@@ -110,9 +150,11 @@ namespace MacroTouch
                 if (!TryPost(delegate
                 {
                     _macroFrameBusy = false;
-                    if (_recording && generation == _macroFramesGeneration && ReferenceEquals(_macroFrames, recorder) &&
-                        _recorder.GameInFront && RecordingFrameWindowMatches(FrameWindowState(hwnd), pid, size) && picture != null)
-                        recorder.Feed(picture, at);
+                    if (!_recording || generation != _macroFramesGeneration || !ReferenceEquals(_macroFrames, recorder)) return;
+                    var current = FrameWindowState(hwnd);
+                    if (!_recorder.GameInFront || !RecordingFrameWindowMatches(current, pid, size) ||
+                        current.Client != before.Client || picture == null) { sampler.Failed(_recorder.ElapsedMs); return; }
+                    sampler.Complete(picture, began, finished, clock.ElapsedMilliseconds);
                 })) _macroFrameBusy = false;
             });
         }
@@ -139,6 +181,15 @@ namespace MacroTouch
             if (_macroFramesTimer != null) { _macroFramesTimer.Stop(); _macroFramesTimer.Dispose(); _macroFramesTimer = null; }
             var recorder = _macroFrames; _macroFrames = null;
             _macroFramesWindow = IntPtr.Zero; _macroFramesPid = 0; _macroFramesSize = Size.Empty;
+            if (_macroFrameSampler != null)
+            {
+                _recorder.FrameAction -= _macroFrameSampler.Press;
+                _recorder.FrameStopping -= StopFrameSampling;
+                _recorder.StateChanged -= OnFrameFocusChanged;
+                if (macro != null && recorder != null)
+                    recorder.Timing = _recorder.FrameTiming;
+                _macroFrameSampler = null;
+            }
             if (recorder == null) return;
             QueueFrameSave(recorder, macro, path);
         }
@@ -233,6 +284,7 @@ namespace MacroTouch
         private sealed class MacroFrameExclusion : IDisposable
         {
             private readonly List<IntPtr> _changed = new List<IntPtr>();
+            internal bool Changed { get { return _changed.Count > 0; } }
             private readonly uint _ownerPid;
             internal bool Ready = true;
             internal MacroFrameExclusion(Rectangle target)

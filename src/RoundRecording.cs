@@ -16,7 +16,7 @@ namespace MacroTouch
     // built on the photos, calmly, instead of on the live game. The photos
     // stay on this PC, in a folder of their own beside Macros and Fluxos.
 
-    // One second of the recording.
+    // One sample. Manual macro recordings can include sub-second samples.
     public sealed class RecordingShot
     {
         public int T { get; set; }     // ms since the recording started
@@ -56,6 +56,8 @@ namespace MacroTouch
         public string AppProcess { get; set; }
         public int ReferenceWidth { get; set; }
         public int ReferenceHeight { get; set; }
+        // Optional local evidence, never part of a playable/exported macro.
+        public MacroFrameTiming ActionTiming { get; set; }
         public string Started { get; set; }       // local time, "2026-09-25 10:32:15"
         public string Ended { get; set; }         // "" while it records (or when the app closed during it)
         public string LastUsed { get; set; }      // recorded or opened: what "sem uso há N dias" counts from
@@ -184,6 +186,7 @@ namespace MacroTouch
             if (Target != "desktop" && Target != "emulator") Target = "";
             AppName = Flow.Clean(AppName, 120);
             Purpose = Purpose == MacroFrameRecording.Purpose ? Purpose : "";
+            if (ActionTiming != null && (Purpose.Length == 0 || !ActionTiming.Valid())) ActionTiming = null;
             AppProcess = Flow.Clean(AppProcess, 128);
             if (ReferenceWidth < 0) ReferenceWidth = 0;
             if (ReferenceHeight < 0) ReferenceHeight = 0;
@@ -748,6 +751,7 @@ namespace MacroTouch
         {
             public Pixels Picture;
             public int T;
+            public bool Extra;
         }
 
         public sealed class Status
@@ -773,11 +777,21 @@ namespace MacroTouch
         private bool _finishCalled;
         internal string FinishError { get; private set; }
         internal bool WriteFailed { get; private set; }
-        // The flow's thread only.
+        // Single producer. Extra samples never move the regular deadline.
         private long _nextDue;
+        private long _lastQueued = -1;
+        private int _extras;
+        internal const int MaxMacroExtras = 300;
+        internal const long ExtraBudget = 64L * 1024 * 1024;
+        private volatile bool _crowded, _extraBudgetSpent;
+        internal bool CanSampleExtra
+        {
+            get { return _accepting && !_crowded && !_extraBudgetSpent && _extras < MaxMacroExtras && _rec.Purpose == MacroFrameRecording.Purpose; }
+        }
         private long _lastSkippedSecond = -1;
         // The writer only.
         private Pixels _lastSaved;
+        private long _extraBytes;
         private int _lastFile;
         private byte[] _lastGrid;
         private readonly List<double> _usual = new List<double>();
@@ -886,12 +900,28 @@ namespace MacroTouch
         // this one was.
         public bool Feed(Pixels picture, long atMs)
         {
+            return Enqueue(picture, atMs, false);
+        }
+
+        internal bool FeedMacroExtra(Pixels picture, long atMs)
+        {
+            if (!CanSampleExtra || atMs <= _lastQueued || atMs >= _nextDue ||
+                picture == null || picture.Width != _rec.ReferenceWidth || picture.Height != _rec.ReferenceHeight) return false;
+            return Enqueue(picture, atMs, true);
+        }
+
+        private bool Enqueue(Pixels picture, long atMs, bool extra)
+        {
             if (picture == null || !_accepting || atMs < 0) return false;
             if (atMs >= LimitMs) { StopBy(TimeReason()); return false; }
-            if (atMs < _nextDue) return false;
-            lock (_gate)
+            if (!extra && atMs < _nextDue) return false;
+            if (!Monitor.TryEnter(_gate, extra ? 0 : Timeout.Infinite)) return false;
+            try
             {
                 if (_closing || !_accepting) return false;
+                // Leave a slot for the next regular picture. Optional misses
+                // are not skipped seconds and never delay the producer.
+                if (extra && _queue.Count >= QueueLimit - 1) return false;
                 if (_queue.Count >= QueueLimit)
                 {
                     // The disk is behind: this second is tried again on the
@@ -900,10 +930,14 @@ namespace MacroTouch
                     if (second != _lastSkippedSecond) { _lastSkippedSecond = second; _rec.Skipped++; }
                     return false;
                 }
-                _queue.Enqueue(new Item { Picture = picture, T = (int)atMs });
+                _queue.Enqueue(new Item { Picture = picture, T = (int)atMs, Extra = extra });
+                _crowded = _queue.Count >= QueueLimit - 1;
                 Monitor.PulseAll(_gate);
             }
-            _nextDue = (atMs / EveryMs + 1) * EveryMs;
+            finally { Monitor.Exit(_gate); }
+            _lastQueued = atMs;
+            if (extra) _extras++;
+            else _nextDue = (atMs / EveryMs + 1) * EveryMs;
             return true;
         }
 
@@ -969,6 +1003,7 @@ namespace MacroTouch
                     while (_queue.Count == 0 && !_closing) Monitor.Wait(_gate);
                     if (_queue.Count == 0) break;
                     item = _queue.Dequeue();
+                    _crowded = _queue.Count >= QueueLimit - 1;
                 }
                 try { Write(item); }
                 catch (Exception ex)
@@ -981,6 +1016,7 @@ namespace MacroTouch
 
         private void Write(Item item)
         {
+            if (item.Extra && _extraBudgetSpent) return;
             var before = BeforeWriteForTests;
             if (before != null) before();
             var p = item.Picture;
@@ -990,6 +1026,13 @@ namespace MacroTouch
             if (!same)
             {
                 long free = FreeSpace(_rec.Folder);
+                // Leave the remaining space for normal recording. The
+                // extra budget counts complete JPEG + thumbnail pairs.
+                if (item.Extra && free >= 0 && free < MinFreeToStart)
+                {
+                    _extraBudgetSpent = true;
+                    return;
+                }
                 if (free >= 0 && free < MinFreeToGoOn)
                 {
                     StopBy("o disco ficou quase cheio (" + Megabytes(free) + " livres)", true);
@@ -1008,6 +1051,11 @@ namespace MacroTouch
                 added += SaveJpeg(p, Path.Combine(_rec.Folder, RoundRecording.PhotoName(file)), PhotoQuality);
                 var small = p.Resize(Math.Max(1, p.Width / ThumbFactor), Math.Max(1, p.Height / ThumbFactor));
                 added += SaveJpeg(small, Path.Combine(_rec.Folder, RoundRecording.ThumbName(file)), ThumbQuality);
+                if (item.Extra)
+                {
+                    _extraBytes += added;
+                    if (_extraBytes >= ExtraBudget) _extraBudgetSpent = true;
+                }
                 _lastSaved = p;
                 _lastFile = file;
                 lock (_gate) { _latest = small; _latestVersion++; }
@@ -1064,6 +1112,11 @@ namespace MacroTouch
         // when the last index could not be committed and read back whole.
         public RoundRecording Finish(string reason, DateTime now)
         {
+            return Finish(reason, now, null);
+        }
+
+        internal RoundRecording Finish(string reason, DateTime now, MacroFrameTiming timing)
+        {
             lock (_gate)
             {
                 if (_finishCalled) return _finished;
@@ -1083,6 +1136,8 @@ namespace MacroTouch
                 any = _rec.Shots.Count > 0;
                 if (any)
                 {
+                    if (_rec.Purpose == MacroFrameRecording.Purpose && timing != null && timing.Valid())
+                        _rec.ActionTiming = timing;
                     _rec.Ended = RoundRecording.TimeText(now);
                     _rec.LastUsed = _rec.Ended;
                     _rec.EndReason = _limit ?? Flow.Clean(reason, 160);
