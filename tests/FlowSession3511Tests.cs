@@ -65,22 +65,25 @@ namespace MacroTouch.Tests
         {
             WithLiveGame358(true, delegate(MainForm form, QuietForm game, ScriptedView view)
             {
-                string chosen = MacroLibrary.PathFor("posicionamento 1");
+                string chosen = SaveMacro(StepsMacro("emulador escolhido 3511", "emulator"), "emulador escolhido 3511");
+                NoAdbCheck3518(form);
                 InvokeForm(form, "LoadIntoSelected", new[] { typeof(string) }, chosen);
                 var original = Slot(form, 0);
                 var player = original.GetType().GetField("Player").GetValue(original);
                 var originalMacro = original.GetType().GetField("Macro").GetValue(original);
                 string path = FlowLibrary.Save(LiveFlow358("posicionamento 1.json"), "Sessao independente");
                 var host = (IPageHost)form;
-                // A prepared flow's destination is not the Controle mode.
-                // Exercise that distinction in the actual production setting.
-                host.Settings.Target = "emulator";
-                host.PrepareFlow(path);
+                var page = (FlowsPage)PageOf(form, "fluxos");
+                page.OpenOn(path, null, false);
+                GoTo(form, "fluxos");
+                PumpFor(60);
                 var settingsBefore = Settings.Load();
-                string why;
-                Assert(host.RunFlow(path, out why), "fluxo recusado: " + why);
+                Equal("emulator", settingsBefore.Target, "o Controle de partida não era o emulador");
+                ClickControl(page.RunButton);
                 Unseen358(form);
                 Assert(PumpUntil(delegate { return host.FlowIsRunning(path); }, 3000), "fluxo nao iniciou");
+                Equal("controle", FormField<string>(form, "_page"), "rodar o fluxo não voltou ao Controle");
+                Equal("emulator", host.Settings.Target, "a troca de página gravou o destino temporário do fluxo");
                 var runningSession = Slot(form, 0);
                 InvokeForm(form, "ReturnFlowSession", new[] { typeof(bool) }, false);
                 Assert(ReferenceEquals(runningSession, Slot(form, 0)) && host.FlowIsRunning(path), "a limpeza de uma espera devolveu uma sessao ainda rodando");
@@ -101,6 +104,7 @@ namespace MacroTouch.Tests
                 Equal(chosen, host.SlotPath(0), "fim perdeu escolha do Controle");
                 Equal(0, (int)typeof(MainForm).GetProperty("CurrentModeIndex", Any358).GetValue(form, null), "fim nao devolveu modo visual do Controle");
                 Assert(form.FlowResultForTests != null, "sessao perdeu resultado");
+                DeleteMacros("emulador escolhido 3511");
             });
         }
 
@@ -199,15 +203,22 @@ namespace MacroTouch.Tests
                     InvokeForm(form, "LoadIntoSelected", new[] { typeof(string) }, chosen);
                     var original = Slot(form, 0);
                     var host = (IPageHost)form;
-                    string why;
-                    Assert(host.RunFlow(path, out why), "pedido recusado: " + why);
+                    var page = (FlowsPage)PageOf(form, "fluxos");
+                    page.OpenOn(path, null, false);
+                    GoTo(form, "fluxos");
+                    PumpFor(60);
+                    Equal("desktop", host.Settings.Target, "o Controle de partida não era o PC");
+                    ClickControl(page.RunButton);
                     Assert(FormField<int[]>(form, "_playProbe")[0] != 0, "teste nao chegou na espera ADB");
+                    Equal("desktop", host.Settings.Target, "a espera passou o Controle para o emulador");
                     Equal(chosen, host.SlotPath(0), "espera trocou escolha do Controle");
                     SendMessage(form.Handle, Native.WM_HOTKEY, (IntPtr)HotkeyManager.IdPlay, IntPtr.Zero);
                     Assert(ReferenceEquals(original, Slot(form, 0)), "cancelamento nao devolveu referencia");
                     gate.Set(); PumpFor(600);
                     Assert(!host.FlowIsRunning(path), "resposta tardia iniciou fluxo cancelado");
                     Equal(chosen, host.SlotPath(0), "resposta tardia trocou escolha");
+                    Equal("desktop", host.Settings.Target, "a resposta tardia trocou o destino");
+                    Equal("desktop", Settings.Load().Target, "a espera guardou o destino temporário no disco");
                     form.Hide();
                 }
             }

@@ -23,6 +23,8 @@ namespace MacroTouch.Tests
             Run("3.6 Controle: menus com o que cada lado permite, sem corte", TestControlMenus36);
             Run("3.6 Controle: o aviso de recusa fica até um clique; o de algo feito some sozinho", TestControlNotice36);
             Run("3.6 Controle: sem o emulador, a causa e duas saídas; ele responde e o aviso sai", TestEmulatorRefusal36);
+            Run("3.6 Controle: Procurar de novo no lado do emulador com o PC selecionado", TestOtherSideRetry36);
+            RegisterControlRecording36Tests();
             Run("3.6 Controle: minutos de um em um até 5, depois de cinco em cinco", TestMinuteSteps36);
             Run("3.6 Controle: Como rodar cabe em toda situação, nas larguras que ele tem", TestRunPaneFits36);
             Run("3.6 Controle: o fluxo parado e rodando, com as telas, as respostas e o caminho", TestFlowNow36);
@@ -326,6 +328,13 @@ namespace MacroTouch.Tests
                     Equal("rename,copy,export,clear", MenuNow36(form), "o ⋯ de um macro só");
                     Do36(form, "OpenPhotoMenu");
                     Equal("frames-,take", MenuNow36(form), "a foto do jogo, sem fotos da gravação e sem foto");
+                    SlotMacro36(form, 0).FrameRecordingId = Guid.NewGuid().ToString("N");
+                    Do36(form, "OpenPhotoMenu");
+                    var photos = FormField<ContextMenuStrip>(form, "_fullMenu").Items["frames"];
+                    Assert(!photos.Enabled && photos.AccessibleDescription.Contains("abrir as fotos"),
+                        "uma galeria perdida foi descrita como uma gravação sem fotos");
+                    MenuNow36(form);
+                    SlotMacro36(form, 0).FrameRecordingId = "";
                     Do36(form, "AddSecondSlot");
                     ClickControl(Side36(form, 0).Acts); PumpFor(20);
                     Equal("swap,rename,edit,again,copy,export,clear", MenuNow36(form), "o ⋯ de um dos dois lados");
@@ -361,8 +370,10 @@ namespace MacroTouch.Tests
                     Assert(OwnVisibleState(notice) && notice.Text == "Cópia salva. Ficou na Biblioteca.", "o aviso não apareceu: " + notice.Text);
                     Assert(notice.Good && timer.Enabled, "o aviso de algo feito não vai embora sozinho");
                     // Refused: it stays until it is clicked.
+                    InvokeForm(form, "SayFull", new[] { typeof(string) }, "Uma mensagem passageira.");
                     SaidByForm36(form, "Não consegui salvar", theme.Warning, "O disco está cheio.");
                     Assert(OwnVisibleState(notice) && !notice.Good && !timer.Enabled, "o aviso de recusa some sozinho");
+                    StringContains(notice.Text, "O disco está cheio.", "o aviso anterior escondeu a falha");
                     Assert(notice.CutReport() == null, "o aviso ficou cortado: " + notice.CutReport());
                     ClickControl(notice); PumpFor(20);
                     Assert(!OwnVisibleState(notice), "o clique não fechou o aviso");
@@ -374,6 +385,20 @@ namespace MacroTouch.Tests
                     // Said again later, it is news again.
                     SaidByForm36(form, "Não consegui salvar", theme.Warning, "O disco está cheio.");
                     Assert(OwnVisibleState(notice), "a mesma recusa, de novo, ficou muda");
+                    ClickControl(notice);
+                    InvokeForm(form, "SetStatus", new[] { typeof(string), typeof(Color) }, "Não consegui salvar", theme.Warning);
+                    Assert(OwnVisibleState(notice) && !timer.Enabled, "repetir a mesma falha depende de mudar o detalhe");
+                    InvokeForm(form, "SayFull", new[] { typeof(string) }, "Dica do Controle");
+                    StringContains(notice.Text, "Não consegui salvar", "uma dica transitória escondeu uma falha de gravação");
+                    Do36(form, "AddSecondSlot");
+                    InvokeForm(form, "SelectSlot", new[] { typeof(int) }, 0);
+                    AddStepInMemory(form, 0);
+                    using (HoldFile(pc))
+                        Assert(!(bool)InvokeForm(form, "SaveSlot", new[] { typeof(int) }, 0), "o arquivo bloqueado foi alterado");
+                    Assert(OwnVisibleState(notice) && !timer.Enabled && notice.Parent == Side36(form, 0),
+                        "sem o aviso de falha no lado afetado");
+                    StringContains(notice.Text, "Não consegui salvar", "a gravação no disco falhou sem aviso");
+                    Assert((bool)InvokeForm(form, "SaveSlot", new[] { typeof(int) }, 0), "o arquivo liberado não foi salvo");
                 });
             }
             finally { DeleteMacros("controle36-pc"); }
@@ -417,6 +442,43 @@ namespace MacroTouch.Tests
                 });
             }
             finally { DeleteMacros("controle36-emu"); }
+        }
+
+        private static void TestOtherSideRetry36()
+        {
+            string pc = SaveMacro(BoundMacro3518("controle36-pc"), "controle36-pc");
+            string emu = SaveMacro(StepsMacro("controle36-emu", "emulator"), "controle36-emu");
+            var before = Emulator.PlayersForTests;
+            int calls = 0;
+            try
+            {
+                Emulator.PlayersForTests = delegate
+                {
+                    System.Threading.Interlocked.Increment(ref calls);
+                    return new List<Emulator.Player>();
+                };
+                WithWide3518(Laptop3518, delegate(MainForm form)
+                {
+                    SupplyChipAdb(form);
+                    Load36(form, pc);
+                    Do36(form, "AddSecondSlot");
+                    Load36(form, emu);
+                    InvokeForm(form, "SelectSlot", new[] { typeof(int) }, 0);
+                    SetSlot358(Slot(form, 1), "RefusedWhy", "BlueStacks fechado");
+                    Do36(form, "RefreshAll");
+                    var pane = Side36(form, 1);
+                    Equal("Procurar de novo", pane.Shown.First, "falta a ação de retomar a busca");
+                    int old = calls;
+                    SetField(typeof(MainForm), form, "_emuChecking", false);
+                    ClickControl(pane.First);
+                    Assert(PumpUntil(delegate { return calls > old && !FormField<bool>(form, "_emuChecking") && !FormField<bool>(form, "_emuAsked"); }, 4000),
+                        "a busca no outro lado não completou");
+                    Equal(0, FormField<int>(form, "_sel"), "a consulta trocou a seleção do Controle");
+                    Equal("Procurar de novo", pane.Shown.First, "o botão ficou preso no estado de busca");
+                    Equal("BlueStacks fechado", FormField<string>(form, "_emuChipText"), "a resposta do emulador se perdeu");
+                });
+            }
+            finally { Emulator.PlayersForTests = before; DeleteMacros("controle36-pc", "controle36-emu"); }
         }
 
         private static void TestMinuteSteps36()
@@ -686,6 +748,15 @@ namespace MacroTouch.Tests
 
         private static void TestWelcomeKeys36()
         {
+            WithWide3518(Laptop3518, delegate(MainForm form)
+            {
+                var welcome = FormField<ControlWelcome>(form, "fullWelcome");
+                FormField<HotkeyManager>(form, "_hotkeys").UnregisterAll();
+                Do36(form, "RefreshAll");
+                Equal("Trocar as teclas", welcome.Keys.Caption, "o início ofereceu teclas indisponíveis");
+                StringContains(welcome.AccessibleDescription, "Aperte Gravar", "a tecla de gravar não estava registrada");
+                StringContains(welcome.AccessibleDescription, "Aperte Rodar", "a tecla de rodar não estava registrada");
+            });
             using (var host = new QuietForm { ClientSize = new Size(1200, 800) })
             using (var w = new ControlWelcome())
             {
@@ -731,7 +802,10 @@ namespace MacroTouch.Tests
                 {
                     sheet.Show(); PumpFor(60);
                     CheckLayout(sheet, "folha de fotografar" + (i.Only.HasValue ? ", um cartão" : ""));
-                    sheet.AnswerForTests(way);
+                    var visible = AnswerSheet36(sheet, way);
+                    bool main = way == i.MainTitle && i.Only != false;
+                    Assert(Array.IndexOf(visible, main ? i.MainNote : i.MeNote) >= 0, "faltou a nota do cartão selecionado");
+                    Assert(Array.IndexOf(visible, main ? i.MeNote : i.MainNote) < 0, "a nota do outro cartão ficou visível");
                     return sheet.Choice;
                 }
             };
@@ -755,7 +829,10 @@ namespace MacroTouch.Tests
                     sheet.Show(); PumpFor(60);
                     Equal(only, sheet.MainChosen, "quem joga foi escolhido antes");
                     Assert(OwnVisibleState(PageField<Control>(sheet, "_main")) == only && OwnVisibleState(PageField<Control>(sheet, "_me")) == !only, "o outro cartão ficou na folha");
+                    AnswerSheet36(sheet, only ? "Eu jogo" : i.MainTitle);
+                    Equal(-1, sheet.Choice, "a opção oculta pôde iniciar");
                 }
+                Equal(only ? 2 : 1, answer(i, only ? i.MainTitle : "Eu jogo"), "iniciar pelo único cartão disponível");
             }
         }
     }

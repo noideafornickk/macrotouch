@@ -27,14 +27,26 @@ namespace MacroTouch
             _editHistorySignature = signature;
         }
 
-        private void RecordFlowEdit(Flow before, Flow after)
+        private bool ConfirmWithoutHistory()
+        {
+            return Host.Ask(new ChoiceSpec
+            {
+                Context = AskContext,
+                Title = "Salvar sem poder desfazer?",
+                Message = "Esta mudança não cabe no histórico. Se salvar, as edições anteriores desta sessão também não poderão ser desfeitas.",
+                Buttons = new[] { "Cancelar", "Salvar sem desfazer" },
+                Roles = new[] { ButtonRole.Neutral, ButtonRole.Danger }
+            }) == 1;
+        }
+
+        private void RecordFlowEdit(FlowEditHistory.Entry edit, Flow after)
         {
             // Saving the flow succeeded. A history failure must never turn it
             // into a claimed save failure or keep an undo for an older file.
             try
             {
                 string why;
-                _editHistory.Record(before, after, out why);
+                _editHistory.RecordSaved(edit, out why);
                 _editHistoryNote = why;
                 _editHistorySignature = FlowEditHistory.Signature(after);
             }

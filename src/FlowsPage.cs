@@ -225,14 +225,12 @@ namespace MacroTouch
         // again (what was saved there shows at once), the view kept as it was.
         public void ShowAgain(string flowPath, string reactionId)
         {
-            _selectPath = null;
+            _selectPath = flowPath;
             _editOnEnter = false;
-            // A screen taught to a recovery: its page stays, and lists it.
-            if (_teaching && _options != null) reactionId = _options.ReactionId;
             if (reactionId != null) { _selectReaction = reactionId; _selectNode = null; _selectMain = false; }
-            Reload(flowPath);
+            try { Reload(flowPath); }
+            finally { _selectPath = null; }
         }
-        private bool _teaching;   // the photos' window is open for a screen of a recovery
 
         public override void EnterPage()
         {
@@ -268,11 +266,14 @@ namespace MacroTouch
 
         public override bool CanLeavePage() { return ResolveDraft(); }
 
+        internal bool IsShowing(string path)
+        {
+            return !_listFailed && _flow != null && Same(_flowPath, path);
+        }
+
         public void ShowPart(string flowPath, string nodeId, string reactionId)
         {
-            if (!ResolveDraft()) return;
-            Select(flowPath, reactionId);
-            if (_flow == null) return;
+            if (!IsShowing(flowPath) || !ResolveDraft()) return;
             if (!string.IsNullOrEmpty(reactionId)) ChooseReaction(reactionId);
             else if (!string.IsNullOrEmpty(nodeId)) ChooseNode(nodeId);
             else ChooseMain();
@@ -313,6 +314,13 @@ namespace MacroTouch
             List<FlowEntry> rows;
             bool retry = _listFailed;
             _listFailed = !FlowLibrary.TryAll(out rows, out error);
+            // An explicit handoff (e.g. Preview in Biblioteca) is for this
+            // file only. It can disappear even after the caller checked it.
+            if (!_listFailed && !string.IsNullOrEmpty(_selectPath) && !rows.Exists(e => Same(e.Path, _selectPath)))
+            {
+                _listFailed = true;
+                error = "O fluxo escolhido não está mais disponível.";
+            }
             if (_listFailed)
             {
                 if (_flows.Count > 0) Tell(error + " Abra a lista novamente para tentar de novo.");
@@ -394,7 +402,13 @@ namespace MacroTouch
             if (damaged != null) Say(damaged + " O MacroTouch não roda nem conserta um fluxo assim.");
             Fill();
             // A missing macro must never silently route the flow key to Controle.
-            Host.PrepareFlow(_flowPath);
+            if (_flow == null && !string.IsNullOrEmpty(_selectPath))
+            {
+                _listFailed = true;
+                ForgetOpen();
+                if (damaged == null) Tell("Não consegui abrir o fluxo escolhido. Atualize a lista e tente novamente.");
+            }
+            else Host.PrepareFlow(_flowPath);
             // Reloading the same flow can close its Limits row or change the
             // inspector height. Those changes must not move the focal point.
             if (!other && _flow != null) _map.RestoreViewport(viewport);
@@ -810,18 +824,20 @@ namespace MacroTouch
             var cut = new RectangleF(0, 0, 1, 1);
             float aspect = 16f / 9f;
             string from = "";
-            if (r.HasImage)
+            int picture = _walk == null || !r.HasImage ? 0 : _walk.FirstUsableImage(r);
+            if (r.HasImage && picture >= 0)
             {
-                var im = r.Images[0];
+                var im = r.Images[picture];
                 // Its picture, by what it is (the same picture is decoded once).
-                thumb = _images.Get(im.Png ?? "", delegate { return ReactionPhoto.PieceOf(r); });
+                thumb = _images.Get(im.Png ?? "", delegate { return ReactionPhoto.PieceOf(r, picture); });
                 // 3.3.1: the whole screen it was cut from, the cut marked on it.
                 if (im.RefW > 0 && im.RefH > 0)
                 {
                     aspect = im.RefW / (float)im.RefH;
                     cut = ReactionPhoto.CutOf(im);
                 }
-                if (_rec != null && r.SourceRecording == _rec.Id && r.SourceMs >= 0 && _rec.Shots.Count > 0)
+                // The recording and time belong exclusively to the first cut.
+                if (picture == 0 && _rec != null && r.SourceRecording == _rec.Id && r.SourceMs >= 0 && _rec.Shots.Count > 0)
                 {
                     var rec = _rec;
                     int shot = rec.ShotAt(r.SourceMs);
@@ -831,7 +847,7 @@ namespace MacroTouch
                     });
                     from = "foto de " + MainForm.TakeClock(r.SourceMs);
                 }
-                else from = string.IsNullOrEmpty(r.SourceRecording) ? "capturada no jogo" : "de uma rodada anterior";
+                else from = picture > 0 ? "foto " + (picture + 1) : string.IsNullOrEmpty(r.SourceRecording) ? "capturada no jogo" : "de uma rodada anterior";
             }
             var here = string.IsNullOrEmpty(nodeId) ? null : _flow.FindNode(nodeId);
             bool waits = here != null && here.IsWatch;
@@ -1816,9 +1832,21 @@ namespace MacroTouch
                 // writer would call it a damaged flow).
                 refused = Fits(f);
                 if (refused != null) return false;
+                // Check the exact snapshots before saving. Cancel leaves both
+                // the existing undo stack and the file untouched.
+                var edit = _editHistory.Prepare(historyBefore, f.Sanitized());
+                if (!_editHistory.Fits(edit))
+                {
+                    if (!ConfirmWithoutHistory()) return false;
+                    if (!edit.MatchesBefore(Flow.Load(_flowPath)))
+                    {
+                        Tell("O fluxo mudou durante a confirmação. Abra-o outra vez antes de editar.");
+                        return false;
+                    }
+                }
                 FlowLibrary.SaveOver(f, _flowPath);
                 _flow = f;
-                RecordFlowEdit(historyBefore, f);
+                RecordFlowEdit(edit, f);
                 foreach (var n in f.AllNodes())
                     if (!beforeNodes.Contains(n.Id)) { _newNodeToReveal = n.Id; break; }
                 return true;
@@ -2028,7 +2056,7 @@ namespace MacroTouch
             return said.Count == 1 ? said[0] : string.Join(", ", said.GetRange(0, said.Count - 1).ToArray()) + " e " + said[said.Count - 1];
         }
 
-        private const string UndoBrings = " Desfazer traz tudo de volta.";
+        private const string UndoBrings = " Se a edição não couber no histórico, você será avisado antes de salvar.";
 
         // Asked before what comes after a reaction leaves the flow with its
         // new Depois. True: go on.
@@ -2330,10 +2358,16 @@ namespace MacroTouch
             {
                 if (!IsDisposed && _flow != null && Same(path, _flowPath)) AddLiveAt(nodeId, expectedAfter != null, afterId, everywhere, teach);
             };
+            if (_rec == null && Teaches(teach))
+            {
+                // This is still the same edit. Photographing a round does not
+                // leave the page or require applying an unfinished recovery.
+                string why;
+                if (!Host.RecordRound(_flowPath, out why, target, expectedAfter) && why != null) Tell(why);
+                return;
+            }
             if (_rec == null) { DoRecord(target, expectedAfter); return; }
-            _teaching = Teaches(teach);
-            try { Host.OpenRecording(_flowPath, null, target, -1, expectedAfter); }
-            finally { _teaching = false; }
+            Host.OpenRecording(_flowPath, null, target, -1, expectedAfter);
         }
 
         // 3.6: what "Tirar uma foto agora" does, once the photos' window is gone.
@@ -2604,9 +2638,20 @@ namespace MacroTouch
             var r = CurrentReaction;
             if (r == null) return;
             if (_rec == null) { DoCaptureLive(true); return; }
-            string id = r.Id;
-            _liveInstead = delegate { if (!IsDisposed && CurrentReaction != null && CurrentReaction.Id == id) DoCaptureLive(true); };
+            string id = r.Id, path = _flowPath;
+            var before = _flow;
+            _liveInstead = delegate
+            {
+                if (IsDisposed || !Same(path, _flowPath) || CurrentReaction == null || CurrentReaction.Id != id) return;
+                if (!ReactionPhoto.SameEdit(before, _flow, id)) { Tell(ReactionPhoto.Changed); return; }
+                DoCaptureLive(true);
+            };
             Host.OpenRecording(_flowPath, id, RecordingViewer.MoreTarget);
+        }
+
+        internal bool PhotoCurrent(string path, string id, RecordingViewer viewer)
+        {
+            return !Same(path, _flowPath) || CurrentReaction == null || CurrentReaction.Id != id || viewer.MatchesPhoto(_flow);
         }
 
         // 3.5.2: said, and the new picture shown (it looked as if nothing happened).
@@ -2807,18 +2852,26 @@ namespace MacroTouch
         // in the wait it leads to; `everywhere`: it counts in any stage.
         private void AddLiveAt(string target, bool append, string afterId = null, bool everywhere = false, string teach = "")
         {
-            string full = afterId != null ? CannotFollow(_flow, afterId) : everywhere ? CannotAddGlobal(_flow) : append ? CannotAddAtLineEnd(_flow) : CannotAddTo(_flow, target);
+            var source = Teaches(teach) ? TeachingFlow(target) : _flow;
+            if (source == null) { Tell("O caminho mudou. Abra a reação outra vez."); return; }
+            string full = afterId != null ? CannotFollow(source, afterId) : everywhere ? CannotAddGlobal(source) : append ? CannotAddAtLineEnd(source) : CannotAddTo(source, target);
             if (full != null) { Tell(full); return; }
             if (NeedsMain()) return;
             int number = afterId != null ? 1 : everywhere ? _flow.Reactions.FindAll(x => x.Everywhere).Count + 1
-                       : append ? _line.Steps.Count + 1 : (target.Length == 0 ? _flow.Reactions.FindAll(x => !x.Everywhere).Count : _flow.FindNode(target).Reactions.Count) + 1;
-            var r = new Reaction { Name = NewReactionName(_flow, "Reação ", number), Everywhere = everywhere };
+                       : append ? _line.Steps.Count + 1 : (target.Length == 0 ? source.Reactions.FindAll(x => !x.Everywhere).Count : source.FindNode(target).Reactions.Count) + 1;
+            var r = new Reaction { Name = NewReactionName(source, "Reação ", number), Everywhere = everywhere };
             string place = afterId != null ? "depois de " + _flow.DisplayNameOf(_flow.FindReaction(afterId)) : everywhere ? "vale em qualquer etapa"
                          : teach == "start" ? "a tela do começo" : teach == "way" ? "uma tela para fechar" : "na " + _places.Short(target);
             bool recordNew = false;
             var made = EditReactionForTests != null ? EditReactionForTests(Clone(r)) : CaptureNew(r, place, teach, FlowScope.InRecovery(_flow, target), out recordNew);
             if (made == null) return;
             if (string.IsNullOrWhiteSpace(made.Name)) made.Name = r.Name;   // 3.5.16 (S1): never saved empty
+            if (Teaches(teach))
+            {
+                string why = KeepScreen(target, made);
+                if (why != null) Tell(why);
+                return;
+            }
             string said;
             if (SaveEdit(made, r, delegate(Flow f, Reaction x)
             {
@@ -2842,14 +2895,9 @@ namespace MacroTouch
                 return Fits(f);
             }, out said))
             {
-                string stay = Teaches(teach) && _options != null ? _options.ReactionId : null;
-                if (stay != null) Refresh(stay);   // the recovery goes on being taught
-                else
-                {
-                    _selectNode = null;   // the new one's card, as in the main
-                    _selectMain = false;
-                    Refresh(made.Id);
-                }
+                _selectNode = null;   // the new one's card, as in the main
+                _selectMain = false;
+                Refresh(made.Id);
                 if (recordNew && _flow != null && _flow.FindReaction(made.Id) != null) DoRecordForBranch("act", made.Id);
             }
             if (said != null) Tell(said);
@@ -2873,6 +2921,7 @@ namespace MacroTouch
                 What = teach == "start" ? "a tela do começo" : "a tela que ela deve reconhecer",
                 Looker = "a reação",
                 WantClicks = !looks,
+                NeedClicks = !looks && !choose,
                 ChooseAct = choose,
                 OfferRecordNew = choose,
                 Act = "clicks",
@@ -2920,30 +2969,32 @@ namespace MacroTouch
             bool global = made.Everywhere != before.Everywhere;
             bool then = made.Then != before.Then || (made.BackTo ?? "") != (before.BackTo ?? "") ||
                         (made.Next == null ? "" : made.Next.Id) != (before.Next == null ? "" : before.Next.Id);
-            var tries = new List<KeyValuePair<string, Reaction>>();
-            Func<bool, bool, Reaction> back = delegate(bool g, bool t)
+            // Teaching a recovery is atomic. A partial fallback here could
+            // leave its trigger with no exit or replace its previous behavior.
+            if ((global || then) && made.StallAfterMinutes == 0 && before.StallAfterMinutes == 0)
             {
-                var x = Clone(made);
-                x.Id = made.Id;
-                if (g) x.Everywhere = before.Everywhere;
-                if (t) { x.Then = before.Then; x.BackTo = before.BackTo; x.Next = before.Next == null ? null : Clone(before).Next; }
-                return x;
-            };
-            string globalWords = before.Everywhere ? "ela continua valendo em qualquer etapa" : "ela não passou a valer em qualquer etapa";
-            if (global) tries.Add(new KeyValuePair<string, Reaction>(globalWords, back(true, false)));
-            if (then) tries.Add(new KeyValuePair<string, Reaction>("o Depois dela ficou como estava", back(false, true)));
-            if (global && then) tries.Add(new KeyValuePair<string, Reaction>(globalWords + " e o Depois dela ficou como estava", back(true, true)));
-            foreach (var t in tries)
-            {
-                // Only the refused part was changed: nothing to save.
-                if (Same(t.Value, before)) break;
-                string again;
-                if (Change(f => put(f, t.Value), out again))
+                var rest = Clone(made);
+                rest.Everywhere = before.Everywhere;
+                // Settle can change the destination as a consequence of scope.
+                // Restore the two together, even when also saving a new name.
+                if (then)
                 {
-                    said = "Salvei a reação, mas " + t.Key + ". " + refused;
-                    return true;
+                    rest.Then = before.Then;
+                    rest.BackTo = before.BackTo;
+                    rest.Next = before.Next == null ? null : Clone(before).Next;
                 }
-                if (again == null) return false;
+                if (!Same(rest, before))
+                {
+                    string again;
+                    if (Change(f => put(f, rest), out again))
+                    {
+                        string scope = before.Everywhere ? "ela continua valendo em qualquer etapa" : "ela não passou a valer em qualquer etapa";
+                        string detail = (global ? scope : "") + (global && then ? " e " : "") + (then ? "o Depois dela ficou como estava" : "");
+                        said = "Salvei a reação, mas " + detail + ". " + refused;
+                        return true;
+                    }
+                    if (again == null) return false;
+                }
             }
             said = refused;
             return false;
@@ -2951,8 +3002,7 @@ namespace MacroTouch
 
         private static bool Same(Reaction a, Reaction b)
         {
-            var ser = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = Flow.MaxFlowFileBytes, RecursionLimit = 100 };
-            return JsonCanon.Same(ser, a, b);   // by value: the text can change its keys' order
+            return JsonCanon.Same(Flow.NewSerializer(), a, b);   // by value: the text can change its keys' order
         }
 
         // Commit the same editor in a dialog or in the inspector. Re-read the
@@ -2980,7 +3030,10 @@ namespace MacroTouch
             {
                 var old = f.FindReaction(id);
                 if (old == null || !Same(old, before)) return "Esta reação mudou durante a edição; nada foi sobrescrito.";
-                if (x.Next != null && old.Next != null && x.Next.Id == old.Next.Id) x.Next.Reactions = old.Next.Reactions;
+                // The whole subtree matched the original. Keep the taught
+                // screens in the draft, including when reusing an existing wait.
+                if (most > 0 && _options != null && f.MaxRecoveries != _options.OriginalMax)
+                    return "O limite de tentativas mudou. Revise a recuperação antes de aplicar.";
                 WatchOnly(x.Next);
                 string nodeId = f.NodeOf(id);
                 var list = f.ReactionsOf(nodeId);
@@ -3001,87 +3054,108 @@ namespace MacroTouch
 
         // A new picture, taken from the game now (and the clicks, for a reaction
         // that clicks), or one more picture for the same answer.
-        private void DoCaptureLive(bool more)
+        private void DoCaptureLive(bool more) { DoCaptureLive(more, false); }
+
+        private void DoCaptureLive(bool more, bool pointsOnly)
         {
             var r = CurrentReaction;
             if (r == null || _flow == null) return;
             if (string.IsNullOrEmpty(_flow.Main)) { Tell("Escolha antes o macro da etapa 1: ele diz em que jogo fotografar."); return; }
+            var before = _flow;
+            string path = _flowPath;
+            pointsOnly = pointsOnly && r.HasImage;
             string name = _flow.DisplayNameOf(r);
             int shown = more ? -1 : ShownImage();   // 3.5.2: of several, the one on show is replaced
             List<LibraryEntry> options = null;
-            if (!more && !EditorMacros(out options)) return;
+            if (!more && !pointsOnly && !EditorMacros(out options)) return;
             var req = new CaptureRequest
             {
-                Title = (more ? "Mais uma foto · " : shown >= 0 ? "Trocar a foto " + (shown + 1) + " · " : "Trocar a foto · ") + name,
+                Title = (pointsOnly ? "Marcar o clique · " : more ? "Mais uma foto · " : shown >= 0 ? "Trocar a foto " + (shown + 1) + " · " : "Trocar a foto · ") + name,
                 Owner = name,
-                Purpose = more ? "mais uma foto, do jogo" : shown >= 0 ? "a foto " + (shown + 1) + " de " + r.Images.Count + ", do jogo" : "foto nova, do jogo",
+                Purpose = pointsOnly ? "ajustar o clique" : more ? "mais uma foto, do jogo" : shown >= 0 ? "a foto " + (shown + 1) + " de " + r.Images.Count + ", do jogo" : "foto nova, do jogo",
                 What = "a tela de " + name,
                 Looker = "a reação",
                 // 3.5.1: the last step is its Ação (clicks, a macro, nothing), as
                 // the card's; one more picture keeps what it does.
                 WantClicks = !more,
-                ChooseAct = !more,
-                OfferRecordNew = !more,   // 3.5.2
+                ClicksOnly = pointsOnly,
+                NeedClicks = pointsOnly,
+                ChooseAct = !more && !pointsOnly,
+                OfferRecordNew = !more && !pointsOnly,
                 Act = r.Act,
                 ActMacro = r.Macro ?? "",
                 Macros = options,
                 FlowPath = _flowPath ?? "",
-                MaxClicks = Flow.MaxClicks
+                MaxClicks = FlowScope.InRecovery(_flow, _flow.NodeOf(r.Id)) ? 1 : Flow.MaxClicks
             };
             // The picture it has now: the screen to wait for.
             if (r.HasImage)
-                try { req.Current = Pixels.FromPngBase64(r.Images[shown > 0 ? shown : 0].Png, ImageFind.MaxSide); } catch { req.Current = null; }
+            {
+                var im = r.Images[Math.Max(0, shown)];
+                try { req.Current = Pixels.FromPngBase64(im.Png, ImageFind.MaxSide); } catch { req.Current = null; }
+                if (pointsOnly)
+                {
+                    req.StartCut = new Rectangle(im.X, im.Y, im.W, im.H);
+                    req.StartRef = new Size(im.RefW, im.RefH);
+                    req.StartClicks = ReactionPhoto.PointsOn(r, req.StartRef);
+                }
+            }
             string why = null;
             var res = CaptureForTests != null ? CaptureForTests(req) : Host.CaptureOver(_flow.Main, req, out why);
             if (res == null) { if (why != null) Tell(why); return; }
-            var image = ReactionForm.ImageFrom(res.Frame, res.Cut, out why);
-            if (image == null) { Tell(why); return; }
             var id = r.Id;
+            if (!Same(path, _flowPath) || (_flow != before && !ReactionPhoto.SameEdit(before, _flow, id))) { Tell(ReactionPhoto.Changed); return; }
+            ReactionImage image = null;
+            if (!pointsOnly)
+            {
+                image = ReactionForm.ImageFrom(res.Frame, res.Cut, out why);
+                if (image == null) { Tell(why); return; }
+            }
+            else if (res.Frame == null || res.Clicks == null || res.Clicks.Count == 0 || res.Clicks.Count > req.MaxClicks)
+            { Tell("Confira os pontos do clique e tente de novo."); return; }
             // 3.5.2: "Gravar um macro novo": the new picture waits for the macro
             // (nothing of the reaction changes until it exists).
-            if (!more && res.RecordNew)
+            if (!more && !pointsOnly && res.RecordNew)
             {
                 DoRecordForBranch("act", id, new ReactionChange { Images = new List<ReactionImage> { image }, SourceRecording = "", SourceMs = -1, ImageIndex = shown });
                 return;
             }
-            if (!more && res.Act == "macro")
+            if (!more && !pointsOnly && res.Act == "macro")
             {
                 why = CheckNewMacro(res.Macro, r.Act == "macro" ? r.Macro : null);
                 if (why != null) { Tell(why); return; }
             }
             var clicks = res.Clicks == null ? new List<Point>() : new List<Point>(res.Clicks);
             var frame = res.Frame;
-            bool full = false, replacedOne = false;
-            if (Change(delegate(Flow f)
+            bool replacedOne = false;
+            if (ChangePhoto(before, id, delegate(Reaction x)
             {
-                var x = f.FindReaction(id);
-                if (x == null) return;
                 if (more)
                 {
-                    if (x.Images.Count >= Flow.MaxImagesPerReaction) { full = true; return; }
+                    if (x.Images.Count >= Flow.MaxImagesPerReaction) return name + " já tem " + Flow.MaxImagesPerReaction + " fotos, o máximo. Troque ou tire uma delas.";
                     x.Images.Add(image);
                 }
                 else
                 {
                     // 3.5.2: of several, the one on show (the others stay); the
                     // recording's photo was the first's.
-                    replacedOne = PutImage(x, image, shown);
-                    if (!replacedOne || shown == 0)
+                    if (!pointsOnly) replacedOne = PutImage(x, image, shown);
+                    if (!pointsOnly && (!replacedOne || shown == 0))
                     {
                         x.SourceRecording = "";
                         x.SourceMs = -1;
                     }
                     // 3.5.1: what it does, as chosen in the capture's Ação.
-                    string act = res.Act == "clicks" || res.Act == "macro" || res.Act == "none" ? res.Act : x.Act;
+                    string act = pointsOnly ? "clicks" : res.Act == "clicks" || res.Act == "macro" || res.Act == "none" ? res.Act : x.Act;
                     if (act == "clicks")
                     {
                         if (clicks.Count > 0)
                         {
+                            x.Clicks = ReactionPhoto.ClicksAt(x, clicks);
                             x.Act = "clicks";
-                            x.Clicks = new List<ReactionClick>();
-                            foreach (var p in clicks) x.Clicks.Add(new ReactionClick { X = p.X, Y = p.Y, DelayAfterMs = 800 });
                             x.ClickRefW = frame.Width;
                             x.ClickRefH = frame.Height;
+                            if (pointsOnly) return ReactionPhoto.PointsProblem(x, shown, LoadMain(before));
                         }
                     }
                     else
@@ -3091,14 +3165,31 @@ namespace MacroTouch
                         x.Clicks = new List<ReactionClick>();
                     }
                 }
-                x.ClearCheck();
+                return null;
             }))
             {
-                Refresh(id);   // first: reading the page again clears the message
-                if (full) Tell(name + " já tem " + Flow.MaxImagesPerReaction + " fotos, o máximo. Troque ou tire uma delas.");
-                else if (more) SayPhotoAdded(id);
+                if (more) SayPhotoAdded(id);
                 else if (replacedOne) Notice("A foto " + (shown + 1) + " de " + name + " foi trocada por uma do jogo, agora. As outras continuam.", true);
             }
+        }
+
+        private bool ChangePhoto(Flow before, string id, Func<Reaction, string> edit)
+        {
+            string why;
+            if (!Change(delegate(Flow f)
+            {
+                if (!ReactionPhoto.SameEdit(before, f, id)) return ReactionPhoto.Changed;
+                var x = f.FindReaction(id);
+                string error = edit(x);
+                if (error == null) x.ClearCheck();
+                return error;
+            }, out why))
+            {
+                if (why != null) Tell(why);
+                return false;
+            }
+            Refresh(id);
+            return true;
         }
 
         // 3.6: one of several pictures leaves: the one on show.
@@ -3106,15 +3197,14 @@ namespace MacroTouch
         {
             var r = CurrentReaction;
             int at = _card.PreviewShown;
-            if (r == null || r.Images.Count < 2 || at < 0) return;
+            if (r == null || r.Images.Count < 2 || at < 0 || at >= r.Images.Count) return;
             string name = _flow.DisplayNameOf(r);
-            ChangeCardReaction(r.Id, delegate(Reaction x)
+            if (!ChangePhoto(_flow, r.Id, delegate(Reaction x)
             {
-                if (x.Images.Count < 2 || at >= x.Images.Count) return;
                 x.Images.RemoveAt(at);
                 if (at == 0) { x.SourceRecording = ""; x.SourceMs = -1; }   // the round's photo was the first one's
-                x.ClearCheck();
-            });
+                return null;
+            })) return;
             var now = _flow == null ? null : _flow.FindReaction(r.Id);
             if (now != null && now.Images.Count < r.Images.Count)
                 Notice("A foto saiu de " + name + ". " + (now.Images.Count == 1 ? "Agora ela procura só uma." : "As outras continuam."), true);
@@ -3138,7 +3228,14 @@ namespace MacroTouch
                 {
                     int at = list.IndexOf(x), to = -1;
                     for (int i = at + step; i >= 0 && i < list.Count; i += step)
-                        if (nodeId.Length > 0 || list[i].Everywhere == x.Everywhere) { to = i; break; }
+                    {
+                        if (list[i].Everywhere != x.Everywhere) continue;
+                        // A stage hides the global that led to it. Swap only
+                        // the visible pair, leaving other positions untouched.
+                        if (chosen == null && x.Everywhere && Flow.InBranchOf(list[i], _selectNode)) continue;
+                        to = i;
+                        break;
+                    }
                     if (to < 0) return;
                     list[at] = list[to];
                     list[to] = x;
@@ -3149,6 +3246,7 @@ namespace MacroTouch
 
         private void DoRemoveReaction()
         {
+            if (!ResolveDraft()) return;
             var r = CurrentReaction;
             if (r == null) return;
             string id = r.Id, name = _flow.DisplayNameOf(r), nodeId = _flow.NodeOf(id) ?? "";
@@ -3202,6 +3300,7 @@ namespace MacroTouch
         // flow first: the question says what it comes after, or why not.
         private void DoToLineEnd()
         {
+            if (!ResolveDraft()) return;
             var r = CurrentReaction;
             if (r == null || _flow == null) return;
             string id = r.Id, name = _flow.DisplayNameOf(r);
@@ -3273,10 +3372,11 @@ namespace MacroTouch
 
         internal static Reaction Clone(Reaction r)
         {
-            var f = new Flow();
-            f.Reactions.Add(r);
-            var copy = f.Clone();
-            return copy.Reactions.Count > 0 ? copy.Reactions[0] : new Reaction();
+            // A subtree does not contain the other globals to which its
+            // SkipGlobals refer. Sanitize only the complete flow at save time.
+            if (r == null) return new Reaction();
+            var ser = Flow.NewSerializer();
+            return ser.Deserialize<Reaction>(ser.Serialize(r));
         }
 
         // 3.5.15 (S1): a new reaction's name, unique in the whole flow: its

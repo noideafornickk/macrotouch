@@ -230,7 +230,7 @@ namespace MacroTouch
                 float k = S(100) / 100f;
                 var row = _card.PictureOf == null ? null : _card.PictureOf(_s.Id);
                 if (row == null || (row.Thumb == null && row.Frame == null)) ReactionPhoto.PaintMissing(g, T, pic, S(6), k, Fonts.Control);
-                else ReactionPhoto.Paint(g, T, pic, S(6), k, row.Frame, row.Thumb, row.Cut, null, row.Aspect, true, false);
+                else ReactionPhoto.Paint(g, T, pic, S(6), k, row.Frame, row.Thumb, row.Cut, row.Clicks, row.Aspect, true, false);
                 int x = WordsX, w = WordsRoom(Width), y = S(5);
                 Draw.Text(g, _s.Name, Fonts.Semi, T.Text, new Rectangle(x, y, w, S(18)), ContentAlignment.MiddleLeft);
                 y += S(18);

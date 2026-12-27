@@ -104,12 +104,22 @@ namespace MacroTouch.Tests
             });
         }
 
+        // Moving a macro to Lixeira no longer frees a name still reserved
+        // by a flow. Free it explicitly, leaving the stale metadata in place.
+        private static void ReleaseCatalogChild(string path, string child)
+        {
+            var flow = Flow.Load(path);
+            Assert(flow.Retarget(Path.GetFileName(child), null), "a fixture não usava o filho");
+            FlowLibrary.SaveOver(flow, path);
+        }
+
         private static void TestCatalogVacatedRename()
         {
             WithCatalogFixture(delegate(string main, string child, string path, Flow flow)
             {
                 Assert(AutomationCatalog.MarkCreatedForFlow(child, path), "não classificou o macro que deixará o basename");
                 Assert(MacroLibrary.Trash(child), "não liberou o basename do macro classificado");
+                ReleaseCatalogChild(path, child);
                 string trash = Path.Combine(MacroLibrary.TrashDir, Path.GetFileName(child));
                 string preserved = Convert.ToBase64String(File.ReadAllBytes(trash));
                 Assert(AutomationCatalog.OriginFlow(main) == "", "a fixture principal não é um macro legado sem origem");
@@ -153,6 +163,7 @@ namespace MacroTouch.Tests
                     else
                     {
                         Assert(MacroLibrary.Trash(child), "não liberou basename do macro");
+                        ReleaseCatalogChild(path, child);
                         source = main; destination = child;
                     }
                     string sourceBytes = Convert.ToBase64String(File.ReadAllBytes(source));
@@ -193,7 +204,10 @@ namespace MacroTouch.Tests
             string trash = Path.Combine(MacroLibrary.TrashDir, Path.GetFileName(child));
             Assert(MacroLibrary.DeleteForever(trash), "não liberou o basename da Lixeira com Apagar de vez");
             Assert(!File.Exists(trash), "Apagar de vez não liberou a fixture");
+            var original = Flow.Load(path);
+            ReleaseCatalogChild(path, child);
             string legacy = MacroLibrary.Save(StepsMacro("nova gravação sem origem", "desktop"), "cat-filho");
+            FlowLibrary.SaveOver(original, path);
             Equal(child, legacy, "a nova gravação não reutilizou o basename livre");
             Equal("", AutomationCatalog.OriginFlow(legacy), "a nova gravação já adotou origem antiga antes de ir à Lixeira");
             return legacy;

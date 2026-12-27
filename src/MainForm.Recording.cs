@@ -188,12 +188,7 @@ namespace MacroTouch
             var s = _slots[loan.Index];
             bool back = false;
             if (loan.FlowBefore.Length > 0 && LoadFlowInto(s, loan.FlowBefore) == null) back = true;
-            if (!back && loan.Path.Length > 0 && File.Exists(loan.Path))
-            {
-                DropFlow(s);
-                LoadInto(s, loan.Path);
-                back = true;
-            }
+            if (!back && loan.Path.Length > 0) back = LoadInto(s, loan.Path);
             if (!back && loan.Blank != null)
             {
                 // Empty as it was, with its own speed and repeat (not the flow's).
@@ -601,7 +596,14 @@ namespace MacroTouch
             {
                 using (var v = new RecordingViewer(_theme, _settings, rec, flowPath, reactionId, 0, null, image))
                 {
+                    if (_page == "fluxos" && !string.IsNullOrEmpty(reactionId) && !pageFlows.PhotoCurrent(flowPath, reactionId, v))
+                    {
+                        pageFlows.ShowAgain(flowPath, reactionId);
+                        pageFlows.Notice(ReactionPhoto.Changed, false);
+                        return;
+                    }
                     v.End = end;
+                    if (_page == "fluxos") pageFlows.BindTeaching(v, flowPath, nodeId);
                     v.SetTarget(nodeId, expectedAfter);
                     if (end != null && end.Pending)
                         v.KeepPending = delegate

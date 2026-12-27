@@ -92,6 +92,14 @@ namespace MacroTouch
         // once it is saved.
         internal const string WayTarget = "~", StartTarget = "^";
         private string _teach = "";
+        private Func<Reaction, string> _teachScreen;
+
+        internal void UseTeachingDraft(Flow draft, Func<Reaction, string> accept)
+        {
+            _flow = draft;
+            _line = draft.Line(true);
+            _teachScreen = accept;
+        }
         private FlowLine _line;
         private string _place = "", _asked = "";
         private readonly TextLabel _targetCap;
@@ -727,10 +735,15 @@ namespace MacroTouch
             {
                 string shown = _flow != null ? _flow.DisplayNameOf(r) : r.Name;
                 int n = r.Images.Count;
+                if (_points && n > 0)
+                {
+                    _ask.Text = "Marcar o clique de " + shown;
+                    _askNote.Text = "Mostre a tela de novo e marque o clique. A foto da reação não muda.";
+                    return;
+                }
                 _ask.Text = _more ? "Mais uma foto para " + shown : n == 0 ? "Qual tela " + shown + " deve reconhecer?" : "Trocar a foto de " + shown;
                 _askNote.Text = _more ? "Vale qualquer uma delas"
                               : n > 1 ? (_editImage >= 0 ? "Foto " + (_editImage + 1) + " de " + n + ": as outras continuam" : "A foto nova toma o lugar das " + n + " que ela tem")
-                              : _points && n > 0 ? "A foto dela não é desta rodada. Mostre a tela de novo e depois marque o clique."
                               : r.Act == "clicks" ? "Depois você confere onde ele clica" : "Só a foto e o recorte mudam";
                 return;
             }
@@ -914,6 +927,7 @@ namespace MacroTouch
 
         // Opened from the reaction's window (what is chosen goes back to it).
         internal bool ForReactionWindow { get { return _working != null; } }
+        internal bool MatchesPhoto(Flow before) { return ReactionPhoto.SameEdit(before, _flow, _editId); }
         internal string FromText { get { return _fromWanted ? _from.Text : ""; } }
 
         private Reaction EditingReaction()
@@ -978,11 +992,7 @@ namespace MacroTouch
                 double kx = s.W / (double)Math.Max(1, im.RefW), ky = s.H / (double)Math.Max(1, im.RefH);
                 var cut = Rectangle.FromLTRB((int)Math.Round(im.X * kx), (int)Math.Round(im.Y * ky),
                                              (int)Math.Round((im.X + im.W) * kx), (int)Math.Round((im.Y + im.H) * ky));
-                var clicks = new List<Point>();
-                if (r.Act == "clicks" && r.ClickRefW > 0 && r.ClickRefH > 0)
-                    foreach (var c in r.Clicks)
-                        clicks.Add(new Point((int)Math.Round(c.X * s.W / (double)r.ClickRefW), (int)Math.Round(c.Y * s.H / (double)r.ClickRefH)));
-                _marks.Set(cut, clicks);
+                _marks.Set(cut, ReactionPhoto.PointsOn(r, new Size(s.W, s.H)));
                 _marks.ForgetUndo();
                 _marks.Reference = cut;   // a new cut leaves it dashed beside
                 // 3.6: only where it clicks, and this is the very photo it was
@@ -1233,17 +1243,21 @@ namespace MacroTouch
             }
             // 3.5.1: what it does, complete (Salvar is off until it is).
             if (!photoOnly && !ActReady) { ShowSide(); return "ação incompleta"; }
+            bool keepPhoto = _points && _working == null && EditingReaction() != null && EditingReaction().HasImage;
             string why;
-            var image = ReactionForm.ImageFrom(_cutFrame, _cutRect, out why);
-            if (image == null) { Say(why); return why; }
+            ReactionImage image = null;
+            if (!keepPhoto)
+            {
+                image = ReactionForm.ImageFrom(_cutFrame, _cutRect, out why);
+                if (image == null) { Say(why); return why; }
+            }
             if (_working != null)
             {
                 // Back to the reaction's window: nothing is written here.
                 var pick = new ReactionPick { Image = image, SourceRecording = _rec.Id, SourceMs = _rec.Shots[_cutShot].T, Photo = _cutFrame,
                                               ClickRefW = _cutFrame.Width, ClickRefH = _cutFrame.Height,
                                               Act = _actNow, Macro = _actNow == "macro" ? _actFile : "" };
-                if (_actNow == "clicks")
-                    foreach (var p in _marks.Clicks) pick.Clicks.Add(new ReactionClick { X = p.X, Y = p.Y, DelayAfterMs = 800 });
+                if (_actNow == "clicks") pick.Clicks = ReactionPhoto.ClicksAt(_working, _marks.Clicks);
                 Picked = pick;
                 Close();
                 return null;
@@ -1255,13 +1269,20 @@ namespace MacroTouch
             bool recordMacro = !photoOnly && _actNow == "macro" && _actRecordNew;
             // A reaction made on a recording that stopped by itself keeps it:
             // it goes into the flow's place first (the reaction says where it came from).
-            if (Pending)
+            // Teaching only needs the crop. Replacing a previous recording
+            // is a separate, explicit choice in the interrupted-round banner.
+            if (Pending && _teach.Length == 0)
             {
                 string kept = KeepPending != null ? KeepPending() : "sem como guardar as fotos";
                 if (kept != null) { Say("Não consegui pôr estas fotos no fluxo: " + kept); return kept; }
                 _kept = true;
                 FillBanner();
                 f = null; // linking changed the flow on disk
+            }
+            if (_teach.Length > 0)
+            {
+                if (_teachScreen == null) { Say("Abra a recuperação outra vez para ensinar esta tela."); return "edição encerrada"; }
+                f = _flow;
             }
             try { if (f == null) f = Flow.Load(_flowPath); }
             catch (Exception ex) { Say("Não consegui ler o fluxo: " + ex.Message); return ex.Message; }
@@ -1272,6 +1293,11 @@ namespace MacroTouch
             {
                 r = f.FindReaction(_editId);
                 if (r == null) { Say("Essa reação não está mais no fluxo."); return "reação sumiu"; }
+                if (!MatchesPhoto(f) || _editImage >= r.Images.Count)
+                {
+                    Say(ReactionPhoto.Changed);
+                    return ReactionPhoto.Changed;
+                }
                 // An old one with no name, edited with the field emptied: a name of its own.
                 if (name.Length == 0 && string.IsNullOrWhiteSpace(r.Name)) name = FlowsPage.NewReactionName(f, "Reação ", f.NumberOf(r));
                 if (recordMacro)
@@ -1302,7 +1328,7 @@ namespace MacroTouch
                     }
                     r.Images.Add(image);
                 }
-                else if (!_straight) one = FlowsPage.PutImage(r, image, _editImage);   // 3.5.2: of several, the one on show
+                else if (!keepPhoto) one = FlowsPage.PutImage(r, image, _editImage);   // 3.5.2: of several, the one on show
                 r.ClearCheck();
             }
             else
@@ -1332,20 +1358,24 @@ namespace MacroTouch
                     if (list == null) { Say("A etapa escolhida na página não está mais no fluxo."); return "etapa sumiu"; }
                     if (TargetFull(f)) { Say(FullText()); return "cheio"; }
                     if (IsGlobal) { r.Everywhere = true; list.Add(r); }   // 3.5.6: a reaction extra, in the whole flow
-                    else f.AddBeside(PlaceNode, r);   // 3.5.6: beside a step, the line keeps its end
+                    else if (_teach.Length == 0) f.AddBeside(PlaceNode, r);
                 }
             }
-            if (name.Length > 0) r.Name = name;
+            if (!keepPhoto && name.Length > 0) r.Name = name;
             if (_teach == StartTarget) { r.Then = "back"; r.BackTo = ""; }
             // 3.5.1: what it does, as chosen in the step (the clicks only when it clicks).
             if (photoOnly) { }
             else if (_actNow == "clicks")
             {
+                r.Clicks = ReactionPhoto.ClicksAt(r, _marks.Clicks);
                 r.Act = "clicks";
-                r.Clicks = new List<ReactionClick>();
-                foreach (var p in _marks.Clicks) r.Clicks.Add(new ReactionClick { X = p.X, Y = p.Y, DelayAfterMs = 800 });
                 r.ClickRefW = _cutFrame.Width;
                 r.ClickRefH = _cutFrame.Height;
+                if (keepPhoto)
+                {
+                    why = ReactionPhoto.PointsProblem(r, _editImage, FlowPreviewSession.ResolveLocalMacro(f.Main));
+                    if (why != null) { Say(why); return why; }
+                }
             }
             else
             {
@@ -1353,10 +1383,17 @@ namespace MacroTouch
                 if (_actNow == "macro") r.Macro = recordMacro ? "" : _actFile;   // 3.5.2: its macro comes next
                 r.Clicks = new List<ReactionClick>();
             }
-            if (!_more && !_straight && (!one || _editImage == 0))   // the recording's photo is the first picture's
+            if (!Pending && !_more && !keepPhoto && (!one || _editImage == 0))   // the recording's photo is the first picture's
             {
                 r.SourceRecording = _rec.Id;
                 r.SourceMs = _rec.Shots[_cutShot].T;
+            }
+            if (_teach.Length > 0)
+            {
+                string refused = _teachScreen(r);
+                if (refused != null) { Say(refused); return refused; }
+                Close();
+                return null;
             }
             try { FlowLibrary.SaveOver(f, _flowPath); }
             catch (Exception ex) { Say("Não consegui salvar o fluxo: " + ex.Message); return ex.Message; }
@@ -1369,7 +1406,7 @@ namespace MacroTouch
             // 3.5.5: a new one (not one cut again, nor one whose macro is
             // recorded next): the window stays, for the next step. 3.6: unless
             // the page asked for this one: it goes back there, chosen.
-            if (_editId.Length > 0 || recordMacro || _teach.Length > 0 || _guide) { Close(); return null; }
+            if (_editId.Length > 0 || recordMacro || _guide) { Close(); return null; }
             SavedCount++;
             // A saved reaction is already on disk. The exit now completes this
             // visit; it must not read like Cancelar or discarding the work.
@@ -1681,7 +1718,7 @@ namespace MacroTouch
                 _verdictOn = marked || _marks.Pressed;
                 bool ready = CanNext;
                 _next.Enabled = ready;
-                _next.Caption = _stage ? "Usar e escolher o macro" : edited != null ? "Usar esta foto" : "Usar esta tela";
+                _next.Caption = _points ? "Marcar o clique" : _stage ? "Usar e escolher o macro" : edited != null ? "Usar esta foto" : "Usar esta tela";
                 _stepPhoto.State = marked ? GuideStep.Done : GuideStep.Now;
                 _stepCut.State = ready ? GuideStep.Done : marked ? GuideStep.Now : GuideStep.Later;
                 _stepName.State = ready ? GuideStep.Now : GuideStep.Later;

@@ -57,7 +57,7 @@ namespace MacroTouch
             // 3.6: a run ended here and nothing ran since; whether something
             // stopped it, and what.
             public bool Ended, EndedBadly;
-            public string EndedInfo = "";
+            public string EndedStatus = "", EndedInfo = "";
             // 3.5.8: a flow's run followed (the strip's line), and how the
             // last one ended (the line after it, while the strip stays).
             public FlowRunTrack Track;
@@ -150,6 +150,7 @@ namespace MacroTouch
         private bool _recordAsNew;     // this take becomes a new macro instead of replacing the slot's
         private string _newName;       // what that new macro is called (numbered after the old one)
         private bool _recordFresh;     // 3.6: with _recordAsNew: another macro altogether, named when it is saved
+        private Macro _retryNewFor;    // "Gravar de novo" after Novo macro must not re-record the restored item
         private string _askValue = "";
         private Timer _hoverTimer, _emuTimer, _watchTimer, _clockTimer;
         private bool _watchBusy;
@@ -925,6 +926,13 @@ namespace MacroTouch
             // Presses waiting for BlueStacks are let go by it too.
             if (RunningCount > 0) { StopAll(); return; }
             if (CancelProbes("Cancelado")) return;
+            if (CurrentFullView == FullView.ForFlow)
+            {
+                if (_flowRecord.Finishing || !TakeSide(_flowRecord.Loan.Index)) return;
+                BeginRecordFlow();
+                return;
+            }
+            if (ReferenceEquals(_retryNewFor, _macro)) { RecordAnother(); return; }
             if (_macro.IsAutoClick)
             {
                 SetStatus("Autoclique", _theme.Text);
@@ -968,8 +976,8 @@ namespace MacroTouch
         // "Aperte Gravar (Scroll Lock) e jogue como sempre."
         private string PressRecord(bool again)
         {
-            var key = _settings.RecordKey;
-            return "Aperte Gravar" + (key != null && key.IsBound ? " (" + key.Display() + ")" : "") + (again ? " para gravar de novo." : " e jogue como sempre.");
+            string key = StopKey;
+            return "Aperte Gravar" + (key.Length > 0 ? " (" + key + ")" : "") + (again ? " para gravar de novo." : " e jogue como sempre.");
         }
 
         // The recorder listens to the real mouse; with a screen macro running
@@ -984,7 +992,7 @@ namespace MacroTouch
             }
             CancelCamera(null);
             if (ProbingBlocks()) return true;
-            if (RunningCount == 0) return false;
+            if (RunningCount == 0) return !ResolveStepDraft();
             SetStatus("Pare o macro antes", _theme.Warning);
             lblInfo.Text = "Gravar com um macro rodando misturaria os movimentos dele com os seus.";
             return true;
@@ -1110,9 +1118,9 @@ namespace MacroTouch
             slot.LogAt = DateTime.MinValue;
             slot.StopReason = slot.StopInfo = "";
             slot.PauseWhy = "";
-            slot.RefusedWhy = "";
+            slot.RefusedWhy = slot.RefusedDetail = slot.RefusedCulprit = "";
             slot.Ended = slot.EndedBadly = false;
-            slot.EndedInfo = "";
+            slot.EndedStatus = slot.EndedInfo = "";
         }
 
         // Right after a NEW macro is recorded: it is saved already; this
@@ -1164,13 +1172,14 @@ namespace MacroTouch
         // or the macro it was not written over), ready for Gravar or the key.
         // A flow's new macro keeps waiting for its take: nothing is tied.
         // 3.6: `flowBefore`: a flow was here, and the take was another macro.
-        private void Retake(string pathBefore, FlowRecord forFlow, bool desktop, string flowBefore = null)
+        private void Retake(string pathBefore, FlowRecord forFlow, bool desktop, string flowBefore, bool another)
         {
             var s = Sel;
             string made = s.Path ?? "";
             string name = ShortName(Path.GetFileNameWithoutExtension(made));
             bool trashed = made.Length > 0 && MacroLibrary.Trash(made);
             bool waits = forFlow != null && ReferenceEquals(_flowRecord, forFlow);
+            bool missing = false;
             if (waits)
             {
                 // An empty macro in the lent slot again: the wait goes on.
@@ -1178,8 +1187,16 @@ namespace MacroTouch
                 forFlow.Fresh = s.Macro;
                 forFlow.Finishing = false;
             }
-            else if (flowBefore != null && LoadFlowInto(s, flowBefore) == null) ResetSlotRuntime(s);
-            else if (pathBefore.Length > 0 && !SamePath(pathBefore, made)) LoadInto(s, pathBefore);
+            else if (flowBefore != null || (pathBefore.Length > 0 && !SamePath(pathBefore, made)))
+            {
+                bool back = flowBefore != null ? LoadFlowInto(s, flowBefore) == null : LoadInto(s, pathBefore);
+                if (back) ResetSlotRuntime(s);
+                else
+                {
+                    missing = true;
+                    PutBlankMacroInSlot(_sel, desktop ? "desktop" : "emulator");
+                }
+            }
             else PutBlankMacroInSlot(_sel, desktop ? "desktop" : "emulator");
             // What the slots remember of it goes with it (as for any macro
             // sent to the Lixeira).
@@ -1191,9 +1208,10 @@ namespace MacroTouch
                     if (SamePath(x.LastAuto, made)) x.LastAuto = "";
                     if (SamePath(x.Before, made)) x.Before = "";
                 }
-            PersistSlots();
+            bool persisted = PersistSlots();
             RefreshAll();
             UpdateCompact();
+            if (!persisted) return;
             string gone = trashed ? "A gravação foi para a Lixeira." : "Não consegui mandar \"" + name + "\" para a Lixeira: ele continua na Biblioteca.";
             if (waits)
             {
@@ -1202,8 +1220,10 @@ namespace MacroTouch
             }
             else
             {
-                SetStatus("Gravação descartada", _theme.Text);
-                lblInfo.Text = gone + " " + PressRecord(true);
+                SetStatus(trashed ? "Gravação descartada" : "Gravação mantida", missing || !trashed ? _theme.Warning : _theme.Text);
+                _retryNewFor = another && !IsBlank(s) ? s.Macro : null;
+                lblInfo.Text = gone + (missing ? " Não consegui reabrir o item anterior." : "") +
+                    (_retryNewFor != null ? " Use Gravar um macro na Biblioteca" + (StopKey.Length > 0 ? " ou " + StopKey : "") + " para gravar outro sem substituir este." : " " + PressRecord(true));
             }
         }
 
@@ -1353,7 +1373,18 @@ namespace MacroTouch
             // the flow, said the wrong thing.
             bool flow = Sel.HasFlow;
             bool recovered = !flow && _macro.IsRecovered;
-            var suggested = flow ? FlowLibrary.UniqueName(MacroName(Sel) + " cópia", null) : MacroLibrary.UniqueName(MacroName(Sel) + " cópia", null);
+            string suggested;
+            try
+            {
+                string stem = MacroName(Sel) + " cópia";
+                suggested = flow ? FlowLibrary.UniqueName(stem, null) : MacroLibrary.UniqueName(stem, null);
+            }
+            catch (Exception ex)
+            {
+                SetStatus("Não consegui salvar a cópia", _theme.Danger);
+                lblInfo.Text = ex.Message;
+                return;
+            }
             int c = Ask(new ChoiceSpec
             {
                 Context = "Controle",
@@ -1565,6 +1596,8 @@ namespace MacroTouch
             UpdateRunControls();
             _cycles = 0;                 // a new recording retires the last run's tally
             _elapsed = TimeSpan.Zero;
+            Sel.Ended = Sel.EndedBadly = false;
+            Sel.EndedStatus = Sel.EndedInfo = "";
             // 3.5.8: and how a flow's last run ended (the strip and the window's way back).
             foreach (var s in _slots) if (!s.Running) s.LastResult = null;
             _lastFlowSession = null;
@@ -1592,6 +1625,28 @@ namespace MacroTouch
             if (_mode != Mode.Recording) return;
             if (_pickingApp) { if (n >= 1) StopRecording(); return; }   // one click is all it takes
             RefreshRecordingLine();
+        }
+
+        // A failed save of a separate recording never leaves a dirty take
+        // attached to the previous macro. Prefer a portable recovery file;
+        // when even that is impossible the same draft guard as Passos applies.
+        private void KeepUnsavedTake(Macro take, string reason)
+        {
+            if (string.IsNullOrEmpty(take.Name)) take.Name = "Nova gravação";
+            try
+            {
+                bool library;
+                string path = MacroLibrary.SaveStepDraft(take, out library);
+                SetStatus("Gravação guardada à parte", _theme.Warning);
+                lblInfo.Text = (library ? "Cópia na Biblioteca: " + Path.GetFileNameWithoutExtension(path)
+                    : "Para recuperar a gravação, importe este rascunho na Biblioteca: " + path) + ". " + reason;
+            }
+            catch (Exception)
+            {
+                _stepDraft = take;
+                SetStatus("Gravação ainda não salva", _theme.Danger);
+                lblInfo.Text = "A gravação está na memória. Ao gravar de novo ou sair, escolha Salvar cópia. " + reason;
+            }
         }
 
         private void StopRecording()
@@ -1663,15 +1718,14 @@ namespace MacroTouch
             {
                 // 3.5.4: what "Gravar de novo" gives the slot back (held before the take).
                 string pathBefore = Sel.Path ?? "";
-                string flowBefore = _recordFresh && Sel.HasFlow ? Sel.FlowPath : null;
+                string flowBefore = Sel.HasFlow ? Sel.FlowPath : null;
                 // 3.5: a take into the slot lent for a flow's new macro (known
                 // now: a new name after the save puts another object there).
                 var forFlow = HeldForFlow(_sel) ? _flowRecord : null;
-                bool savedAsNewBecauseBackupFailed = false;
                 // A macro that flows use: the take goes to all of them, or
                 // becomes a copy (a flow in this slot moves to the copy).
                 string copyOfName = null, flowToMove = null;
-                Macro restoreAfterCopy = null;
+                bool keepSelection = false;
                 string protectReason = null;
                 if (!_recordAsNew && _macro.HasContent && !string.IsNullOrEmpty(_macroPath))
                 {
@@ -1686,60 +1740,43 @@ namespace MacroTouch
                     if (choice != "both")
                     {
                         copyOfName = Path.GetFileNameWithoutExtension(_macroPath);
-                        if (choice == "cancel") restoreAfterCopy = _macro;
+                        if (choice == "cancel") keepSelection = true;
                         else if (Sel.HasFlow) flowToMove = Sel.FlowPath;
                         _recordAsNew = true;
                     }
                 }
-                if (_recordAsNew)
-                {
-                    // "Gravar como novo": the macro in the slot stays in the
-                    // library untouched; the take goes into a fresh one that
-                    // inherits its speed and repeat rule, named after it.
-                    // 3.6: another macro altogether takes nothing from it.
-                    var old = _macro;
-                    _newName = old.IsAutoClick || _recordFresh ? null : copyOfName ?? MacroName(Sel);
-                    if (_recordFresh) { RememberSlotMacro(Sel); DropFlow(Sel); }
-                    Sel.Macro = _recordFresh ? new Macro() : new Macro { Speed = old.Speed, LoopMode = old.LoopMode, MaxMinutes = old.MaxMinutes };
-                    Sel.Path = "";
-                    _recordAsNew = _recordFresh = false;
-                }
-                // The take being replaced goes to Lixeira first, so a Gravar de
-                // novo on the wrong macro is recoverable.
-                else if (_macro.HasContent && !string.IsNullOrEmpty(_macroPath) && !MacroLibrary.BackupCopy(_macroPath))
-                {
-                    // Never overwrite the only good copy when its safety copy
-                    // failed. Keep the old file untouched and save this take as
-                    // a new macro instead.
-                    var old = _macro;
-                    _newName = MacroName(Sel) + " nova gravação";
-                    Sel.Macro = new Macro { Speed = old.Speed, LoopMode = old.LoopMode, MaxMinutes = old.MaxMinutes };
-                    Sel.Path = "";
-                    savedAsNewBecauseBackupFailed = true;
-                }
-                _macro.Steps = steps;
+                // A new take stays separate until its own file is durable.
+                // Never overwrite the only good copy when its backup failed.
+                bool another = _recordFresh;
+                bool savedAsNewBecauseBackupFailed = !_recordAsNew && _macro.HasContent &&
+                    !string.IsNullOrEmpty(_macroPath) && !MacroLibrary.BackupCopy(_macroPath);
+                bool separate = _recordAsNew || savedAsNewBecauseBackupFailed;
+                var take = !separate ? _macro : another ? new Macro() :
+                    new Macro { Speed = _macro.Speed, LoopMode = _macro.LoopMode, MaxMinutes = _macro.MaxMinutes };
+                _recordAsNew = _recordFresh = false;
+                take.Steps = steps;
                 // A new take may start from another camera pose. Never carry an
                 // earlier reference/calibration across a re-recording.
-                _macro.Camera = null;
-                _macro.VisualReference = null;
-                _macro.FrameRecordingId = "";
-                _macro.Resolution = _surface.ResolutionLabel;
-                _macro.Target = recordedDesktop ? "desktop" : "emulator";
-                _macro.CoordinateMode = "screen";
-                _macro.WindowLeft = _macro.WindowTop = _macro.WindowWidth = _macro.WindowHeight = 0;
+                take.Camera = null;
+                take.VisualReference = null;
+                take.FrameRecordingId = "";
+                take.Resolution = _surface.ResolutionLabel;
+                take.Target = recordedDesktop ? "desktop" : "emulator";
+                take.CoordinateMode = "screen";
+                take.WindowLeft = take.WindowTop = take.WindowWidth = take.WindowHeight = 0;
                 // Attach the program the clicks landed on, so this macro only
                 // ever runs there. The name is the window title trimmed of the
                 // usual decoration; the icon is kept in the library.
-                _macro.AppName = ""; _macro.AppProcess = ""; _macro.AppExe = "";
+                take.AppName = ""; take.AppProcess = ""; take.AppExe = "";
                 if (recordedDesktop)
                 {
                     var app = recordedApp;
                     if (app != null && app.Exe.Length > 0)
                     {
-                        _macro.AppProcess = Path.GetFileName(app.Exe).ToLowerInvariant();
-                        _macro.AppExe = app.Exe;
-                        _macro.AppName = FriendlyAppName(app.Title, app.Exe);
-                        MacroLibrary.StoreIcon(_macro.AppProcess, app.Exe);
+                        take.AppProcess = Path.GetFileName(app.Exe).ToLowerInvariant();
+                        take.AppExe = app.Exe;
+                        take.AppName = FriendlyAppName(app.Title, app.Exe);
+                        MacroLibrary.StoreIcon(take.AppProcess, app.Exe);
                         var clientBounds = new Rectangle(app.ClientLeft, app.ClientTop,
                             app.ClientWidth, app.ClientHeight);
                         if (app.HasClientRect && StepsFitRectangle(steps, clientBounds))
@@ -1747,11 +1784,11 @@ namespace MacroTouch
                             // New recordings use the drawable client area. It
                             // excludes Win10/11 title bars and invisible resize
                             // borders, so the same game pixels remain aligned.
-                            _macro.CoordinateMode = "client";
-                            _macro.WindowLeft = clientBounds.Left;
-                            _macro.WindowTop = clientBounds.Top;
-                            _macro.WindowWidth = clientBounds.Width;
-                            _macro.WindowHeight = clientBounds.Height;
+                            take.CoordinateMode = "client";
+                            take.WindowLeft = clientBounds.Left;
+                            take.WindowTop = clientBounds.Top;
+                            take.WindowWidth = clientBounds.Width;
+                            take.WindowHeight = clientBounds.Height;
                             RemoveUnsafeTracePoints(steps, clientBounds);
                         }
                         else if (app.HasWindowRect && app.WindowWidth > 0 && app.WindowHeight > 0 &&
@@ -1761,51 +1798,65 @@ namespace MacroTouch
                             // Compatibility fallback for unusual windows whose
                             // client area cannot be queried. Existing "window"
                             // files keep this exact outer-frame interpretation.
-                            _macro.CoordinateMode = "window";
-                            _macro.WindowLeft = app.WindowLeft;
-                            _macro.WindowTop = app.WindowTop;
-                            _macro.WindowWidth = app.WindowWidth;
-                            _macro.WindowHeight = app.WindowHeight;
+                            take.CoordinateMode = "window";
+                            take.WindowLeft = app.WindowLeft;
+                            take.WindowTop = app.WindowTop;
+                            take.WindowWidth = app.WindowWidth;
+                            take.WindowHeight = app.WindowHeight;
                         }
                     }
                 }
-                _macro.VisualReference = RecordingReferenceFor(_macro, _recordingReference);
-                if (_macro.VisualReference == null) AbandonMacroFrames();
-                if (_recordingReference != null && _macro.VisualReference == null)
+                take.VisualReference = RecordingReferenceFor(take, _recordingReference);
+                if (take.VisualReference == null) AbandonMacroFrames();
+                if (_recordingReference != null && take.VisualReference == null)
                     takeNote += " A foto inicial não foi anexada porque o vínculo ou o tamanho do jogo mudou; guarde uma nova referência.";
-                // Closing the shared-save question must never reassign the
-                // slot or a flow. Keep the take separately, without persisting
-                // any temporary selection. On failure it stays recoverable.
-                if (restoreAfterCopy != null)
+                bool fresh = (separate || string.IsNullOrEmpty(_macroPath)) && copyOfName == null;
+                if (separate)
                 {
                     _newName = null;
-                    try
-                    {
-                        string safePath = MacroLibrary.Save(_macro, copyOfName);
-                        FinishMacroFrames(_macro, safePath);
-                        Sel.Macro = restoreAfterCopy;
-                        Sel.Path = pathBefore;
-                        SetStatus("Gravação guardada à parte", _theme.Warning);
-                        lblInfo.Text = "Cópia na Biblioteca: " + Path.GetFileNameWithoutExtension(safePath) +
-                            ". O macro daqui e os fluxos não mudaram." + (protectReason == null ? "" : " " + protectReason);
-                    }
+                    string name = savedAsNewBecauseBackupFailed ? MacroName(Sel) + " nova gravação"
+                        : another || _macro.IsAutoClick ? null : copyOfName ?? MacroName(Sel);
+                    string made;
+                    try { made = MacroLibrary.Save(take, name ?? MacroLibrary.Suggest(take)); }
                     catch (Exception ex)
                     {
                         AbandonMacroFrames();
-                        Sel.Dirty = true;
-                        SetStatus("Gravação ainda não salva", _theme.Danger);
-                        lblInfo.Text = "A gravação só existe aqui. Use Duplicar antes de sair. " + ex.Message;
+                        KeepUnsavedTake(take, ex.Message);
+                        RefreshAll();
+                        UpdateCompact();
+                        return;
                     }
-                    RefreshAll();
-                    UpdateCompact();
-                    return;
+                    if (keepSelection || flowToMove != null)
+                    {
+                        // Do not detach the old selection to attempt a relink.
+                        // A failed or declined change leaves both items intact.
+                        FinishMacroFrames(take, made);
+                        if (keepSelection)
+                        {
+                            SetStatus("Gravação guardada à parte", _theme.Warning);
+                            lblInfo.Text = "Cópia na Biblioteca: " + Path.GetFileNameWithoutExtension(made) +
+                                ". O macro daqui e os fluxos não mudaram." + (protectReason == null ? "" : " " + protectReason);
+                        }
+                        else if (MoveFlowToCopy(Sel, flowToMove, made) && PersistSlots())
+                        {
+                            SetStatus("Pronto", _theme.Text);
+                            lblInfo.Text = SavedTakeInfo(ShortName(MacroName(Sel)), _macro.ContentLabel, false, takeNote);
+                        }
+                        RefreshAll();
+                        UpdateCompact();
+                        return;
+                    }
+                    RememberSlotMacro(Sel);
+                    DropFlow(Sel);
+                    Sel.Macro = take;
+                    Sel.Path = made;
+                    Sel.Dirty = false;
+                    ResetSlotRuntime(Sel);
                 }
-                // A copy is named after the original ("Nome 2"): no name to ask.
-                bool fresh = string.IsNullOrEmpty(_macroPath) && copyOfName == null;
                 if (forFlow != null) { _newName = forFlow.Name; forFlow.Finishing = true; }
                 try
                 {
-                    bool saved = AutoSave();
+                    bool saved = separate ? PersistSlots() : AutoSave();
                     // The steps and embedded photo are durable before the
                     // optional gallery. A new name can still move this file.
                     if (!Sel.Dirty && (!fresh || !saved)) FinishMacroFrames(_macro, _macroPath);
@@ -1823,14 +1874,6 @@ namespace MacroTouch
                         UpdateCompact();
                         return;
                     }
-                    if (flowToMove != null)
-                    {
-                        // The flow of this slot moves to the new take. Failed, its
-                        // own message stays (not "Pronto"); done, the slot (now a
-                        // flow again) is kept for the next start.
-                        if (!MoveFlowToCopy(Sel, flowToMove, Sel.Path)) { RefreshAll(); UpdateCompact(); return; }
-                        PersistSlots();
-                    }
                     SetStatus(savedAsNewBecauseBackupFailed ? "Salvo como novo" : "Pronto",
                               savedAsNewBecauseBackupFailed ? _theme.Warning : _theme.Text);
                     lblInfo.Text = steps.Count + (steps.Count == 1 ? " passo gravado" : " passos gravados") + " · " + _macro.TargetLabel;
@@ -1842,7 +1885,7 @@ namespace MacroTouch
                     if (again)
                     {
                         AbandonMacroFrames();
-                        Retake(pathBefore, forFlow, recordedDesktop, flowBefore);   // 3.5.4
+                        Retake(pathBefore, forFlow, recordedDesktop, flowBefore, another);
                         return;
                     }
                     if (fresh) FinishMacroFrames(_macro, _macroPath);
@@ -1965,6 +2008,7 @@ namespace MacroTouch
                     // in full lives in its detail, which belongs on the info line.
                     string detail = slot.Player.LastDetail ?? "";
                     slot.Ended = true;
+                    slot.EndedStatus = slot.Status;
                     slot.EndedBadly = mine.Length > 0 || detail.Length > 0;
                     slot.EndedInfo = mineInfo.Length > 0 ? mineInfo : detail;
                     // Stays compact on purpose: the strip offers "run again" and
@@ -4063,6 +4107,7 @@ namespace MacroTouch
             {
                 _recordProbe = 0;
                 _recordProbeMacro = null;
+                _recordAsNew = _recordFresh = false;
                 _slots[_recordProbeSlot].Status = why;
             }
             SetStatus(why, _theme.Text);
@@ -4120,7 +4165,7 @@ namespace MacroTouch
             _recordProbe = token;
             _recordProbeSlot = _sel;
             _recordProbeMacro = _macro;
-            ShowWaiting(_sel, _settings.RecordKey.Display() + " cancela.");
+            ShowWaiting(_sel, StopKey.Length > 0 ? StopKey + " cancela." : "Use Cancelar para interromper.");
             RunEmuProbe(true, delegate(EmuProbe probe)
             {
                 if (_recordProbe != token) return;
@@ -4129,8 +4174,16 @@ namespace MacroTouch
                 var asked = _recordProbeMacro;
                 _recordProbeMacro = null;
                 // Another slot, macro or mode now: that press was for something else.
-                if (_sel != slot || _macro != asked || Desktop) { _slots[slot].Status = "Pronto"; RefreshSlots(); UpdateRunControls(); return; }
+                if (_sel != slot || _macro != asked || Desktop)
+                {
+                    _recordAsNew = _recordFresh = false;
+                    _slots[slot].Status = "Pronto";
+                    RefreshSlots();
+                    UpdateRunControls();
+                    return;
+                }
                 StartRecording(probe);
+                if (!_recording) _recordAsNew = _recordFresh = false;
                 LetGoOfWaiting(slot);
             });
         }
@@ -4143,7 +4196,9 @@ namespace MacroTouch
             // "verificando..." forever (and, up to 2.9.2, Rodar refused). The
             // RefreshAll in OnHandleCreated comes back here in time.
             if (!IsHandleCreated) return;
-            if (_emuChecking || ChipIsScreen || EmulatorBusy || _recording || Probing) return;
+            // An explicit retry belongs to the emulator panel even when the
+            // other (PC) panel still has the keyboard and owns the chip.
+            if (_emuChecking || (ChipIsScreen && !_emuAsked) || EmulatorBusy || _recording || Probing) return;
             // Looking for an ADB not found before, at most every 20 s, is done
             // by the worker too.
             bool search = _adb == null && (DateTime.UtcNow - _lastAdbSearch).TotalSeconds >= 20;
@@ -4187,13 +4242,13 @@ namespace MacroTouch
                             AdoptAdb(found);
                             _emuSize = running && dev && w > 0 && h > 0 ? new Size(w, h) : Size.Empty;
                             _emuSizePid = sizePid;
-                            if (!_disposedOrClosing && !ChipIsScreen) ApplyEmuStatus(running, dev, w, h, problem, detail, which);
+                            if (!_disposedOrClosing && (!ChipIsScreen || _emuAsked)) ApplyEmuStatus(running, dev, w, h, problem, detail, which);
                         }
                         finally { _emuChecking = false; }
                         if (!_disposedOrClosing) EmulatorAnswered(running && dev);
                     }))
                 {
-                    _emuChecking = false;
+                    _emuAsked = _emuChecking = false;
                     if (found != null) found.Dispose();
                 }
             });
@@ -4232,7 +4287,7 @@ namespace MacroTouch
             _emuChipText = text;
             _emuChipTone = tone;
             _emuChipTip = tip;
-            ShowEmuChip();
+            if (!ChipIsScreen) ShowEmuChip();
         }
 
         // The last answer of the emulator check. Shown again when the chip
@@ -4348,23 +4403,24 @@ namespace MacroTouch
             lblInfo.Text = "";
         }
 
-        private static void LoadInto(Slot slot, string path)
+        private static bool LoadInto(Slot slot, string path)
         {
-            DropFlow(slot);
-            if (string.IsNullOrEmpty(path)) return;
+            if (string.IsNullOrEmpty(path)) return false;
             try
             {
                 // Macro.Load can use a complete recovery backup left by an
                 // interrupted atomic fallback even when the primary path is
                 // temporarily absent, so never pre-filter with File.Exists.
                 var m = Macro.Load(path);
-                if (m == null || m.IsEmpty) return;
+                if (m == null || m.IsEmpty) return false;
                 if (string.IsNullOrEmpty(m.Name)) m.Name = Path.GetFileNameWithoutExtension(path);
+                DropFlow(slot);
                 slot.Macro = m;
                 slot.Path = path;
                 slot.Dirty = false;
+                return true;
             }
-            catch { }
+            catch { return false; }
         }
 
         // Hidden type-switch references are conveniences, never authority.
@@ -4666,6 +4722,7 @@ namespace MacroTouch
             if (index < 0 || index > 1 || index == _sel || _recording) return;
             CancelCamera("Outro lado escolhido");
             if (index == 1 && !TwoSlots) return;
+            _retryNewFor = null;
             _sel = index;
             picker.Close();
             bool persisted = PersistSlots();
@@ -5243,14 +5300,19 @@ namespace MacroTouch
 
         private void SetStatus(string text, Color color)
         {
+            bool repeated = text == _lastStatus;
+            if (!repeated) _retryNewFor = null;
             _lastStatus = text;
             _statusWarns = color == _theme.Warning || color == _theme.Danger;
+            if (_statusWarns) _fullSaid = "";
             _fullSeen = "";      // 3.6: refused again in the same words, it is said again
             lblStatus.Text = text == "Pronto" ? ReadyWords : text;
             lblStatus.ForeColor = color;
             LayoutStatusRow();   // a long headline takes the chip's room
             UpdateStatusDot();
             if (_compact && _mode == Mode.Idle) UpdateCompact();
+            // Setting the same info text again will not raise TextChanged.
+            if (repeated && _statusWarns && _mode == Mode.Idle) RefreshFull();
         }
 
         private Color StatusColorFor(Mode mode, PlayerState st)

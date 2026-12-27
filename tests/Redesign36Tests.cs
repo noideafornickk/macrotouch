@@ -42,25 +42,39 @@ namespace MacroTouch.Tests
             return OwnVisibleState(PageField<ScrollHost>(page, "_runBody")) && !OwnVisibleState(PageField<ScrollHost>(page, "_detailBody"));
         }
 
-        // What was chosen before the settings were shown, to come back to it.
-        private static string _reaction36, _node36;
+        // Keep the return point local to the page under test. Settings are
+        // reached through their header button, details through the map.
+        private sealed class ReturnPoint36 { internal string Reaction, Node; }
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<FlowsPage, ReturnPoint36> ReturnPoints36 =
+            new System.Runtime.CompilerServices.ConditionalWeakTable<FlowsPage, ReturnPoint36>();
 
-        // 0: the flow's settings (nothing chosen); 1: back to what was chosen.
         private static void ShowPaneTab3515(FlowsPage page, int part)
         {
             bool now = SettingsShown36(page);
-            if (part == 0 && !now)
+            if (part == 0)
             {
-                _reaction36 = PageField<string>(page, "_selectReaction");
-                _node36 = PageField<string>(page, "_selectNode");
-                CallHidden(page, "ShowSettings");
+                if (!now)
+                {
+                    ReturnPoints36.Remove(page);
+                    ReturnPoints36.Add(page, new ReturnPoint36 { Reaction = PageField<string>(page, "_selectReaction"), Node = PageField<string>(page, "_selectNode") });
+                }
+                var setup = PageField<IconButton>(page, "_setup");
+                Assert(OwnVisibleState(setup) && setup.Enabled, "Ajustes não está disponível");
+                ClickControl(setup);
             }
             else if (part == 1 && now)
             {
-                var flow = PageField<Flow>(page, "_flow");
-                if (_reaction36 != null && flow.FindReaction(_reaction36) != null) CallHidden(page, "ChooseReaction", _reaction36);
-                else if (_node36 != null && flow.FindNode(_node36) != null) CallHidden(page, "ChooseNode", _node36);
-                else CallHidden(page, "ChooseMain");
+                ReturnPoint36 previous;
+                if (!ReturnPoints36.TryGetValue(page, out previous)) previous = new ReturnPoint36();
+                var map = page.MapControl;
+                int row = previous.Reaction == null ? -1 : map.Rows.FindIndex(r => r.Id == previous.Reaction);
+                string node = previous.Node;
+                if (node != null && PageField<Flow>(page, "_flow").FindNode(node) == null) node = null;
+                string item = row >= 0 ? "r:" + row : !string.IsNullOrEmpty(node) ? "n:" + node : "main";
+                CallHidden(map, "RevealWithSource", item);
+                Point point = row >= 0 ? map.CenterOfRow(row) : item == "main" ? map.CenterOfMain : map.CenterOfNode(node);
+                ClickMap(map, point);
+                ReturnPoints36.Remove(page);
             }
             PumpFor(20);
         }
@@ -71,7 +85,9 @@ namespace MacroTouch.Tests
 
         private static ReactionOptions Options36(FlowsPage page)
         {
-            CallHidden(page, "DoEditReaction");
+            var advanced = PageField<ReactionCard>(page, "_card").AdvancedButton;
+            Assert(advanced.Enabled && OwnVisibleState(advanced), "Mais opções indisponível no cartão");
+            ClickControl(advanced);
             PumpFor(20);
             var options = OptionsNow36(page);
             Assert(options != null && options.Visible, "Mais opções não abriu no painel");

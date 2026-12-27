@@ -76,9 +76,14 @@ namespace MacroTouch.Tests
                 MainForm.ToFrontForTests = delegate(IntPtr w) { Front = w; };
                 MainForm.SheetForTests = delegate(RoundSheet sheet)
                 {
-                    Sheets.Add(sheet.TextsForTests);
                     Chosen.Add(sheet.MainChosen);
-                    return Answer != null ? Answer(sheet) : 2;
+                    // A callback may request a different choice on a repeat.
+                    int index = Sheets.Count;
+                    Sheets.Add(null);
+                    int requested = Answer != null ? Answer(sheet) : 2;
+                    string way = requested == 1 ? "Eu jogo" : requested == 2 ? "O macro joga" : "Cancelar";
+                    Sheets[index] = AnswerSheet36(sheet, way);
+                    return sheet.Choice;
                 };
                 Game = new QuietForm { ShowInTaskbar = false, Opacity = 0, Text = "Jogo de teste", ClientSize = new Size(640, 360), StartPosition = FormStartPosition.Manual };
                 Other = new QuietForm { ShowInTaskbar = false, Opacity = 0, Text = "Outra janela", ClientSize = new Size(200, 100) };
@@ -129,9 +134,9 @@ namespace MacroTouch.Tests
             var body = PageField<ScrollHost>(page, "_runBody");
             if (!body.Visible)
             {
-                // 3.5.15: the Como rodar tab (Configurar fluxo was its twin).
-                if (!PageField<bool>(page, "_detailsOpen")) ClickControl(PageField<IconButton>(page, "_detailsToggle"));
-                ShowPaneTab3515(page, 0);
+                var setup = PageField<IconButton>(page, "_setup");
+                Assert(setup.Visible && setup.Enabled, "Ajustes não está disponível no cabeçalho");
+                ClickControl(setup);
                 PumpFor(30);
             }
             Assert(PageField<Card>(page, "_pane").Visible && body.Visible,

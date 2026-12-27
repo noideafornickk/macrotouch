@@ -18,6 +18,9 @@ namespace MacroTouch.Tests
             Run("3.6 fotos: na recuperação, uma tela do caminho pede um clique só; a do começo nunca é clicada", TestGuidedRecovery36);
             Run("3.6 fotos: Mais uma foto se junta às outras, sem mudar o que a reação faz, até o limite", TestGuidedMore36);
             Run("3.6 fotos: Onde ele clica abre direto nos cliques e não mexe nas fotos", TestGuidedPoints36);
+            Run("3.6 fotos: ao marcar no jogo, só os pontos mudam e cada espera continua no seu passo", TestLivePoints36);
+            Run("3.6 fotos: gravar, trocar e tirar fotos não sobrescreve uma reação alterada", TestPhotoConflict36);
+            Run("3.6 fotos: Testar foto ignora a resposta antiga depois de trocar a configuração", TestLatePhoto36);
             Run("3.6 fotos: Tirar uma foto agora aparece quando a página pediu, e fecha sem criar nada", TestGuidedLive36);
             Run("3.6 fotos: com as fotos interrompidas, o motivo vem antes de escolher a tela", TestGuidedStopped36);
         }
@@ -133,55 +136,74 @@ namespace MacroTouch.Tests
             var flow = RecoveryFlow36(out trigger, out back);
             flow.Main = "Principal PC.json";
             flow.Recording = rec.Id;
+            trigger.StallAfterMinutes = 0;
+            trigger.Next.Reactions.Clear();
             string path = FlowLibrary.Save(flow, "Recupera");
-            string node = trigger.Next.Id;
-            Assert(!string.IsNullOrEmpty(node), "a espera da recuperação não tem id (a prova não valeria)");
-
-            // Two of them: the second must not turn the first into a wait with
-            // no way out.
-            string way = null;
-            foreach (string named in new[] { "Aviso", "Convite" })
-            using (var v = OpenViewer356(rec, path, RecordingViewer.NewTarget + RecordingViewer.WayTarget + node))
+            WithFlowsPage35(delegate(MainForm form, FlowsPage page)
             {
-                ViewerField<TextField>(v, "_name").Text = named;
-                StringContains(v.AskText, "Qual tela ele precisa fechar?", "a pergunta de uma tela do caminho");
-                StringContains(v.AskText, "Um clique por tela", "não avisou que é um clique por tela");
-                MarkSign36(v, rec);
-                v.Next();
-                PumpFor(30);
-                Equal("Clicks", v.ModeName, "a tela do caminho não pediu onde clicar");
-                StringContains(v.AskText, "Onde ele clica para fechar", "a pergunta do clique");
-                Assert(!v.ActAsked, "na recuperação nenhum macro roda, e a janela ofereceu escolher");
-                ClickPhoto36(v, new Point(200, 80));
-                ClickPhoto36(v, new Point(300, 200));
-                Equal(1, v.MarksForTests.Clicks.Count, "uma tela da recuperação aceitou mais de um clique");
-                Equal<string>(null, v.Save(), "salvar a tela do caminho falhou");
-                PumpFor(40);
-                Closed36(v, "salva a tela do caminho");
-                var f = Flow.Load(path);
-                var made = f.FindReaction(v.SavedReactionId);
-                Equal("clicks|continue|1", made.Act + "|" + made.Then + "|" + made.Clicks.Count, "a tela do caminho");
-                Equal(node, f.NodeOf(made.Id), "a tela do caminho não ficou na recuperação");
-                var before = way == null ? null : f.FindReaction(way);
-                Assert(made.Next == null && (before == null || (before.Then == "continue" && before.Next == null)),
-                    "uma tela do caminho ganhou uma espera própria, sem saída");
-                way = made.Id;
-            }
-            Equal(2, Flow.Load(path).ReactionsOf(node).FindAll(r => r.Act == "clicks").Count, "as duas telas do caminho");
-
-            using (var v = OpenViewer356(rec, path, RecordingViewer.NewTarget + RecordingViewer.StartTarget + node))
-            {
-                StringContains(v.AskText, "Qual é a tela do começo?", "a pergunta da tela do começo");
-                StringContains(v.AskText, "sem clicar", "não disse que ela não é clicada");
-                MarkSign36(v, rec);
-                v.Next();
-                PumpFor(40);
-                Closed36(v, "escolhida a tela do começo");
-                var f = Flow.Load(path);
-                var made = f.FindReaction(v.SavedReactionId);
-                Equal("none|back||0", made.Act + "|" + made.Then + "|" + (made.BackTo ?? "") + "|" + made.Clicks.Count, "a tela do começo não volta à etapa 1 sem clicar");
-                Equal(node, f.NodeOf(made.Id), "a tela do começo não ficou na recuperação");
-            }
+                page.Reload(path);
+                CallHidden(page, "ChooseReaction", trigger.Id);
+                var o = Options36(page);
+                ClickControl(o.RecoverRow);
+                // Open from the real panel so that the recording and the live
+                // capture both feed the draft, including on the second visit.
+                foreach (string named in new[] { "Aviso", "Convite", "Cheguei" })
+                {
+                    bool start = named == "Cheguei";
+                    bool seen = false;
+                    Exception error = null;
+                    MainForm.ShowViewerForTests = delegate(RecordingViewer v)
+                    {
+                        try
+                        {
+                            int kept = 0;
+                            if (start)
+                            {
+                                v.End = new MainForm.TakeEnd { Problem = true, Pending = true, BeforeText = "rodada anterior" };
+                                v.KeepPending = delegate { kept++; return null; };
+                                v.Back();
+                            }
+                            v.Opacity = 0;
+                            v.Show();
+                            PumpFor(150);
+                            if (start) v.StartCut();
+                            ViewerField<TextField>(v, "_name").Text = named;
+                            StringContains(v.AskText, start ? "Qual é a tela do começo?" : "Qual tela ele precisa fechar?", "a pergunta da tela");
+                            StringContains(v.AskText, start ? "sem clicar" : "Um clique por tela", "a explicação da tela");
+                            MarkSign36(v, rec);
+                            v.Next();
+                            PumpFor(40);
+                            if (!start)
+                            {
+                                Equal("Clicks", v.ModeName, "a tela do caminho não pediu onde clicar");
+                                StringContains(v.AskText, "Onde ele clica para fechar", "a pergunta do clique");
+                                Assert(!v.ActAsked, "a janela ofereceu escolher um macro");
+                                ClickPhoto36(v, new Point(200, 80));
+                                ClickPhoto36(v, new Point(300, 200));
+                                Equal(1, v.MarksForTests.Clicks.Count, "uma tela da recuperação aceitou mais de um clique");
+                                Equal<string>(null, v.Save(), "usar a tela do caminho falhou");
+                                PumpFor(40);
+                            }
+                            Closed36(v, "escolhida a tela " + named);
+                            Equal(0, kept, "ensinar substituiu a rodada anterior sem confirmação");
+                            seen = true;
+                        }
+                        catch (Exception ex) { error = ex; }
+                        return null;
+                    };
+                    ClickControl(start ? o.StartButton : o.WayButton);
+                    PumpFor(40);
+                    if (error != null) throw new InvalidOperationException(named, error);
+                    Assert(seen && OptionsNow36(page) == o && o.Recovery, "não voltou à mesma recuperação");
+                    Equal(0, Saved36(path, trigger.Id).Next.Reactions.Count, "a foto foi gravada antes de Ligar");
+                    var added = o.Working.Next.Reactions.Find(x => x.Name == named);
+                    Assert(added != null && added.HasImage, "a foto não entrou no rascunho");
+                    if (start) Assert(string.IsNullOrEmpty(added.SourceRecording), "o recorte faz referência à rodada descartada");
+                }
+                Assert(o.ApplyButton.Enabled, "as três fotos não completaram a recuperação");
+                ClickControl(o.ApplyButton);
+                CheckScreens36(Saved36(path, trigger.Id), 2);
+            });
         }
 
         private static void TestGuidedMore36()
@@ -240,7 +262,10 @@ namespace MacroTouch.Tests
                 PumpFor(40);
                 id = v.SavedReactionId;
             }
-            var before = Flow.Load(path).FindReaction(id);
+            var prepared = Flow.Load(path);
+            var before = prepared.FindReaction(id);
+            before.Clicks[0].DelayAfterMs = 2345;
+            FlowLibrary.SaveOver(prepared, path);
 
             using (var v = OpenOn36(rec, path, id, RecordingViewer.PointsTarget))
             {
@@ -255,6 +280,8 @@ namespace MacroTouch.Tests
                 Closed36(v, "salvos os pontos");
                 var r = Flow.Load(path).FindReaction(id);
                 Equal(2, r.Clicks.Count, "os pontos salvos");
+                Equal(2345, r.Clicks[0].DelayAfterMs, "o ponto antigo perdeu a espera");
+                Equal(800, r.Clicks[1].DelayAfterMs, "o novo ponto não recebeu a espera inicial");
                 Equal(before.Images[0].Png, r.Images[0].Png, "mudar os pontos trocou a foto");
                 Equal(before.SourceMs, r.SourceMs, "mudar os pontos mudou de onde a foto veio");
                 Equal(before.Then, r.Then, "mudar os pontos mudou o destino");
@@ -266,8 +293,150 @@ namespace MacroTouch.Tests
             {
                 Equal("Cut", v.ModeName, "com a foto de outra rodada, os cliques abriram numa foto que não é a dela");
                 StringContains(v.AskText, "Mostre a tela de novo", "não disse por que pede a foto antes");
+                var original = Saved36(path, old.Id);
+                MarkSign36(v, rec);
+                v.Next();
+                ClickPhoto36(v, new Point(200, 80));
+                Equal<string>(null, v.Save(), "salvar o ponto em outra rodada");
+                var saved = Saved36(path, old.Id);
+                Equal(original.Images[0].Png, saved.Images[0].Png, "marcar em outra rodada trocou o recorte");
+                Equal(original.SourceRecording, saved.SourceRecording, "marcar em outra rodada mudou a origem da foto");
+                Equal(original.SourceMs, saved.SourceMs, "marcar em outra rodada mudou a data da foto");
+                Equal(480, saved.ClickRefW, "o ponto não ficou nas coordenadas da rodada usada");
+            }
+        }
+
+        private static void TestLivePoints36()
+        {
+            var flow = BossFlow35();
+            var r = flow.Reactions[2];
+            r.Act = "clicks";
+            r.ClickRefW = 640;
+            r.ClickRefH = 360;
+            r.Clicks.Add(new ReactionClick { X = 100, Y = 150, DelayAfterMs = 2345 });
+            r.Clicks.Add(new ReactionClick { X = 50, Y = 40, DelayAfterMs = 0 });
+            WithFlow36(flow, true, delegate(MainForm form, FlowsPage page, string path)
+            {
+                var card = PageField<ReactionCard>(page, "_card");
+                CallHidden(page, "ChooseReaction", r.Id);
+                PumpFor(20);
+                try
+                {
+                    CaptureRequest asked = null;
+                    FlowsPage.CaptureForTests = delegate(CaptureRequest req)
+                    {
+                        asked = req;
+                        return new CaptureResult { Frame = Backdrop(640, 360, 36),
+                            Clicks = new List<Point> { new Point(120, 140), new Point(70, 60), new Point(90, 40) } };
+                    };
+                    ClickControl(card.ActLine.First);
+                    PumpFor(20);
+                    card.MenuShown.Items["live"].PerformClick();
+                    PumpFor(30);
+                    Assert(asked != null && asked.ClicksOnly && asked.NeedClicks && !asked.ChooseAct && !asked.OfferRecordNew,
+                        "a opção de marcar no jogo pediu uma foto ou uma nova ação");
+                    Equal(new Point(100, 150), asked.StartClicks[0], "o clique anterior não apareceu");
+                    var saved = Saved36(path, r.Id);
+                    Equal(r.Images[0].Png, saved.Images[0].Png, "marcar ao vivo trocou a foto");
+                    Equal(3, saved.Clicks.Count, "marcar ao vivo perdeu os pontos");
+                    Equal(120, saved.Clicks[0].X, "a posição não mudou");
+                    Equal(2345, saved.Clicks[0].DelayAfterMs, "a espera configurada mudou");
+                    Equal(0, saved.Clicks[1].DelayAfterMs, "a espera antiga mudou");
+                    Equal(800, saved.Clicks[2].DelayAfterMs, "a espera do ponto novo");
+                    string prior = File.ReadAllText(path);
+                    FlowsPage.CaptureForTests = delegate
+                    {
+                        return new CaptureResult { Frame = Backdrop(640, 480, 36), Clicks = new List<Point> { new Point(75, 40) } };
+                    };
+                    CallHidden(page, "DoCaptureLive", false, true);
+                    Equal(prior, File.ReadAllText(path), "uma proporção incompatível trocou os pontos");
+                    StringContains(page.MessageText, "proporção", "faltou explicar o erro de formato");
+                }
+                finally { FlowsPage.CaptureForTests = null; }
+            });
+        }
+
+        private static void TestPhotoConflict36()
+        {
+            ResetFormState();
+            RoundRecording rec;
+            Reaction old;
+            string recorded = ViewerFlow352(out rec, out old);
+            Clicking352(recorded, old.Id);
+            using (var v = OpenOn36(rec, recorded, old.Id, ""))
+            {
+                MarkSign36(v, rec);
+                v.Next();
+                ClickPhoto36(v, new Point(220, 85));
+                var changed = Flow.Load(recorded);
+                changed.FindReaction(old.Id).Clicks[0].DelayAfterMs = 3210;
+                FlowLibrary.SaveOver(changed, recorded);
+                string expected = File.ReadAllText(recorded);
+                Equal(ReactionPhoto.Changed, v.Save(), "salvou a reação alterada durante o recorte");
+                Equal(expected, File.ReadAllText(recorded), "o recorte apagou a edição externa");
+                Assert(v.Visible && v.SavedReactionId == null, "a janela fechou ou disse que salvou");
                 v.Close();
             }
+            var flow = BossFlow35();
+            var r = flow.Reactions[2];
+            r.Images.Add(ImageOfSticker(Sticker(48, 30, 91), new Point(120, 40), new Size(640, 360)));
+            WithFlow36(flow, true, delegate(MainForm form, FlowsPage page, string path)
+            {
+                CallHidden(page, "ChooseReaction", r.Id);
+                PumpFor(20);
+                var card = PageField<ReactionCard>(page, "_card");
+                card.ShowPicture(1);
+                string expected = null;
+                try
+                {
+                    FlowsPage.CaptureForTests = delegate
+                    {
+                        var changed = Flow.Load(path);
+                        changed.FindReaction(r.Id).Images.Reverse();
+                        FlowLibrary.SaveOver(changed, path);
+                        expected = File.ReadAllText(path);
+                        return new CaptureResult { Frame = Backdrop(640, 360, 36), Cut = new Rectangle(30, 30, 60, 40), Act = "none" };
+                    };
+                    CallHidden(page, "DoCaptureLive", false);
+                    Equal(expected, File.ReadAllText(path), "a troca ao vivo substituiu a foto de outro índice");
+                    StringContains(page.MessageText, ReactionPhoto.Changed, "a troca recusada não avisou");
+                    CallHidden(page, "DoDropImage");
+                    Equal(expected, File.ReadAllText(path), "tirou uma foto que mudou");
+                }
+                finally { FlowsPage.CaptureForTests = null; }
+            });
+        }
+
+        private static void TestLatePhoto36()
+        {
+            var flow = BossFlow35();
+            var r = flow.Reactions[2];
+            r.MinScore = 80;
+            WithFlow36(flow, true, delegate(MainForm form, FlowsPage page, string path)
+            {
+                var card = PageField<ReactionCard>(page, "_card");
+                CallHidden(page, "ChooseReaction", r.Id);
+                PumpFor(20);
+                var test = PageField<IconButton>(card, "_test");
+                string plain = card.MarkText;
+                var view = new ScriptedView(Backdrop(640, 360, 36));
+                view.Show("tela", Pixels.FromPngBase64(r.Images[0].Png, ImageFind.MaxSide), new Point(10, 10));
+                MainForm.GameViewForTests = delegate { return view; };
+                try
+                {
+                    // BeginInvoke cannot deliver the answer until the UI thread
+                    // yields. Change the very same reaction before pumping it.
+                    ClickControl(test);
+                    Assert(!card.TestEnabled, "a foto não entrou na fila");
+                    CallHidden(page, "ChangeMinScore", 95);
+                    Assert(PumpUntil(delegate { return card.TestEnabled; }, 3000), "não recebeu a resposta da foto antiga");
+                    Equal(plain, card.MarkText, "a resposta antiga marcou a configuração atual");
+                    ClickControl(test);
+                    Assert(PumpUntil(delegate { return card.TestEnabled; }, 3000), "não recebeu a resposta da foto atual");
+                    StringContains(card.MarkText, "Achou agora", "descartou também a resposta da foto atual");
+                }
+                finally { MainForm.GameViewForTests = null; }
+            });
         }
 
         private static void TestGuidedLive36()

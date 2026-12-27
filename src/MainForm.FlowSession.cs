@@ -313,10 +313,7 @@ namespace MacroTouch
 
         void IPageHost.OpenFlowItem(string flowPath, string nodeId, string reactionId)
         {
-            if (RunningCount > 0 || _recording || Probing || _dialogOpen) return;
-            pageFlows.OpenOn(flowPath, reactionId, false);
-            GoToPage("fluxos");
-            if (_page == "fluxos") pageFlows.ShowPart(flowPath, nodeId, reactionId);
+            if (OpenLibraryFlow(flowPath, reactionId)) pageFlows.ShowPart(flowPath, nodeId, reactionId);
         }
 
         // Called before page routing. A running flow keeps its stop key even

@@ -12,6 +12,54 @@ namespace MacroTouch
     // to show whole. Without the whole screen, the cut alone in its place.
     internal static class ReactionPhoto
     {
+        internal const string Changed = "A reação ou a rodada mudou. Abra a foto de novo. Nada foi sobrescrito.";
+
+        // The index of a photo only has meaning within its original ordered set.
+        // Unrelated edits elsewhere in the flow can safely stay.
+        internal static bool SameEdit(Flow before, Flow now, string id)
+        {
+            if (before == null || now == null || before.Recording != now.Recording) return false;
+            var r = before.FindReaction(id);
+            return r != null && FlowRecordTarget.ReactionBinding(before, r) == FlowRecordTarget.ReactionBinding(now, now.FindReaction(id));
+        }
+
+        // The point editor only knows positions. Waits belong to the steps in
+        // order, including a legacy zero. Only a new step gets the default.
+        internal static List<ReactionClick> ClicksAt(Reaction r, IList<Point> points)
+        {
+            var list = new List<ReactionClick>();
+            foreach (var p in points)
+            {
+                int i = list.Count;
+                int wait = r.Act == "clicks" && r.Clicks != null && i < r.Clicks.Count ? r.Clicks[i].DelayAfterMs : 800;
+                list.Add(new ReactionClick { X = p.X, Y = p.Y, DelayAfterMs = wait });
+            }
+            return list;
+        }
+
+        internal static List<Point> PointsOn(Reaction r, Size frame)
+        {
+            var points = new List<Point>();
+            if (r.Act != "clicks" || r.Clicks == null) return points;
+            var from = new Rectangle(0, 0, r.ClickRefW, r.ClickRefH);
+            var to = new Rectangle(Point.Empty, frame);
+            foreach (var c in r.Clicks)
+            {
+                Point p;
+                if (!WindowGeometry.TryMapPoint(from, to, new Point(c.X, c.Y), out p)) { points.Clear(); break; }
+                points.Add(p);
+            }
+            return points;
+        }
+
+        internal static string PointsProblem(Reaction r, int image, Macro main)
+        {
+            var im = r.Images[Math.Max(0, image)];
+            if (!WindowGeometry.HasCompatibleAspectRatio(new Rectangle(0, 0, im.RefW, im.RefH), new Rectangle(0, 0, r.ClickRefW, r.ClickRefH)))
+                return "O formato desta tela difere da foto da reação. Marque os cliques em uma tela de mesma proporção.";
+            return MainForm.SavedReactionProblem(r, main);
+        }
+
         // Where the whole picture goes in a frame of w × h (same units).
         internal static RectangleF Place(RectangleF cut, IList<PointF> clicks, float aspect, float w, float h, bool near)
         {
@@ -161,10 +209,10 @@ namespace MacroTouch
         }
 
         // The cut itself, read from what the flow keeps (null: unreadable).
-        internal static Bitmap PieceOf(Reaction r)
+        internal static Bitmap PieceOf(Reaction r, int index = 0)
         {
-            if (r == null || !r.HasImage) return null;
-            var px = Pixels.FromPngBase64(r.Images[0].Png, ImageFind.MaxSide);
+            if (r == null || !r.HasImage || index < 0 || index >= r.Images.Count) return null;
+            var px = Pixels.FromPngBase64(r.Images[index].Png, ImageFind.MaxSide);
             return px == null ? null : px.ToBitmap();
         }
 

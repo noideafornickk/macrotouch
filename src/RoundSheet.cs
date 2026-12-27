@@ -259,23 +259,12 @@ namespace MacroTouch
                 if (_info.Only != false) { all.Add(_main.Title); all.Add(_main.Body); }
                 foreach (var f in _facts) { all.Add(f.Title); all.Add(f.Body); }
                 if (_replace.Text.Length > 0) all.Add(_replace.Text);
-                if (_info.Only != false) all.Add(_info.MainNote);
-                if (_info.Only != true) all.Add(_info.MeNote);
+                if (_noteText.Length > 0) all.Add(_noteText);
                 all.Add(_foot.Words + " " + _foot.Key);
                 all.Add(_cancel.Caption);
                 all.Add(_start.Caption);
                 return all.ToArray();
             }
-        }
-
-        // As a person answers: a card by its title and then the start, or Cancelar.
-        internal void AnswerForTests(string answer)
-        {
-            if (answer == null || answer == _cancel.Caption) { Pick(-1); return; }
-            if (answer == _me.Title) Choose(false);
-            else if (answer == _main.Title) Choose(true);
-            else { Pick(-1); return; }
-            Pick(_main.Checked ? 2 : 1);
         }
 
         // ============================================================================

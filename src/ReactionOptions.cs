@@ -89,7 +89,8 @@ namespace MacroTouch
         private Reaction _before, _r;          // as saved, and the draft
         private ReactionPlace _at;
         private int _mostBefore = 2;
-        private bool _syncing, _recovery, _desktop = true, _taken;
+        private bool _syncing, _recovery, _desktop = true, _taken, _teaching;
+        private int _minutesBefore, _limitBefore;
         private string _said = "";
 
         // The draft to save, and the flow's limit of recoveries (0: as it was).
@@ -141,7 +142,7 @@ namespace MacroTouch
             _suit.Click += delegate { Raise(SuitClicked); };
             _ways.Button.Click += delegate { Raise(WayClicked); };
             _start.Button.Click += delegate { Raise(StartClicked); };
-            _foot.Cancel.Click += delegate { if (_recovery) Raise(OffClicked); else Discard(); };
+            _foot.Cancel.Click += delegate { if (_recovery && OnNow && !HasChanges) Raise(OffClicked); else Discard(); };
             _foot.Apply.Click += delegate { if (_recovery) ApplyRecovery(); else Apply(); };
             Reset(saved, at, most);
         }
@@ -157,6 +158,7 @@ namespace MacroTouch
         public Reaction Working { get { return _r; } }
         public string ReactionId { get { return _before.Id; } }
         public Reaction Before { get { return _before; } }
+        internal int OriginalMax { get { return _mostBefore; } }
 
         // Its second page.
         public bool Recovery
@@ -172,62 +174,75 @@ namespace MacroTouch
             }
         }
 
-        private bool OnNow { get { return _before.StallAfterMinutes > 0; } }
+        private bool OnNow { get { return _before.StallAfterMinutes > 0 && !_before.Off; } }
+        internal bool PendingRecovery { get { return _teaching || RecoveryChanged; } }
+        internal bool NeedsActivation { get { return PendingRecovery && !OnNow; } }
 
         public bool HasChanges
         {
             get
             {
                 return (_r.Name ?? "") != (_before.Name ?? "") || _r.ActDelayMs != _before.ActDelayMs || _r.Where != _before.Where || _r.Everywhere != _before.Everywhere ||
-                       _r.Off != _before.Off || RecoveryChanged;
+                       _r.Off != _before.Off || PendingRecovery;
             }
         }
 
-        // (Off, the numbers are only what Ligar will use.)
         private bool RecoveryChanged
         {
-            get { return OnNow && (_r.StallAfterMinutes != _before.StallAfterMinutes || _r.RecoveryMaxMinutes != _before.RecoveryMaxMinutes || _most.Value != _mostBefore); }
+            get { return _after.Value != _minutesBefore || _limit.Value != _limitBefore || _most.Value != _mostBefore; }
         }
 
-        // The flow changed under it: the same draft over the reaction as it is
-        // now saved.
+        // Reloading a recording must not rebase a draft onto a different disk
+        // version. Apply compares the entire original branch before writing.
         public void Reset(Reaction saved, ReactionPlace at, int most)
         {
-            var was = _before;
-            var draft = _r;
-            bool taken = _taken;
-            _taken = false;
-            _before = FlowsPage.Clone(saved);
-            _before.Id = saved.Id;
-            _r = FlowsPage.Clone(_before);
-            _r.Id = saved.Id;
             _at = at;
-            int minutes = _after.Value, limit = _limit.Value, times = _most.Value;
-            bool kept = was != null && draft != null && !taken;
-            if (kept)
-            {
-                if ((draft.Name ?? "") != (was.Name ?? "")) _r.Name = draft.Name;
-                if (draft.ActDelayMs != was.ActDelayMs) _r.ActDelayMs = draft.ActDelayMs;
-                if (draft.Where != was.Where) _r.Where = draft.Where;
-                if (draft.Everywhere != was.Everywhere) _r.Everywhere = draft.Everywhere;
-                if (draft.Off != was.Off) _r.Off = draft.Off;
-            }
-            // (Turned off just now, its numbers stay on show: they are what
-            // Ligar will use.)
-            bool turned = kept && (!OnNow || was.StallAfterMinutes > 0);
+            if (_before != null && !_taken && HasChanges) { Sync(); return; }
+            bool justDisabled = _before != null && OnNow && saved.StallAfterMinutes < 0;
+            _taken = false;
+            _teaching = false;
+            _before = FlowsPage.Clone(saved);
+            _r = FlowsPage.Clone(_before);
             _syncing = true;
             try
             {
                 _name.Text = _r.Name ?? "";
-                _after.Value = turned ? minutes : OnNow ? _before.StallAfterMinutes : 10;
-                _limit.Value = turned ? limit : Math.Max(1, Math.Min(30, _before.RecoveryMaxMinutes));
-                int before = _mostBefore;
+                _minutesBefore = justDisabled ? _after.Value : saved.StallAfterMinutes > 0 ? saved.StallAfterMinutes : 10;
+                _limitBefore = Math.Max(1, Math.Min(30, _before.RecoveryMaxMinutes));
                 _mostBefore = Math.Max(1, Math.Min(5, most));
-                _most.Value = turned && times != before ? times : _mostBefore;
+                _after.Value = _minutesBefore;
+                _limit.Value = _limitBefore;
+                _most.Value = _mostBefore;
             }
             finally { _syncing = false; }
             if (OnNow) { _r.StallAfterMinutes = _after.Value; _r.RecoveryMaxMinutes = _limit.Value; }
             Sync();
+        }
+
+        // Nothing taught here is a normal reaction, even temporarily.
+        internal void PrepareRecovery()
+        {
+            var node = _r.Next ?? new FlowNode();
+            node.Kind = "watch";
+            node.Macro = "";
+            node.ArriveMs = 0;
+            node.Once = false;
+            FlowsPage.WatchOnly(node);
+            _r.Act = "none";
+            _r.ActDelayMs = 0;
+            _r.Where = "near";
+            _r.Then = "switch";
+            _r.BackTo = "";
+            _r.Next = node;
+            _teaching = true;
+            Touched();
+        }
+
+        internal void AddScreen(Reaction screen)
+        {
+            _r.Next.Reactions.Add(screen);
+            _teaching = true;
+            Touched();
         }
 
         public void Discard()
@@ -247,10 +262,17 @@ namespace MacroTouch
         public void Apply()
         {
             CommitEdits();
+            if (PendingRecovery)
+            {
+                Recovery = true;
+                // Only the explicit Ligar button can turn an ordinary reaction into a recovery.
+                if (OnNow) ApplyRecovery();
+                return;
+            }
             var made = FlowsPage.Clone(_r);
             made.Id = _before.Id;
             Settle(made, _before);
-            Send(made, RecoveryChanged ? _most.Value : 0);
+            Send(made, 0);
         }
 
         private void ApplyRecovery()
@@ -264,8 +286,7 @@ namespace MacroTouch
             Settle(made, _before);
             made.StallAfterMinutes = _after.Value;
             made.RecoveryMaxMinutes = _limit.Value;
-            // Turned on again: it was off with its recovery.
-            if (_before.StallAfterMinutes < 0) made.Off = false;
+            made.Off = false;
             Send(made, _most.Value != _mostBefore ? _most.Value : 0);
         }
 
@@ -310,7 +331,7 @@ namespace MacroTouch
         private void Sync()
         {
             if (_r == null) return;
-            bool rescue = _at.Recovery || _before.StallAfterMinutes != 0;
+            bool rescue = _at.Recovery || _before.StallAfterMinutes != 0 || PendingRecovery;
             _syncing = true;
             try
             {
@@ -326,10 +347,10 @@ namespace MacroTouch
             if (rescue && _r.Where != "all") _where.Off.Add(1);
             _where.Invalidate();
             _anyLine.Locked = rescue && !_r.Everywhere ? "Uma reação de recuperação vale só na etapa dela." : "";
-            _onLine.Locked = _before.StallAfterMinutes < 0 ? "Ela foi ensinada para recuperar: ligue em Recuperar se travar." : "";
+            _onLine.Locked = _before.StallAfterMinutes != 0 || PendingRecovery ? "Configure em Recuperar se travar." : "";
             _whereHint.Text = _r.Where == "all" ? "O clique continua no ponto gravado: ele não vai atrás da foto." : "Se ela muda de lugar no jogo, use a tela toda.";
             _note.Text = Settle(FlowsPage.Clone(_r), _before);
-            _recover.State = _r.Everywhere ? "Só numa etapa" : OnNow ? "Após " + _before.StallAfterMinutes + " min" : "Desligado";
+            _recover.State = _r.Everywhere ? "Só numa etapa" : PendingRecovery ? "Rascunho" : OnNow ? "Após " + _before.StallAfterMinutes + " min" : "Desligado";
             // The second page.
             var needs = RecoveryNeeds.Of(_r, _nameOf);
             _what.Text = "Se nada novo aparecer por um tempo e a tela for esta, ele tenta voltar ao começo sozinho. Só com o jogo em Tela do PC.";
@@ -342,8 +363,8 @@ namespace MacroTouch
             _start.Button.Role = ButtonRole.Accent;
             _said = needs.Fits && needs.Lacks.Length > 0 ? (OnNow ? "Ligada, mas " + needs.Lacks : char.ToUpper(needs.Lacks[0]) + needs.Lacks.Substring(1)) + "." : "";
             bool ready = needs.Lacks.Length == 0 && _desktop;
-            if (_recovery) _foot.Set(_said, false, OnNow ? "Desligar" : "", needs.Fits && _desktop ? (OnNow ? "Aplicar" : "Ligar") : "", ready && (!OnNow || HasChanges));
-            else _foot.Set(HasChanges ? "Ainda não salvo" : "", true, HasChanges ? "Cancelar" : "", HasChanges ? "Aplicar" : "", true);
+            if (_recovery) _foot.Set(_said, false, HasChanges ? "Cancelar" : OnNow ? "Desligar" : "", needs.Fits && _desktop ? (OnNow ? "Aplicar" : "Ligar") : "", ready && (!OnNow || HasChanges));
+            else _foot.Set(HasChanges ? "Ainda não salvo" : "", true, HasChanges ? "Cancelar" : "", NeedsActivation ? "Revisar" : HasChanges ? "Aplicar" : "", true);
             _fits = needs.Fits && _desktop;
             Lay();
         }
@@ -433,6 +454,7 @@ namespace MacroTouch
         internal IconButton ApplyButton { get { return _foot.Apply; } }
         internal IconButton CancelButton { get { return _foot.Cancel; } }
         internal IconButton StartButton { get { return _start.Button; } }
+        internal IconButton WayButton { get { return _ways.Button; } }
         internal IconButton SuitButton { get { return _suit; } }
 
         // What waits to be saved, and the two ways out of it, always at hand.

@@ -35,10 +35,23 @@ namespace MacroTouch
 
         void IPageHost.PreviewFlow(string flowPath)
         {
-            if (RunningCount > 0 || _recording || Probing || _dialogOpen) return;
-            pageFlows.OpenOn(flowPath, null, false);
+            if (OpenLibraryFlow(flowPath, null)) pageFlows.PreviewFromStart();
+        }
+
+        private bool OpenLibraryFlow(string flowPath, string reactionId)
+        {
+            if (RunningCount > 0 || _recording || Probing || _dialogOpen) return false;
+            string safe;
+            if (!FlowLibrary.TryNormalizeFlowPath(flowPath, out safe) || !File.Exists(safe))
+            {
+                pageLibrary.Notice("O fluxo escolhido não está mais disponível. Abra a Biblioteca de novo para atualizar a lista.", false);
+                return false;
+            }
+            if (_page == "fluxos") return pageFlows.IsShowing(safe);
+            pageFlows.OpenOn(safe, reactionId, false);
             GoToPage("fluxos");
-            if (_page == "fluxos") pageFlows.PreviewFromStart();
+            if (_page != "fluxos") { pageFlows.ForgetOpen(); return false; }
+            return pageFlows.IsShowing(safe);
         }
 
         bool IPageHost.EditLibraryMacro(string path, out string why)

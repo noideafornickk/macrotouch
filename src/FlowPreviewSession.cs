@@ -367,7 +367,7 @@ namespace MacroTouch
 
         // ImageFind only considers pictures with a compatible aspect ratio.
         // An unknown game size cannot disqualify an otherwise readable image.
-        private int FirstUsableImage(Reaction r)
+        internal int FirstUsableImage(Reaction r)
         {
             int first;
             if (_pictures.TryGetValue(r.Id, out first)) return first;

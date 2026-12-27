@@ -338,7 +338,7 @@ namespace MacroTouch
         // which the Fluxos page may have changed: there is no Modo to say it.
         private void FollowFlowKind()
         {
-            if (!TwoSlots && Sel.HasFlow && !Sel.Running) _settings.Target = Sel.Macro.Target;
+            if (!TwoSlots && !IsFlowSession(Sel) && Sel.HasFlow && !Sel.Running) _settings.Target = Sel.Macro.Target;
         }
 
         // A flow slot's save: the flow's repeat goes to the flow's file, the
@@ -499,6 +499,7 @@ namespace MacroTouch
         IGameView IPageHost.GameViewOf(string macroFile, out string why)
         {
             var m = FlowMacro(macroFile, out why);
+            if (m != null && GameViewForTests != null) return GameViewForTests(m);
             return m == null ? null : GameViewFor(m, out why);
         }
 
@@ -563,7 +564,7 @@ namespace MacroTouch
                 if (to != null && LoadFlowInto(s, to) == null) { ResetSlotRuntime(s); continue; }
                 var main = s.Path;
                 DropFlow(s);
-                if (!string.IsNullOrEmpty(main) && File.Exists(main)) { LoadInto(s, main); ResetSlotRuntime(s); }
+                if (LoadInto(s, main)) ResetSlotRuntime(s);
                 else { PutBlankMacroInSlot(i, s.Macro.Target); s.Before = ""; }
             }
             PersistSlots();

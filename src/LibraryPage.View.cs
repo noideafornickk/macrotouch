@@ -21,6 +21,7 @@ namespace MacroTouch
         private readonly IconButton _more = Tool(Icons.More, "", "Abrir a pasta, Lixeira");
         private readonly IconButton _leave = new IconButton { Icon = Icons.Left, Role = ButtonRole.Ghost, AccessibleName = "Voltar à Biblioteca" };
         private readonly IconButton _empty = Tool(Icons.Trash, "Esvaziar…", "Esvaziar a Lixeira");
+        private readonly IconButton _retryTrash = Tool("", "Tentar de novo", "Ler a Lixeira de novo");
 
         // ---- the list, on its card ----
         private readonly Card _listCard = new Card { Radius = 12 };
@@ -80,7 +81,7 @@ namespace MacroTouch
             Header.Visible = false;
             _filter.SetItems("Tudo", "Fluxos", "Macros", "Autocliques");
             _new.MenuArrow = true;
-            foreach (Control c in new Control[] { _title, _leave, _filter, _import, _new, _more, _empty, _listCard, _side, _wholeCard }) Content.Controls.Add(c);
+            foreach (Control c in new Control[] { _title, _leave, _filter, _import, _new, _more, _empty, _retryTrash, _listCard, _side, _wholeCard }) Content.Controls.Add(c);
             _listCard.Controls.Add(_list);
             _listCard.Controls.Add(_kept);
             foreach (Control c in new Control[] { _sideBack, _name, _txtName, _details, _sideMore, _body, _use, _second }) _side.Controls.Add(c);
@@ -93,6 +94,7 @@ namespace MacroTouch
             _more.Click += delegate { OpenMoreMenu(); };
             _leave.Click += delegate { ShowTrash(false); };
             _empty.Click += delegate { DoEmptyTrash(); };
+            _retryTrash.Click += delegate { Say(null, false); Reload(Current == null ? null : Current.Path); };
             _kept.Click += delegate { Say(null, false); _filter.SelectedIndex = 0; };
 
             _list.GroupOf = delegate(LibraryEntry e) { return _inTrash ? "O que saiu da Biblioteca" : e.IsFlow ? "Fluxos" : e.IsAutoClick ? "Autocliques" : "Macros"; };
@@ -502,13 +504,16 @@ namespace MacroTouch
         private void EndRename(bool keep, bool again)
         {
             if (!_renaming) return;
+            var source = Current;
             string typed = _txtName.Text ?? "";
             bool inside = _txtName.Focused;
             _renaming = false;
             bool refused = keep && typed.Trim().Length > 0 && !DoRename();
             string why = MessageText;
             Relayout();
-            if (refused && again)
+            // A failed write reloads the list. If the old row disappeared,
+            // never offer its pending name to whatever is now selected.
+            if (refused && again && source != null && Current != null && !Current.Broken && Same(source.Path, Current.Path))
             {
                 BeginRename();
                 _txtName.Text = typed;
@@ -596,12 +601,12 @@ namespace MacroTouch
 
         private void FillWhole()
         {
-            string state = _readError == null ? "first" + (_trashCount > 0 ? "+" : "") : _inTrash ? "trash" : _flowsUnread ? "flows" : "macros";
+            string state = _readError == null ? "first" + (_trashCount != 0 ? "+" : "") : _inTrash ? "trash" : _flowsUnread ? "flows" : "macros";
             if (state != _wholeAs)
             {
                 _wholeAs = state;
                 _whole.Warn = _readError != null;
-                if (_readError == null) { if (_trashCount > 0) _whole.SetWays(_first, _firstImport, _firstTrash); else _whole.SetWays(_first, _firstImport); }
+                if (_readError == null) { if (_trashCount != 0) _whole.SetWays(_first, _firstImport, _firstTrash); else _whole.SetWays(_first, _firstImport); }
                 else if (_inTrash) _whole.SetWays(_retry, _retreat);
                 else _whole.SetWays(_retry, _folder);
             }
@@ -629,7 +634,8 @@ namespace MacroTouch
             _title.Visible = _listCard.Visible = !whole;
             _side.Visible = item;
             _leave.Visible = !whole && _inTrash;
-            _empty.Visible = !whole && _inTrash && _all.Count > 0;
+            _empty.Visible = !whole && _inTrash && !_trashIncomplete && _all.Count > 0;
+            _retryTrash.Visible = !whole && _inTrash && _trashIncomplete;
             _filter.Visible = _import.Visible = _new.Visible = _more.Visible = !whole && !_inTrash;
             if (whole)
             {
@@ -663,11 +669,12 @@ namespace MacroTouch
             int mid = P(38), bh = P(32), fh = P(34), gap = P(8), top = P(74);
             if (_inTrash)
             {
-                _title.Text = "Lixeira";
+                _title.Text = _trashIncomplete ? "Lixeira parcial" : "Lixeira";
                 _leave.Bounds = new Rectangle(x0, mid - bh / 2, bh, bh);
-                int ew = _empty.NaturalWidth + P(2);
-                _empty.Bounds = new Rectangle(x0 + w - ew, mid - bh / 2, ew, bh);
-                _title.Bounds = new Rectangle(_leave.Right + gap, mid - P(14), Math.Max(P(60), _empty.Left - gap * 2 - _leave.Right), P(28));
+                var action = _trashIncomplete ? _retryTrash : _empty;
+                int ew = action.NaturalWidth + P(2);
+                action.Bounds = new Rectangle(x0 + w - ew, mid - bh / 2, ew, bh);
+                _title.Bounds = new Rectangle(_leave.Right + gap, mid - P(14), Math.Max(P(60), action.Left - gap * 2 - _leave.Right), P(28));
                 return top;
             }
             _title.Text = "Biblioteca";

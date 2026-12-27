@@ -15,9 +15,16 @@ namespace MacroTouch
         internal const int DefaultMaxEntries = 40;
         internal const long DefaultMaxBytes = 32L * 1024 * 1024;
 
-        private sealed class Entry
+        internal sealed class Entry
         {
-            internal string Before, After;
+            internal readonly string Before, After;
+            internal Entry(Flow before, Flow after, string expected)
+            {
+                string snapshot = Snapshot(before);
+                Before = snapshot == expected ? expected : snapshot; // share adjacent snapshots
+                After = Snapshot(after);
+            }
+            internal bool MatchesBefore(Flow flow) { return flow != null && Snapshot(flow) == Before; }
             internal long Bytes { get { return ((long)Before.Length + After.Length) * 2; } }
         }
 
@@ -43,6 +50,8 @@ namespace MacroTouch
         internal int UndoCount { get { return _undo.Count; } }
         internal int RedoCount { get { return _redo.Count; } }
         internal long RetainedBytes { get { return _bytes; } }
+        internal Entry Prepare(Flow before, Flow after) { return new Entry(before, after, ExpectedCurrent()); }
+        internal bool Fits(Entry edit) { return edit.Before == edit.After || edit.Bytes <= _maxBytes; }
 
         // For selection refresh checks. Unlike ToJson, this never sanitizes
         // the document, and unlike a reaction signature covers the whole
@@ -77,19 +86,23 @@ namespace MacroTouch
             why = null;
             if (_applying) { why = "O histórico está sendo salvo."; return false; }
             if (before == null || after == null) { Clear(); why = "O fluxo não pôde ser lido para guardar a edição."; return false; }
-            string a, b;
-            try { a = Snapshot(before); b = Snapshot(after); }
+            Entry entry;
+            try { entry = Prepare(before, after); }
             catch (Exception ex) { Clear(); why = "Não consegui guardar esta edição: " + ex.Message; return false; }
-            if (a == b) return false;
             if (!string.Equals(before.Name, after.Name, StringComparison.Ordinal))
             { Clear(); why = "Renomear o fluxo inicia um novo histórico."; return false; }
+            return RecordSaved(entry, out why);
+        }
 
+        internal bool RecordSaved(Entry entry, out string why)
+        {
+            why = null;
+            if (_applying) { why = "O histórico está sendo salvo."; return false; }
+            if (entry.Before == entry.After) return false;
             string expected = ExpectedCurrent();
-            if (expected != null && expected != a) Clear(); // a different editor changed the document
-            else if (expected != null) a = expected; // adjacent snapshots share the same immutable text
+            if (expected != null && expected != entry.Before) Clear(); // a different editor changed the document
             DropRedo();
-            var entry = new Entry { Before = a, After = b };
-            if (entry.Bytes > _maxBytes)
+            if (!Fits(entry))
             {
                 // The edit is saved, but cannot fit. Earlier edits no longer
                 // describe the current document; do not offer an unsafe undo.

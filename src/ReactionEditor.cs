@@ -823,8 +823,7 @@ namespace MacroTouch
             _photoMs = -1;
             if (clicks)
             {
-                _r.Clicks = new List<ReactionClick>();
-                foreach (var p in res.Clicks) _r.Clicks.Add(new ReactionClick { X = p.X, Y = p.Y, DelayAfterMs = 800 });
+                _r.Clicks = ReactionPhoto.ClicksAt(_r, res.Clicks);
                 _r.ClickRefW = res.Frame.Width;
                 _r.ClickRefH = res.Frame.Height;
             }

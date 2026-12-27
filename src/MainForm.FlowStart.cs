@@ -216,7 +216,7 @@ namespace MacroTouch
             if (slot.RefusedWhy.Length > 0) return new FlowLineText("alert", slot.RefusedWhy, slot.RefusedDetail.TrimEnd('.'), true);
             var r = slot.LastResult;
             if (r != null) return new FlowLineText(r.Problem ? "alert" : "info", r.LineBold, r.LineRest, r.Problem);
-            if (slot.EndedBadly) return new FlowLineText("alert", StripWords.Stopped(slot.Status), slot.EndedInfo.TrimEnd('.'), true);
+            if (slot.EndedBadly) return new FlowLineText("alert", StripWords.Stopped(slot.EndedStatus), slot.EndedInfo.TrimEnd('.'), true);
             return slot.Ended && !CompactTwoRows ? new FlowLineText("info", EndOf(slot), "") : null;
         }
 

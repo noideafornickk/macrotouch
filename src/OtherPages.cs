@@ -21,7 +21,9 @@ namespace MacroTouch
         // The flows that run each macro (its file's name), as last read.
         private readonly Dictionary<string, List<LibraryEntry>> _usedBy = new Dictionary<string, List<LibraryEntry>>(StringComparer.OrdinalIgnoreCase);
         private bool _manyPlaces;            // more than one game: the rows say which
-        private int _keptCount, _trashCount;
+        private int _keptCount;
+        private int? _trashCount;             // null: unknown, not empty
+        private bool _trashIncomplete;
         private string _readError, _retryPath;
         private bool _flowsUnread;           // what could not be read: the flows, not the macros
         private bool _inTrash, _loadedTrash;
@@ -67,13 +69,18 @@ namespace MacroTouch
         private void Reload(string selectPath)
         {
             List<LibraryEntry> macros, flows = null;
-            string error;
+            string error, flowError = null;
             bool loaded = _inTrash ? MacroLibrary.TryTrashed(out macros, out error) : MacroLibrary.TryAll(out macros, out error);
-            _flowsUnread = loaded && !FlowLibrary.TryManagementEntries(_inTrash, out flows, out error);
-            if (!loaded || _flowsUnread)
+            string unread = _inTrash ? MacroLibrary.LastError : AutomationCatalog.ReadError;
+            _flowsUnread = (_inTrash || loaded) && !FlowLibrary.TryManagementEntries(_inTrash, out flows, out flowError);
+            // Each Lixeira can be read independently. Keep the accessible
+            // files available for restoration, but never empty a partial list.
+            bool failed = !loaded || _flowsUnread || (_inTrash && !string.IsNullOrEmpty(unread));
+            _trashIncomplete = _inTrash && failed && ((macros != null && macros.Count > 0) || (flows != null && flows.Count > 0));
+            if (failed && !_trashIncomplete)
             {
                 _retryPath = selectPath ?? (Current != null ? Current.Path : _retryPath);
-                _readError = error ?? "Verifique o acesso à pasta e tente novamente.";
+                _readError = error ?? flowError ?? unread ?? "Verifique o acesso à pasta e tente novamente.";
                 if (_loadedTrash != _inTrash)
                 {
                     _shown = new List<LibraryEntry>();
@@ -83,10 +90,10 @@ namespace MacroTouch
                 FillDetails();
                 return;
             }
-            string unread = _inTrash ? MacroLibrary.LastError : AutomationCatalog.ReadError;
             _readError = _retryPath = null;
             _loadedTrash = _inTrash;
-            _all = macros;
+            _all = macros ?? new List<LibraryEntry>();
+            if (flows == null) flows = new List<LibraryEntry>();
             _all.AddRange(flows);
             _usedBy.Clear();
             foreach (var flow in flows)
@@ -122,16 +129,17 @@ namespace MacroTouch
             if (!_inTrash && _all.Exists(e => Same(e.Path, selectPath) && !Shows(_filter.SelectedIndex, e))) SetFilter(0);
             Refill(selectPath);
             // Something left out is said, never taken for an empty list.
-            if (!string.IsNullOrEmpty(unread))
-                Tell((_inTrash ? "Um arquivo da Lixeira não pôde ser lido e não aparece aqui. Nada foi apagado. "
-                               : "Não consegui ler em que fluxo cada macro fica guardado: por enquanto, todos aparecem em Macros. ") + unread);
+            if (_trashIncomplete)
+                Tell("A lista está incompleta. Você ainda pode restaurar os itens visíveis. " + (error ?? flowError ?? unread));
+            else if (!string.IsNullOrEmpty(unread))
+                Tell("Não consegui ler em que fluxo cada macro fica guardado: por enquanto, todos aparecem em Macros. " + unread);
         }
 
         private static int GroupRank(LibraryEntry e) { return e.IsFlow ? 0 : e.IsAutoClick ? 2 : 1; }
 
         private void CountTrash()
         {
-            _trashCount = 0;
+            _trashCount = null;
             List<LibraryEntry> flows;
             string error;
             if (_inTrash || !FlowLibrary.TryManagementEntries(true, out flows, out error)) return;
@@ -338,7 +346,7 @@ namespace MacroTouch
 
         private void DoEmptyTrash()
         {
-            if (!_inTrash || _readError != null || _all.Count == 0) return;
+            if (!_inTrash || _readError != null || _trashIncomplete || _all.Count == 0) return;
             var waiting = new List<FlowEntry>();
             foreach (var t in _all)
             {

@@ -68,6 +68,22 @@ namespace MacroTouch.Tests
         // The card a sheet opened on, the last one Answering answered (3.3.1).
         private static bool LastSheetMainChosen;
 
+        // TakeRig uses a sheet whose parent is hidden. Check each card's
+        // own visibility, read the note after choosing and press its button.
+        private static string[] AnswerSheet36(RoundSheet sheet, string answer)
+        {
+            var main = PageField<RoundSheet.SheetOption>(sheet, "_main");
+            var me = PageField<RoundSheet.SheetOption>(sheet, "_me");
+            var chosen = answer == main.Title ? main : answer == me.Title ? me : null;
+            bool start = chosen != null && OwnVisibleState(chosen) && chosen.Enabled;
+            if (start) chosen.Pick();
+            var visible = sheet.TextsForTests;
+            var button = PageField<IconButton>(sheet, start ? "_start" : "_cancel");
+            Assert(OwnVisibleState(button) && button.Enabled, "falta o botão para responder à folha");
+            ClickControl(button);
+            return visible;
+        }
+
         private static string[] Answering(string answer, Action act)
         {
             string[] seen = null;
@@ -82,9 +98,8 @@ namespace MacroTouch.Tests
                     if (sheet != null && sheet.Visible)
                     {
                         watch.Stop();
-                        seen = sheet.TextsForTests;
                         LastSheetMainChosen = sheet.MainChosen;
-                        sheet.AnswerForTests(answer);
+                        seen = AnswerSheet36(sheet, answer);
                         return;
                     }
                     var box = f as ChoiceForm;

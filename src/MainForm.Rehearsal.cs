@@ -834,14 +834,8 @@ namespace MacroTouch
                 {
                     var r = f.FindReaction(id);
                     if (r == null || r.Act != "clicks") throw new InvalidDataException("Esta reação mudou. Comece outro teste.");
-                    var before = r.Clicks;
-                    r.Clicks = new List<ReactionClick>();
-                    foreach (var p in clicks)
-                    {
-                        int delay = delays.Count < before.Count ? before[delays.Count].DelayAfterMs : 800;
-                        delays.Add(delay > 0 ? delay : 500);
-                        r.Clicks.Add(new ReactionClick { X = p.X, Y = p.Y, DelayAfterMs = delay });
-                    }
+                    r.Clicks = ReactionPhoto.ClicksAt(r, clicks);
+                    foreach (var c in r.Clicks) delays.Add(c.DelayAfterMs > 0 ? c.DelayAfterMs : 500);
                     r.ClickRefW = pic.Width;
                     r.ClickRefH = pic.Height;
                     r.ClearCheck();

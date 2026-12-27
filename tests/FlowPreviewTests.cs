@@ -16,6 +16,7 @@ namespace MacroTouch.Tests
             Run("revisão global: prévia separa prioridades, recorte e macros de outro jogo", TestPreviewScopeAndCrop);
             Run("revisão global: prévia da seleção preserva a volta e respeita entrada desligada", TestPreviewMapSelection);
             Run("revisão global: prévia explica divergência de resolução sem bloquear outra alternativa", TestPreviewDeviceSize);
+            Run("3.6 prévia: mapa e painel mostram a alternativa compatível sem misturar o fundo da primeira", TestPreviewImages36);
             Run("prévia offline: snapshot não altera fluxo, macros nem marcas do ensaio", TestPreviewSnapshot);
             Run("prévia offline: resposta temporária e continue não mudam o trecho", TestPreviewTemporaryAction);
             Run("prévia offline: restart reinicia o nó atual; espera não aparece entre ciclos", TestPreviewRestart);
@@ -29,6 +30,48 @@ namespace MacroTouch.Tests
             Run("prévia offline: histórico limitado e anterior não muda o fluxo", TestPreviewHistory);
             Run("prévia offline: tela, alternativas, layout e fronteira estrutural sem autoridade de input", TestPreviewUi);
         }
+        private static void TestPreviewImages36()
+        {
+            var f = BossFlow35();
+            var prize = f.Reactions[2];
+            prize.Images[0].RefH = 480;
+            var alternative = ImageOfSticker(Sticker(52, 31, 98), new Point(100, 40), new Size(640, 360));
+            prize.Images.Add(alternative);
+            prize.Act = "clicks";
+            prize.ClickRefW = 640;
+            prize.ClickRefH = 360;
+            prize.Clicks.Add(new ReactionClick { X = 108, Y = 44 });
+            var missing = Reaction35("Outra tela sem alternativa", "continue");
+            missing.Images[0].RefH = 480;
+            f.Reactions.Add(missing);
+            WithFlow36(f, true, delegate(MainForm form, FlowsPage page, string path)
+            {
+                var rec = StillRound(3, delegate { return Backdrop(640, 480, 89); }, DateTime.Now);
+                var disk = Flow.Load(path);
+                disk.Recording = disk.FindReaction(prize.Id).SourceRecording = rec.Id;
+                disk.FindReaction(prize.Id).SourceMs = 1000;
+                FlowLibrary.SaveOver(disk, path);
+                page.Reload(path);
+                PumpFor(30);
+                var map = PageField<FlowMap>(page, "_map");
+                var first = map.Rows.Find(x => x.Id == prize.Id);
+                Assert(first.Thumb.Width == 40 && first.Frame != null, "a foto inicial não tinha fundo da rodada");
+                var card = OpenPreview36(page);
+                var row = card.PictureOf(prize.Id);
+                Equal(52, row.Thumb.Width, "a prévia mostrou a foto que o motor ignora");
+                Assert(row.Frame == null && row.Cut == ReactionPhoto.CutOf(alternative), "a alternativa herdou fundo ou recorte da primeira foto");
+                Equal(1, row.Clicks.Count, "a prévia perdeu o clique");
+                bool warned = false;
+                foreach (var item in card.Screens)
+                    if (item.Screen.Id == prize.Id) warned = item.Screen.Warn.Contains("Foto 1 ignorada") && item.Screen.Lacks.Length == 0;
+                Assert(warned, "o painel não explicou por que mostra a segunda foto");
+                Assert(card.PictureOf(missing.Id).Thumb == null, "sem alternativa válida, ficou uma foto descartada");
+                ClickControl(PageField<IconButton>(page, "_walkLeave"));
+                PumpFor(20);
+                Equal(40, map.Rows.Find(x => x.Id == prize.Id).Thumb.Width, "sair da prévia trocou a foto do editor");
+            });
+        }
+
         private static void TestPreviewDeviceSize()
         {
             var f = PreviewFlow();

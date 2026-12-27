@@ -2349,6 +2349,7 @@ namespace MacroTouch
                 return;
             }
             if (OnPage && !_pages[_page].CanLeavePage()) return;
+            _retryNewFor = null;
             if (page != "controle" && _cameraBusy) return;
             if (page != "controle") CancelCamera(null);
             picker.Close();
@@ -2592,7 +2593,7 @@ namespace MacroTouch
                             s.Macro.MaxMinutes = s.Flow.MaxMinutes;
                             s.Dirty = false;
                         }
-                        else { DropFlow(s); LoadInto(s, to); }
+                        else if (!LoadInto(s, to)) PutBlankMacroInSlot(i, s.Macro.Target);
                     }
                     ResetSlotRuntime(s);
                     continue;
@@ -2611,7 +2612,7 @@ namespace MacroTouch
                 else
                 {
                     if (saved != null) LoadSavedInto(s, to, saved.Clone());
-                    else LoadInto(s, to);
+                    else if (!LoadInto(s, to)) PutBlankMacroInSlot(i, s.Macro.Target);
                     ResetSlotRuntime(s);
                 }
             }

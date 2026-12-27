@@ -305,7 +305,11 @@ namespace MacroTouch
         {
             _settings.GuideShows = which == 0 ? "photo" : which == 1 ? "steps" : "both";
             string error;
-            if (!((IPageHost)this).SaveSettings(out error)) SayFull("Não consegui salvar a escolha: " + error.TrimEnd('.') + ". Ela vale até fechar o aplicativo.");
+            if (!((IPageHost)this).SaveSettings(out error))
+            {
+                SetStatus("Não consegui salvar a escolha", _theme.Danger);
+                lblInfo.Text = error.TrimEnd('.') + ". Ela vale até fechar o aplicativo.";
+            }
         }
 
         private void OpenFullList(int k, Control by)
@@ -455,7 +459,7 @@ namespace MacroTouch
             var menu = NewFullMenu();
             bool frames = MacroFrameRecording.Open(_macro) != null;
             if (frames) AppMenu.Add(menu, "Escolher nas fotos da gravação", Icons.Film, delegate { ChangeGamePicture(PictureFromRecording); }).Name = "frames";
-            else AppMenu.Explained(menu, "Escolher nas fotos da gravação", "Este macro foi gravado sem fotos.", Icons.Film, null, false).Name = "frames";
+            else AppMenu.Explained(menu, "Escolher nas fotos da gravação", RecordingPhotoHint(), Icons.Film, null, false).Name = "frames";
             AppMenu.Explained(menu, "Tirar uma foto do jogo agora", "Com o jogo aberto, do tamanho da gravação.", Icons.Photo, delegate { ChangeGamePicture(PictureFromGame); }).Name = "take";
             if (_macro.VisualReference != null)
             {
@@ -465,32 +469,46 @@ namespace MacroTouch
             ShowFullMenu(menu, fullSteps.PhotoWay, true);
         }
 
+        private string RecordingPhotoHint()
+        {
+            if (_frameSaves.Exists(job => SamePath(job.Path, _macroPath) && job.Source != null && !job.Source.SourceChanged(_macro)))
+                return "Salvando as fotos. Abra de novo em instantes.";
+            return string.IsNullOrEmpty(_macro.FrameRecordingId)
+                ? "Não há fotos da gravação disponíveis."
+                : "Não foi possível abrir as fotos desta gravação.";
+        }
+
         // "Procurar de novo": the warning stays until the emulator answers.
         private void LookForEmulatorAgain(int k)
         {
+            if (UsesMouse(_slots[k].Macro) || EmulatorBusy || _recording || Probing) return;
             if (_adb == null) _lastAdbSearch = DateTime.MinValue;
-            if (_emuChecking || EmulatorBusy || _recording || Probing) return;
             _emuAsked = true;
             CheckEmulatorAsync();
+            if (!_emuChecking) _emuAsked = false;
             RefreshFull();
         }
 
-        private bool _emuAsked;     // "Procurar de novo" was pressed, and nothing came yet
+        private volatile bool _emuAsked;     // "Procurar de novo" was pressed, and nothing came yet
 
         // The emulator answered: what was refused for lack of it is over.
         private void EmulatorAnswered(bool there)
         {
             bool asked = _emuAsked;
             _emuAsked = false;
-            if (!WideFull) return;
+            if (!WideFull && !asked) return;
             if (there)
                 for (int i = 0; i < 2; i++)
                 {
                     var s = _slots[i];
                     if (s.Running || s.Macro.IsDesktop || s.Macro.IsAutoClick || !EmulatorTrouble(s.RefusedWhy)) continue;
-                    s.RefusedWhy = s.RefusedDetail = "";
-                    s.Status = "Pronto";
-                    if (i == _sel) { SetStatus("Pronto", _theme.Text); lblInfo.Text = ""; }
+                    bool stillAboutEmulator = EmulatorTrouble(s.Status);
+                    s.RefusedWhy = s.RefusedDetail = s.RefusedCulprit = "";
+                    if (stillAboutEmulator)
+                    {
+                        s.Status = "Pronto";
+                        if (i == _sel) { SetStatus("Pronto", _theme.Text); lblInfo.Text = ""; }
+                    }
                 }
             else if (asked) SayFull("Ainda não encontrei o BlueStacks aberto.");
             RefreshSlots();
@@ -540,12 +558,17 @@ namespace MacroTouch
         private string FullNews(FullView view, out bool warns)
         {
             warns = false;
-            if (_fullSaid.Length > 0) return _fullSaid;
             if (_recording) return "";
             string head = lblStatus.Text ?? "", info = lblInfo.Text ?? "";
-            if (PlainHeads.Contains(head) || NewsKey == _fullSeen) return "";
             bool panel = view == FullView.One || view == FullView.Two;
-            if (panel && (head == Sel.Status || (EmulatorTrouble(head) && _adb == null && !UsesMouse(_macro)))) return "";
+            // SetStatus also writes Sel.Status for saves, imports and other
+            // actions. Only the running, refusal and result rows repeat it.
+            bool covered = PlainHeads.Contains(head) || NewsKey == _fullSeen ||
+                (panel && (head == Sel.RefusedWhy || (Sel.Running && head == Sel.Status) ||
+                (Sel.Ended && head == Sel.EndedStatus && info == Sel.EndedInfo) ||
+                (EmulatorTrouble(head) && _adb == null && !UsesMouse(_macro) && !IsBlank(Sel))));
+            if (_fullSaid.Length > 0 && (covered || !_statusWarns)) return _fullSaid;
+            if (covered) return "";
             warns = _statusWarns;
             if (info.Length > 0 && (head == "Tudo parado" || info.StartsWith(head, StringComparison.Ordinal))) return info;
             char end = head[head.Length - 1];
@@ -568,7 +591,7 @@ namespace MacroTouch
             fullNotice.Visible = true;
             fullNotice.BringToFront();
             fullWelcome.Foot = home == fullWelcome ? home.Height - fullNotice.Top + Px(4) : 0;
-            if (!another) return;
+            if (!another && !warns) return;
             _fullNewsTimer.Stop();
             if (!warns) _fullNewsTimer.Start();
         }
@@ -806,8 +829,9 @@ namespace MacroTouch
         {
             var record = _settings.RecordKey;
             var play = _settings.PlayKey;
-            bool both = record != null && play != null && record.IsBound && play.IsBound && record.Key == (int)Keys.Scroll && play.Key == (int)Keys.Pause && record.Modifiers == 0 && play.Modifiers == 0;
-            fullWelcome.SetKeys(record != null && record.IsBound ? record.Display() : "", play != null && play.IsBound ? play.Display() : "", both, Desktop);
+            string stop = StopKey, start = KeyOf(0);
+            bool both = stop.Length > 0 && start.Length > 0 && record.Key == (int)Keys.Scroll && play.Key == (int)Keys.Pause && record.Modifiers == 0 && play.Modifiers == 0;
+            fullWelcome.SetKeys(stop, start, both, Desktop);
             bool free = !Probing;
             fullWelcome.Record.Enabled = fullWelcome.Auto.Enabled = fullWelcome.Library.Enabled = fullWelcome.Import.Enabled = fullWelcome.Where.Enabled = free;
         }
@@ -1090,7 +1114,7 @@ namespace MacroTouch
                 look.Quiet = look.CanPress = true;
             }
             else if (s.RefusedWhy.Length > 0) Trouble(look, s.RefusedWhy, s.RefusedDetail, !mouse && EmulatorTrouble(s.RefusedWhy));
-            else if (s.EndedBadly && s.Status.Length > 0 && s.Status != "Pronto") Trouble(look, s.Status, s.EndedInfo, false);
+            else if (s.EndedBadly && s.EndedStatus.Length > 0) Trouble(look, s.EndedStatus, s.EndedInfo, false);
             else if (!mouse && !blank && _adb == null) Trouble(look, "BlueStacks não encontrado", NoEmulatorWords, true);
             else
             {
@@ -1201,8 +1225,8 @@ namespace MacroTouch
         // "Parou depois de 31 voltas", "O tempo acabou na primeira volta".
         private static string EndOf(Slot s)
         {
-            string how = s.Status == "Parado" ? "Parou"
-                       : s.Status.StartsWith("Concluído", StringComparison.Ordinal) ? (s.Status.EndsWith(" min", StringComparison.Ordinal) ? "O tempo acabou" : "Concluído") : s.Status;
+            string how = s.EndedStatus == "Parado" ? "Parou"
+                       : s.EndedStatus.StartsWith("Concluído", StringComparison.Ordinal) ? (s.EndedStatus.EndsWith(" min", StringComparison.Ordinal) ? "O tempo acabou" : "Concluído") : s.EndedStatus;
             return how + (s.Cycles == 0 && !s.Macro.IsAutoClick ? " na primeira volta" : " depois de " + Laps(s));
         }
 

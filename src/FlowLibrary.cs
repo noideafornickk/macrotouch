@@ -404,7 +404,8 @@ namespace MacroTouch
         }
 
         // An absent dependency is still spoken for. Do not fill it with
-        // someone else's commands on import, even in a restorable flow.
+        // someone else's commands on creation, copy, rename or import,
+        // even in a restorable flow.
         internal static HashSet<string> ReferencedMacros(string flowsDir)
         {
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -466,9 +467,16 @@ namespace MacroTouch
             if (stem == null) stem = System.IO.Path.GetFileNameWithoutExtension(trashPath ?? "");
             if (string.IsNullOrEmpty(stem)) { error = "Não consegui identificar o macro da Lixeira."; return false; }
             string back;
-            try { back = MacroLibrary.PathFor(stem); }
+            try
+            {
+                back = MacroLibrary.PathFor(stem);
+                if (!MacroLibrary.MatchesTrashOrigin(trashPath, stem) || System.IO.File.Exists(back))
+                {
+                    result = new List<FlowEntry>();
+                    return true;
+                }
+            }
             catch (Exception ex) { error = ex.Message; return false; }
-            if (System.IO.File.Exists(back)) { result = new List<FlowEntry>(); return true; }
             return TryUsersOf(back, out result, out error);
         }
 

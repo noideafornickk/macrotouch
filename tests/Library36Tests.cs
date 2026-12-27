@@ -20,6 +20,8 @@ namespace MacroTouch.Tests
             Run("3.6 Biblioteca: tudo cabe sem rolar a página, nas duas janelas", TestLibraryFits36);
             Run("3.6 Biblioteca: o ⋯ de cada item, o Novo e o que pedem à janela", TestLibraryMenus36);
             Run("3.6 Biblioteca: pasta que não abre, tentar de novo e a primeira vez", TestLibraryStates36);
+            Run("3.6 Biblioteca: Lixeira parcial conserva os arquivos visíveis e a opção de tentar de novo", TestLibraryPartialTrash36);
+            Run("3.6 Biblioteca: fluxo que sumiu não abre nem prepara outro em seu lugar", TestLibraryMissingFlow36);
             Run("3.6 Biblioteca: renomear no lugar do nome (Enter, Esc, sair do campo, recusa)", TestLibraryRename36);
             Run("3.6 Biblioteca: editar passos do arquivo, para todos ou em cópia, sem mexer no Controle", TestLibrarySteps36);
             Run("3.6 Biblioteca: prévia, fluxo novo e o intervalo do autoclique abrem no lugar certo", TestLibraryWays36);
@@ -128,6 +130,9 @@ namespace MacroTouch.Tests
         {
             WithCatalogFixture(delegate(string main, string child, string path, Flow flow)
             {
+                // Exercise display names different from the file names.
+                var initial = Macro.Load(main); initial.Name = "Catálogo inicial"; MacroLibrary.SaveOver(initial, main);
+                var follower = Macro.Load(child); follower.Name = "Catálogo filho"; MacroLibrary.SaveOver(follower, child);
                 string auto = SaveAutoClick36("cat-novo");
                 string bad = MacroLibrary.PathFor("cat-renomeado");
                 File.WriteAllText(bad, "isto não é um macro");
@@ -174,8 +179,18 @@ namespace MacroTouch.Tests
                 for (int i = 1; i <= 6; i++) flow.Reactions.Add(Reaction35("Tela " + i, "continue"));
                 var twin = Reaction35("Tela 1", "continue");       // the same picture under the same name
                 flow.Reactions.Add(twin);
-                var off = Reaction35("Desligada", "continue"); off.Off = true;
+                var off = Reaction35("Desligada", "switch"); off.Off = true;
+                off.Next = new FlowNode { Kind = "watch" };
+                off.Next.Reactions.Add(Reaction35("Filha de desligada", "back"));
                 flow.Reactions.Add(off);
+                var skipped = Reaction35("Fora de todas as etapas", "continue");
+                skipped.Everywhere = true;
+                flow.Reactions.Add(skipped);
+                flow.MainSkipGlobals.Add(skipped.Id);
+                var pending = Reaction35("Sem destino", "switch");
+                pending.Next = new FlowNode();
+                pending.Next.Reactions.Add(Reaction35("Filha de incompleta", "stop"));
+                flow.Reactions.Add(pending);
                 string path = FlowLibrary.Save(flow, "Telas fluxo");
                 var saved = Flow.Load(path);
                 WithLibrary36(delegate(MainForm form, LibraryPage page, LibraryPage.MacroList list)
@@ -183,7 +198,7 @@ namespace MacroTouch.Tests
                     string slot = SelectedPath(form);
                     LibrarySelect(page, path); PumpFor(10);
                     var names = page.ScreensShown.All.ConvertAll(s => s.Name);
-                    Equal("Tela 1|Tela 2|Tela 3|Tela 4|Tela 5|Tela 6", string.Join("|", names.ToArray()), "as telas do fluxo (sem repetir e sem as desligadas)");
+                    Equal("Tela 1|Tela 2|Tela 3|Tela 4|Tela 5|Tela 6", string.Join("|", names.ToArray()), "as telas do fluxo (sem repetir, desligadas, incompletas ou fora de alcance)");
                     StringContains(page.ScreensShown.All[0].Line, "Etapa 1 · ", "a tela não disse onde fica");
                     var peek = PageField<ScreensPeek>(page, "_peek");
                     Assert(OwnVisibleState(peek) && peek.Height > 0, "as telas não apareceram no painel");
@@ -353,6 +368,83 @@ namespace MacroTouch.Tests
             });
         }
 
+        private static void TestLibraryPartialTrash36()
+        {
+            WithCatalogFixture(delegate(string main, string child, string path, Flow flow)
+            {
+                Assert(MacroLibrary.Trash(child), "a sonda: o filho não foi para a Lixeira");
+                string trash = Path.Combine(MacroLibrary.TrashDir, Path.GetFileName(child));
+                string blocked = FlowLibrary.TrashDir;
+                File.WriteAllText(blocked, "arquivo no lugar da pasta");
+                try
+                {
+                    WithLibrary36(delegate(MainForm form, LibraryPage page, LibraryPage.MacroList list)
+                    {
+                        // No active files shown: access to Lixeira must survive an unknown count.
+                        PageField<List<LibraryEntry>>(page, "_all").Clear();
+                        CallHidden(page, "Refill", new object[] { null });
+                        var open = PageField<IconButton>(page, "_firstTrash");
+                        Assert(open.Visible, "a contagem desconhecida escondeu o acesso à Lixeira");
+                        ClickControl(open);
+                        LibrarySelect(page, trash);
+                        var retry = PageField<IconButton>(page, "_retryTrash");
+                        var empty = PageField<IconButton>(page, "_empty");
+                        Assert(retry.Visible && !empty.Visible, "a Lixeira parcial ofereceu esvaziar ou não ofereceu nova leitura");
+                        CheckLayout(page, "Lixeira parcial");
+                        ClickControl(PageField<IconButton>(page, "_use"));
+                        Assert(File.Exists(child) && !File.Exists(trash), "falha na outra pasta bloqueou restaurar o macro");
+                        Assert(MacroLibrary.Trash(child), "a sonda: o filho não voltou à Lixeira");
+                        LibraryTrash36(page, true);
+                        LibrarySelect(page, trash);
+                        File.Delete(blocked);
+                        ClickControl(retry);
+                        Assert(!retry.Visible && empty.Visible, "a leitura completa não retomou as opções da Lixeira");
+                        Equal(trash, LibraryNow36(page).Path, "a nova leitura perdeu a seleção");
+                    });
+                }
+                finally { if (File.Exists(blocked)) File.Delete(blocked); }
+            });
+        }
+
+        private static void TestLibraryMissingFlow36()
+        {
+            WithCatalogFixture(delegate(string main, string child, string path, Flow flow)
+            {
+                string other = FlowLibrary.Save(new Flow { Main = Path.GetFileName(child) }, "Outro fluxo");
+                WithLibrary36(delegate(MainForm form, LibraryPage page, LibraryPage.MacroList list)
+                {
+                    LibrarySelect(page, path);
+                    var host = (IPageHost)form;
+                    host.PrepareFlow(null);
+                    var flows = (FlowsPage)PageOf(form, "fluxos");
+                    Assert(FlowLibrary.Trash(path), "a sonda: o fluxo não saiu da pasta");
+                    foreach (string action in new[] { "_second", "_use" })
+                    {
+                        ClickControl(PageField<IconButton>(page, action));
+                        Equal("biblioteca", FormField<string>(form, "_page"), "o pedido de um fluxo ausente levou a outro fluxo");
+                        StringContains(page.MessageText, "não está mais disponível", "não informou o sumiço");
+                        Assert(!flows.Previewing && string.IsNullOrEmpty(host.Settings.PreparedFlow), "abriu a prévia ou preparou outro fluxo");
+                    }
+                    // Disappears between OpenOn and the page reading the directory.
+                    flows.OpenOn(path, null, false);
+                    GoTo(form, "fluxos");
+                    Assert(!flows.IsShowing(other) && !flows.Previewing && string.IsNullOrEmpty(host.Settings.PreparedFlow),
+                        "a troca de página escolheu o primeiro fluxo no lugar do pedido");
+                    Assert(flows.ShortcutBlock.Length > 0, "a troca que falhou liberou o atalho");
+                    GoTo(form, "biblioteca");
+                    LibrarySelect(page, other);
+                    ClickControl(PageField<IconButton>(page, "_use"));
+                    Assert(flows.IsShowing(other) && !flows.Previewing && flows.ShortcutBlock.Length == 0, "não abriu o outro quando foi realmente escolhido");
+                    Equal(Path.GetFileName(other), host.Settings.PreparedFlow, "a seleção explícita não preparou o outro fluxo");
+                    string third = FlowLibrary.Save(new Flow { Main = Path.GetFileName(main) }, "Terceiro fluxo");
+                    Assert(FlowLibrary.Trash(other), "a sonda: o segundo fluxo não saiu da pasta");
+                    flows.ShowAgain(other, null);
+                    Assert(!flows.IsShowing(third) && flows.ShortcutBlock.Length > 0, "a volta da gravação preparou outro fluxo");
+                    Equal(Path.GetFileName(other), host.Settings.PreparedFlow, "o retorno escolheu um terceiro arquivo");
+                });
+            });
+        }
+
         private static void TestLibraryRename36()
         {
             WithCatalogFixture(delegate(string main, string child, string path, Flow flow)
@@ -373,16 +465,32 @@ namespace MacroTouch.Tests
                     Assert(File.Exists(renamed) && !File.Exists(child), "Enter não renomeou");
                     Equal(renamed, LibraryNow36(page).Path, "o item renomeado não ficou escolhido");
                     Equal("cat-renomeado.json", Flow.Load(path).Reactions[0].Macro, "o fluxo não acompanhou o nome novo");
-                    // Refused (the name is taken): said, and the field stays with what was typed.
-                    CallHidden(page, "BeginRename"); PumpFor(10);
-                    field.Text = "cat-inicial"; Key3516(field, Keys.Enter);
-                    if (File.Exists(renamed))
+                    // Refused with the original still there: keep the text on the same row.
+                    string blocked = MacroLibrary.PathFor("cat-novo");
+                    Directory.CreateDirectory(blocked);
+                    try
                     {
-                        Assert(OwnVisibleState(field) && field.Text == "cat-inicial", "a recusa fechou o campo ou perdeu o que foi digitado");
+                        CallHidden(page, "BeginRename"); PumpFor(10);
+                        field.Text = "cat-novo"; Key3516(field, Keys.Enter);
+                        Assert(OwnVisibleState(field) && field.Text == "cat-novo", "a recusa fechou o campo ou perdeu o que foi digitado");
                         StringContains(page.MessageText, "Não consegui renomear", "a recusa não foi dita");
                         Key3516(field, Keys.Escape);
                     }
-                    else Assert(File.Exists(main) && LibraryNow36(page).Path != main, "o nome repetido passou por cima do outro macro");
+                    finally { Directory.Delete(blocked); }
+                    CallHidden(page, "BeginRename");
+                    field.Text = "cat-inicial"; Key3516(field, Keys.Enter);
+                    Assert(File.Exists(main) && LibraryNow36(page).Path != main, "o nome repetido passou por cima do outro macro");
+                    // The file disappeared while typing. Enter, then loss of
+                    // focus, must not apply that name to the new selection.
+                    string gone = LibraryNow36(page).Path;
+                    CallHidden(page, "BeginRename"); PumpFor(10);
+                    field.Text = "cat-novo";
+                    Assert(MacroLibrary.Trash(gone), "a sonda: o arquivo não sumiu");
+                    Key3516(field, Keys.Enter); PumpFor(10);
+                    Assert(!OwnVisibleState(field) && LibraryNow36(page).Path != gone, "a edição passou ao item seguinte");
+                    list.Focus(); PumpFor(10);
+                    Assert(File.Exists(main) && File.Exists(path) && !File.Exists(blocked) && !File.Exists(FlowLibrary.PathFor("cat-novo")),
+                        "ao perder o foco, o nome antigo passou para outro arquivo");
                     // To another page with the name still open: saved, as anywhere else.
                     LibrarySelect(page, path); PumpFor(10);
                     CallHidden(page, "BeginRename"); PumpFor(10);
@@ -421,13 +529,36 @@ namespace MacroTouch.Tests
                     StringContains(run(child, "Cancelar", got), "continuam como estavam", "cancelar não disse que nada mudou");
                     Assert(got[0] != null && got[0].Contains("Catálogo fluxo"), "não perguntou pelo fluxo que usa o macro: " + got[0]);
                     Equal(Convert.ToBase64String(before), Convert.ToBase64String(File.ReadAllBytes(child)), "cancelar mudou o arquivo");
-                    // A copy: another file, the flow on the old one.
+                    // Even when the files are gone, active and restorable
+                    // flows still reserve their names, including suffixes.
+                    string absent = SaveMacro(StepsMacro("faltante", "desktop"), "cat-filho 2");
+                    string waiting = FlowLibrary.Save(new Flow { Main = Path.GetFileName(absent) }, "Aguardando filho");
+                    Assert(MacroLibrary.Trash(absent), "a sonda: o macro não foi para a Lixeira");
+                    string restorable = FlowLibrary.Save(new Flow { Main = "cat-filho 3.json" }, "Fluxo guardado");
+                    Assert(FlowLibrary.Trash(restorable), "a sonda: o fluxo não foi para a Lixeira");
                     run(child, "Salvar como cópia", got);
+                    StringContains(got[0], "cat-filho 4", "a confirmação ofereceu um nome ainda reservado");
+                    Equal(MacroLibrary.PathFor("cat-filho 4"), got[1], "a cópia não pulou os nomes reservados");
+                    Assert(!File.Exists(absent) && !File.Exists(MacroLibrary.PathFor("cat-filho 3")), "a cópia preencheu dependência ausente");
                     Assert(got[1] != child && File.Exists(got[1]), "a cópia não virou outro arquivo");
                     Equal(Convert.ToBase64String(before), Convert.ToBase64String(File.ReadAllBytes(child)), "salvar como cópia mudou o original");
                     Equal(4, Macro.Load(got[1]).Steps.Count, "a cópia não tem os passos editados");
                     Equal(Path.GetFileName(child), Flow.Load(path).Reactions[0].Macro, "o fluxo trocou de macro sozinho");
                     File.Delete(got[1]);
+                    string temporary = SaveMacro(StepsMacro("nova", "desktop"), "cat-novo");
+                    string next = MacroLibrary.Rename(temporary, "cat-filho");
+                    Equal(got[1], next, "renomear preencheu dependência ausente");
+                    Equal(Path.GetFileName(absent), Flow.Load(waiting).Main, "a referência do fluxo que aguardava mudou");
+                    string unrelated = Path.Combine(MacroLibrary.TrashDir, "outra-origem.json");
+                    StepsMacro("cat-filho 2", "desktop").SaveNew(unrelated);
+                    Equal(0, FlowLibrary.WaitingFor(unrelated).Count, "o nome interno prometeu reconectar outro macro");
+                    string recovered = MacroLibrary.Restore(unrelated);
+                    Assert(File.Exists(recovered) && !File.Exists(absent), "restaurar outro arquivo reativou o fluxo");
+                    Assert(MacroLibrary.MatchesTrashOrigin("cat-filho 2 2026-12-27 005931.json", "cat-filho 2") &&
+                        MacroLibrary.MatchesTrashOrigin("cat-filho 2 (antes de regravar 27-12 00h59m31.053 a12bc345).json", "cat-filho 2"),
+                        "as variantes da Lixeira perderam a origem");
+                    Equal(absent, MacroLibrary.Restore(Path.Combine(MacroLibrary.TrashDir, Path.GetFileName(absent))),
+                        "restaurar o próprio macro não recuperou a referência");
                     // For all of them: the file itself.
                     run(child, "Salvar nos dois", got);
                     Equal(child, got[1], "salvar nos dois mudou de arquivo");

@@ -661,8 +661,7 @@ namespace MacroTouch.Tests
             FreshFlows();
             FreshRecordingsDir();
             string mainName = "EVENTO FOGO - principal 2";
-            string hugeName = "EVENTO FOGO principal com um nome muito comprido para caber";
-            string wideName = "EVENTO FOGO PRINCIPAL COM UM NOME TODO EM LETRAS MAIUSCULAS";   // 60 wide letters
+            string hugeName = "EVENTO FOGO PRINCIPAL COM UM NOME TODO EM LETRAS MAIUSCULAS";
             string longMacro = "Um macro de luta com um nome bem comprido de propósito";
             SaveMacro(ClientMacro(mainName, 3), mainName);
             SaveMacro(ClientMacro(hugeName, 3), hugeName);
@@ -689,6 +688,10 @@ namespace MacroTouch.Tests
             string deepPath = FlowLibrary.Save(deep, "Fundo");
             var h = new Flow { Name = "Enorme", Main = hugeName + ".json" };
             h.Reactions.Add(Reaction35("Aviso", "continue"));
+            var waitForReturn = Reaction35("Esperar a volta", "switch");
+            waitForReturn.Next = new FlowNode { Kind = "watch" };
+            waitForReturn.Next.Reactions.Add(Reaction35("Retorno", "back"));
+            h.Reactions.Add(waitForReturn);
             string huge = FlowLibrary.Save(h, "Enorme");
             try
             {
@@ -742,6 +745,15 @@ namespace MacroTouch.Tests
                     open("Aviso");
                     Equal("O macro segue de onde parou", card.ThenWords[0], "o Fica com o nome enorme");
                     CheckPage35(form, page, "cartão com o principal de nome enorme");
+                    // 3.6: Depois is on the reaction itself. With one destination
+                    // the name wraps on its own line, without a dropdown.
+                    open("Retorno");
+                    var destination = PageField<DetailLine>(card, "_toLine");
+                    Assert(OwnVisibleState(destination) && !OwnVisibleState(card.ToControl), "a volta única não mostrou a linha do destino");
+                    Equal("Etapa 1 · " + hugeName, destination.Words, "o Depois cortou o destino comprido");
+                    Assert(destination.CutReport() == null && card.VerbControl.CutReport() == null,
+                        "o Depois não coube no painel: " + destination.CutReport());
+                    CheckPage35(form, page, "Depois com a volta para o principal de nome enorme");
                     // The macro's card: the way to it whole.
                     var nodeCard = PageField<NodeCard>(page, "_nodeCard");
                     page.OpenOn(path, null, false);
@@ -778,22 +790,8 @@ namespace MacroTouch.Tests
                     Assert(PageField<ScrollHost>(page, "_detailBody").Top >= PageField<TextLabel>(page, "_paneSubtitle").Bottom, "o título comprido empurrou o subtítulo para cima do cartão");
                     CheckPage35(form, page, "cartão com o título e o subtítulo compridos");
                 });
-                // The Avançado: the Depois whole, or in other words.
                 var settings = new Settings();
                 var theme = Theme.Resolve(settings);
-                var place = new ReactionPlace { Here = wideName, Number = 1, Count = 1 };
-                place.Backs.Add(new KeyValuePair<string, string>("", wideName));   // 3.6: only a way back says the macro's name
-                var extras = new ReactionFormExtras { FlowName = "Enorme", MainName = wideName, Place = place };
-                using (var form = Quiet<ReactionForm>(delegate { return new ReactionForm(theme, settings, 1, Reaction35("Aviso", "continue"), new List<LibraryEntry>(), null, null, extras); }))
-                {
-                    form.Show();
-                    PumpFor(80);
-                    var then = PageField<Dropdown>(form, "_then");
-                    foreach (var it in then.Items) Assert(!it.Contains("…"), "no Avançado, uma opção do Depois foi cortada: " + it);
-                    Assert(then.Items.Contains("Volta · uma etapa de antes"), "no Avançado, o nome largo não virou outras palavras: " + string.Join(" | ", then.Items.ToArray()));
-                    Assert(((ICutCheck)then).CutReport() == null, "o Depois do Avançado não coube: " + ((ICutCheck)then).CutReport());
-                    CheckLayout(form, "Avançado com o principal de nome enorme");
-                }
                 // The picture of a reaction in a question (Remover, Fim da linha): its name whole.
                 string longTitle = "Unidades com um nome bem comprido para ver o título quebrar";
                 using (var host = Quiet<QuietForm>(delegate { return new QuietForm { ShowInTaskbar = false, ClientSize = new Size(420, 120) }; }))

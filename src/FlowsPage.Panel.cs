@@ -67,7 +67,13 @@ namespace MacroTouch
             _tips.SetToolTip(_paneMore, "Mais ações");
             _tips.SetToolTip(_paneBack, "Voltar");
             _paneBack.Click += delegate { if (_walk != null) ShowPreviewSteps(false); else LeaveOptions(); };
-            _paneMore.Click += delegate { if (_walk != null) OpenPreviewMenu(); else if (CurrentReaction != null) _card.OpenMoreMenu(); else _nodeCard.OpenMoreMenu(); };
+            _paneMore.Click += delegate
+            {
+                if (_walk != null) { OpenPreviewMenu(); return; }
+                if (!ResolveDraft()) return;
+                if (CurrentReaction != null) _card.OpenMoreMenu();
+                else _nodeCard.OpenMoreMenu();
+            };
             _detailsToggle.Click += delegate { ToggleDetails(); };
             _grip.Dragged += delegate(int width) { ResizePane(width, false); };
             _grip.Released += delegate { ResizePane(_pane.Width, true); };
@@ -111,6 +117,7 @@ namespace MacroTouch
             _card.PickClicked += delegate { DoPick(false); };
             _card.PointsClicked += delegate { DoPick(true); };
             _card.LiveClicked += delegate { DoCaptureLive(false); };
+            _card.LivePointsClicked += delegate { DoCaptureLive(false, true); };
             _card.MoreClicked += delegate { DoAddPhoto(); };
             _card.DropImageClicked += delegate { DoDropImage(); };
             _card.TestClicked += delegate { DoTestPicture(); };
@@ -386,18 +393,21 @@ namespace MacroTouch
             if (_options == null) return true;
             _options.CommitEdits();
             if (!_options.HasChanges) return true;
+            bool pending = _options.NeedsActivation;
             int answer = Host.Ask(new ChoiceSpec
             {
                 Context = AskContext,
-                Title = "Aplicar o que você mudou?",
+                Title = pending ? "Revisar a recuperação antes de sair?" : "Aplicar o que você mudou?",
                 ObjectName = string.IsNullOrEmpty(_options.Working.Name) ? "Reação" : _options.Working.Name,
                 ObjectIcon = Icons.Pencil,
-                Message = "Você mudou algo em Mais opções e ainda não aplicou. Sair daqui sem aplicar descarta a mudança.",
-                Buttons = new[] { "Continuar editando", "Descartar", "Aplicar" },
+                Message = pending ? "A recuperação ainda é um rascunho. Para usá-la, confira as telas e clique em Ligar."
+                                  : "Você mudou algo em Mais opções e ainda não aplicou. Sair daqui sem aplicar descarta a mudança.",
+                Buttons = new[] { "Continuar editando", "Descartar", pending ? "Revisar" : "Aplicar" },
                 Roles = new[] { ButtonRole.Neutral, ButtonRole.Neutral, ButtonRole.Accent }
             });
-            if (answer == 2) { _options.Apply(); return _options == null || !_options.HasChanges; }
+            if (answer == 2 && !pending) { _options.Apply(); return _options == null || !_options.HasChanges; }
             if (answer == 1) { _options.Discard(); return true; }
+            if (answer == 2) _options.Recovery = true;
             if (!_detailsOpen) ChangeWorkspaceLayout(delegate { _detailsOpen = true; });
             return false;
         }
@@ -410,23 +420,11 @@ namespace MacroTouch
         // screen. What came after it stays, in that wait.
         private void SuitRecovery()
         {
-            var r = CurrentReaction;
+            var r = _options == null ? null : _options.Working;
             if (r == null) return;
             string full = r.Next == null ? CannotBranch(r.Id) : null;
             if (full != null) { Tell(full); return; }
-            ChangeCardReaction(r.Id, delegate(Reaction x)
-            {
-                x.Act = "none";
-                x.ActDelayMs = 0;
-                x.Where = "near";
-                var node = x.Next ?? new FlowNode();
-                node.Kind = "watch";
-                node.Macro = "";
-                WatchOnly(node);
-                x.Then = "switch";
-                x.BackTo = "";
-                x.Next = node;
-            });
+            _options.PrepareRecovery();
         }
 
         private void TurnRecoveryOff()
@@ -443,12 +441,63 @@ namespace MacroTouch
         // or the one that says it is back (looked at, never clicked).
         private void TeachRecovery(bool start)
         {
-            var r = CurrentReaction;
+            var r = _options == null ? null : _options.Working;
             if (r == null || r.Next == null || !r.Next.IsWatch || NeedsMain()) return;
-            string why = CannotAddTo(_flow, r.Next.Id);
+            var draft = TeachingFlow(r.Next.Id);
+            if (draft == null) { Tell("O caminho mudou. Abra a recuperação outra vez."); return; }
+            string why = CannotAddTo(draft, r.Next.Id);
             if (why != null) { Tell(why); return; }
             _stageHad = null;
             AddFromPhoto(r.Next.Id, false, null, false, start ? "start" : "way");
+        }
+
+        // A new wait can exist only in the panel. Give both sources a private
+        // view including that wait, never a temporary change to the live flow.
+        private Flow TeachingFlow(string nodeId)
+        {
+            if (_flow == null || _options == null || !_options.Recovery || !Same(_optionsFlow, _flowPath)) return null;
+            var r = _options.Working;
+            if (r.Next == null || !r.Next.IsWatch || r.Next.Id != nodeId) return null;
+            var copy = _flow.Clone();
+            var list = copy.ReactionsOf(copy.NodeOf(r.Id));
+            int index = list == null ? -1 : list.FindIndex(x => x.Id == r.Id);
+            if (index < 0 || !Same(list[index], _options.Before)) return null;
+            list[index] = Clone(r);
+            return copy;
+        }
+
+        private string KeepScreen(string nodeId, Reaction screen)
+        {
+            var draft = TeachingFlow(nodeId);
+            if (draft == null) return "O caminho mudou. Abra a recuperação outra vez.";
+            string why = CannotAddTo(draft, nodeId) ?? Flow.RecoveryRule(screen);
+            if (why != null) return why;
+            var r = draft.ReactionInto(nodeId);
+            if (screen.Then == "back")
+                foreach (var a in r.Images) foreach (var b in screen.Images)
+                    if (Flow.SameCut(a, b)) return "Escolha uma tela do começo diferente da tela em que o jogo trava.";
+            // Every taught screen belongs to the same wait, in either order.
+            r.Next.Reactions.Add(screen);
+            why = Fits(draft);
+            if (why != null) return why;
+            _options.AddScreen(screen);
+            return null;
+        }
+
+        internal void BindTeaching(RecordingViewer viewer, string path, string target)
+        {
+            var options = _options;
+            if (options == null || !Same(path, _flowPath) || options.Working.Next == null) return;
+            string nodeId = options.Working.Next.Id;
+            if (target != RecordingViewer.NewTarget + RecordingViewer.WayTarget + nodeId &&
+                target != RecordingViewer.NewTarget + RecordingViewer.StartTarget + nodeId) return;
+            var draft = TeachingFlow(nodeId);
+            if (draft == null) return;
+            viewer.UseTeachingDraft(draft, delegate(Reaction screen)
+            {
+                if (_options != options || !Same(path, _flowPath)) return "A edição da recuperação terminou.";
+                return KeepScreen(nodeId, screen);
+            });
         }
 
         // ---- Testar foto: looks for it in the game now, without a click ----
@@ -464,11 +513,13 @@ namespace MacroTouch
             if (view == null) { if (why != null) Tell(why); return; }
             var tested = Clone(r);
             tested.Id = r.Id;
+            var testedFlow = _flow;
             Pixels pic;
             Point origin;
             if (view is DesktopGameView)
             {
-                ShowTested(tested, CleanGrab.Grab(view, out pic, out origin) ? pic : null);
+                bool grabbed = CleanGrab.Grab(view, out pic, out origin);
+                if (_flow == testedFlow) ShowTested(tested, grabbed ? pic : null);
                 return;
             }
             // The emulator's picture comes over ADB (a few seconds at times):
@@ -489,6 +540,11 @@ namespace MacroTouch
                         _testing = false;
                         if (IsDisposed) return;
                         _card.TestEnabled = true;
+                        if (_flow != testedFlow)
+                        {
+                            _card.ShowTried(tested, "", ReactionCard.Tone.Quiet);
+                            return;
+                        }
                         ShowTested(tested, got ? p : null);
                     });
                 }
@@ -499,7 +555,7 @@ namespace MacroTouch
         private void ShowTested(Reaction r, Pixels pic)
         {
             var now = CurrentReaction;
-            if (now == null || now.Id != r.Id) return;
+            if (now == null || now.Id != r.Id || now.SignatureFor("", "") != r.SignatureFor("", "")) return;
             var look = pic == null ? default(LookResult) : Player.LookFor(FlowRunReaction.LookOnly(r), pic, null);
             if (pic == null || look.Unusable)
             {

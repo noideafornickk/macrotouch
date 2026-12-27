@@ -13,6 +13,7 @@ namespace MacroTouch.Tests
     {
         private static void RegisterFlows36Tests()
         {
+            RegisterFlowDraft36Tests();
             Run("3.6 Fluxos: sem nenhum fluxo, o que é, por onde começar e o exemplo, inteiros em cada tamanho", TestNoFlowYet36);
             Run("3.6 Fluxos: com nada escolhido, o painel é o do fluxo inteiro, e cada ajuste é salvo", TestFlowSettingsPane36);
             Run("3.6 Fluxos: o título do painel diz o que está escolhido e onde", TestPaneHeading36);
@@ -394,10 +395,14 @@ namespace MacroTouch.Tests
                 CheckPage35(form, page, "Recuperar se travar, reação que clica");
                 Equal("clicks", Saved36(path, click.Id).Act, "abrir a página já mudou a reação");
                 ClickControl(o.SuitButton); PumpFor(40);
-                var saved = Saved36(path, click.Id);
-                Equal("none/switch/True", saved.Act + "/" + saved.Then + "/" + (saved.Next != null && saved.Next.IsWatch), "a mudança pedida");
+                var draft = o.Working;
+                Equal("none/switch/True", draft.Act + "/" + draft.Then + "/" + (draft.Next != null && draft.Next.IsWatch), "a mudança pedida");
+                Equal("clicks", Saved36(path, click.Id).Act, "a mudança saiu do rascunho antes de Ligar");
                 o = OptionsNow36(page);
                 Assert(o != null && o.Recovery && !OwnVisibleState(o.SuitButton) && OwnVisibleState(o.StartButton.Parent), "mudada, a página não passou às telas");
+                ClickControl(o.CancelButton);
+                Assert(!o.HasChanges && o.Working.Act == "clicks" && o.Working.Next == null, "cancelar não voltou ao clique");
+                Equal("clicks", Saved36(path, click.Id).Act, "cancelar gravou uma espera vazia");
             });
         }
 

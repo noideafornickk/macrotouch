@@ -103,7 +103,10 @@ namespace MacroTouch
                 _walk = walk;
                 _walkSteps = false;
                 _detailsOpen = true;
-                if (lying) { FillMap(); _map.Fit(); }
+                // Preview rows (also used by the panel) show the picture
+                // the game could use, not necessarily the editor's first.
+                FillMap();
+                if (lying) _map.Fit();
                 Walked();
                 if (_map.CanFocus) _map.Focus();
                 if (note.Length > 0) Notice(note, false);

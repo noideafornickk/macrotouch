@@ -4482,7 +4482,7 @@ namespace MacroTouch.Tests
             var macro = (Macro)slot0.GetType().GetField("Macro").GetValue(slot0);
             string name = macro.Name;
             macro.Name = longest;
-            slot0.GetType().GetField("Status").SetValue(slot0, longest);
+            slot0.GetType().GetField("EndedStatus").SetValue(slot0, longest);
             slot0.GetType().GetField("EndedBadly").SetValue(slot0, true);
             InvokeForm(form, "EnterCompact", new Type[0]);
             InvokeForm(form, "UpdateCompact", new Type[0]);
@@ -4500,7 +4500,7 @@ namespace MacroTouch.Tests
             macro.Name = name;
             slot0.GetType().GetField("EndedBadly").SetValue(slot0, false);
             InvokeForm(form, "ExitCompact", new Type[0]);
-            slot0.GetType().GetField("Status").SetValue(slot0, "Pronto");
+            slot0.GetType().GetField("EndedStatus").SetValue(slot0, "");
         }
 
         private static void CheckLayout(Control root, string label)

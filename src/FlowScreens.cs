@@ -7,7 +7,7 @@ using MacroTouch.Ui;
 namespace MacroTouch
 {
     // 3.6: the screens a flow knows, for the Biblioteca: each reaction that
-    // has a picture and is on, with where it lives and what it does in the
+    // is ready and reachable, with where it lives and what it does in the
     // map's own words. The same picture under the same name counts once. The
     // pictures are read when they are drawn, and are its own.
     internal sealed class FlowScreens : IDisposable
@@ -29,19 +29,21 @@ namespace MacroTouch
             _flow = flow;
             if (flow == null) return;
             var places = new FlowPlaces(flow, FlowWords.MacroName(flow.Main));
-            var seen = new HashSet<string>();
-            foreach (var r in flow.AllReactions())
+            var seen = new Dictionary<string, HashSet<string>>();
+            foreach (var r in flow.EnabledReactions())
             {
-                if (!r.HasImage || FlowWords.IsOff(r)) continue;
+                if (!FlowScope.Ready(r)) continue;
                 string name = flow.DisplayNameOf(r), png = r.Images[0].Png ?? "";
-                if (!seen.Add(png.Length + ":" + png.GetHashCode() + ":" + name)) continue;
+                HashSet<string> pictures;
+                if (!seen.TryGetValue(name, out pictures)) seen.Add(name, pictures = new HashSet<string>());
+                if (!pictures.Add(png)) continue;
                 string at = flow.NodeOf(r.Id) ?? "";
                 var place = r.Everywhere ? null : places.Of(at);
                 string line = FlowWords.Line(r, place != null && place.Watch, places);
                 All.Add(new Screen
                 {
                     From = r, NodeId = at, Name = name,
-                    Line = (place == null ? "Qualquer etapa" : place.Watch ? "Numa espera" : "Etapa " + place.Number) + " · " +
+                    Line = (place == null ? "Reação geral" : place.Watch ? "Numa espera" : "Etapa " + place.Number) + " · " +
                            (line.Length == 0 ? "" : char.ToLower(line[0]) + line.Substring(1))
                 });
             }

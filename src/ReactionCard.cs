@@ -120,7 +120,7 @@ namespace MacroTouch
         internal enum Tone { Quiet, Good, Warn }
 
         public event Action PickClicked, LiveClicked, MoreClicked, AdvancedClicked, RemoveClicked;
-        public event Action PointsClicked;    // 3.6: where it clicks, on the photos of the round
+        public event Action PointsClicked, LivePointsClicked;
         public event Action LineEndClicked;   // 3.5.5
         public event Action PreviewClicked, EditMacroClicked, RecoveryClicked;
         public event Action TestClicked, DropImageClicked, FirstClicked, ToggleClicked, PrepareClicked;   // 3.6
@@ -606,14 +606,14 @@ namespace MacroTouch
         {
             if (_r == null) return;
             var m = NewMenu();
-            AddSources(m, "Marcar nas fotos da rodada", "Marcar no jogo agora", delegate { Raise(PointsClicked); });
+            AddSources(m, "Marcar nas fotos da rodada", "Marcar no jogo agora", delegate { Raise(PointsClicked); }, true);
             AppMenu.Show(m, _actLine, new Point(_actLine.First.Right - m.PreferredSize.Width, _actLine.Height), T);
         }
 
-        private void AddSources(ContextMenuStrip m, string pick, string live, Action chosen)
+        private void AddSources(ContextMenuStrip m, string pick, string live, Action chosen, bool points = false)
         {
             if (_hasRecording) AppMenu.Add(m, pick, Icons.Film, chosen).Name = "pick";
-            AppMenu.Add(m, live, Icons.Photo, delegate { Raise(LiveClicked); }).Name = "live";
+            AppMenu.Add(m, live, Icons.Photo, delegate { Raise(points ? LivePointsClicked : LiveClicked); }).Name = "live";
             if (!_hasRecording) AppMenu.Add(m, "Fotografar uma rodada para escolher", Icons.Film, chosen).Name = "record";
         }
 
