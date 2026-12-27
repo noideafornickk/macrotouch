@@ -122,7 +122,7 @@ namespace MacroTouch.Tests
                     Assert(card.InputStyle || card.Alpha >= 184, "card perde legibilidade sobre fotografia: " + cardName);
                 }
                 Assert(tiles[broken.Id].Shot == null && !tiles[broken.Id].CanAct, "inventou miniatura para PNG danificado");
-                StringContains(tiles[broken.Id].Line2, "Nenhuma imagem pôde ser lida", "o cartão do PNG danificado não disse por quê");
+                StringContains(tiles[broken.Id].Line2, "A foto não pôde ser lida", "o cartão do PNG danificado não disse por quê");
                 ownedThumb = tiles[red.Id].Shot;
                 form.Choose(red.Id);
                 StringContains(form.DecisionText, "2 imagens (vale qualquer uma)", "a decisão não disse que vale qualquer uma das imagens");
@@ -136,7 +136,7 @@ namespace MacroTouch.Tests
                 Equal(red.Id, s.ReactionId, "atualizar mesma reação perdeu a escolha");
                 form.Choose(broken.Id);
                 Assert(!GuidedFollows3513(form) && !s.GuidedCanAdvance, "imagem inválida virou cenário válido");
-                StringContains(form.DecisionText, "Nenhuma imagem pôde ser lida", "a decisão não disse por que a reação não age");
+                StringContains(form.DecisionText, "A foto não pôde ser lida", "a decisão não disse por que a reação não age");
                 form.Choose(red.Id);
             }
             AssertGuidedBitmapDisposed3513(ownedThumb, "fechar prévia vazou miniatura");
@@ -163,7 +163,7 @@ namespace MacroTouch.Tests
                 form.Choose(r.Id);
                 var edit = form.EditButton;
                 Assert(!GuidedFollows3513(form) && edit.Enabled && OwnVisibleState(edit), "configuração inválida perdeu caminho de correção");
-                StringContains(form.DecisionText, "Macro ausente ou ilegível", "não explicou impedimento");
+                StringContains(form.DecisionText, "não está mais na Biblioteca", "não explicou impedimento");
                 Assert(!form.Tiles[0].CanAct && form.Tiles[0].Line2.Length > 0, "o cartão não disse que a reação não age");
                 ClickControl(form.FollowButton);
                 CallHidden(form, "Follow");

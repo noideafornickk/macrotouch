@@ -60,7 +60,7 @@ namespace MacroTouch
             string wanted = (_askValue ?? "").Trim();
             if (answer != 1 || wanted.Length == 0 || MacroLibrary.Sanitize(wanted) == current) return;
             if (!CanRenameControlSlot(index) || !SamePath(slot.Path, path))
-            { SetStatus("Nome não alterado", _theme.Warning); lblInfo.Text = "A vaga mudou. Abra a renomeação novamente."; return; }
+            { SetStatus("Nome não alterado", _theme.Warning); lblInfo.Text = "O macro daqui mudou. Tente renomear de novo."; return; }
             try
             {
                 Macro saved;

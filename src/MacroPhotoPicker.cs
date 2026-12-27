@@ -81,7 +81,7 @@ namespace MacroTouch
                 _selected = -1; _picture.ReplaceImage(null, null);
                 _position.Text = "Nenhuma foto disponível";
                 _position.AccessibleName = _position.Text;
-                _status.Text = "Não há imagens desta gravação neste PC. Você pode cancelar e usar Capturar foto atual.";
+                _status.Text = "Não há fotos desta gravação neste PC. Cancele e tire uma foto do jogo agora.";
                 _previous.Enabled = _next.Enabled = _timeline.Enabled = _use.Enabled = false;
                 _strip.SetRange(0, -1); return;
             }

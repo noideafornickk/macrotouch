@@ -39,7 +39,7 @@ namespace MacroTouch
             if (play != null && play.IsBound)
             {
                 if (SameBound(play, record))
-                    repeated.Add("rodar a 1ª automação repete gravar (" + play.Display() + ")");
+                    repeated.Add("rodar repete gravar (" + play.Display() + ")");
                 else if (Native.RegisterHotKey(_hwnd, IdPlay, play.Modifiers | Native.MOD_NOREPEAT, (uint)play.Key))
                     _playOn = true;
                 else
@@ -48,11 +48,11 @@ namespace MacroTouch
             if (play2 != null && play2.IsBound)
             {
                 if (SameBound(play2, record) || SameBound(play2, play))
-                    repeated.Add("rodar a 2ª automação repete outra ação (" + play2.Display() + ")");
+                    repeated.Add("rodar o segundo macro repete outra ação (" + play2.Display() + ")");
                 else if (Native.RegisterHotKey(_hwnd, IdPlay2, play2.Modifiers | Native.MOD_NOREPEAT, (uint)play2.Key))
                     _play2On = true;
                 else
-                    failed.Add("rodar a 2ª automação (" + play2.Display() + ")");
+                    failed.Add("rodar o segundo macro (" + play2.Display() + ")");
             }
 
             if (failed.Count == 0 && repeated.Count == 0) return null;

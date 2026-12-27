@@ -11,9 +11,10 @@ using MacroTouch.Ui;
 namespace MacroTouch.Tests
 {
     // 3.5.9: the strip's line on one line; a step that starts right after the
-    // last one, with no screen ("+ Próximo passo" → "Logo depois"); the
-    // reactions of the whole flow under each box, and left out of one ("não
-    // olhar neste passo") — in the file, on the page, and in a real run.
+    // last one, with no screen ("Próxima etapa" → "Um macro, logo em seguida";
+    // on the lying map, "+ Próximo passo" → "Logo depois"); the reactions of
+    // any stage under each box, and left out of one ("Não olha nesta etapa") —
+    // in the file, on the page, and in a real run.
     internal static partial class RegressionTests
     {
         private static void RunFixes359Tests()
@@ -23,14 +24,15 @@ namespace MacroTouch.Tests
             Run("3.5.9 arquivo: não olhar neste passo (chave nova só quando usado; ids limpos; a versão de antes recusa, e ignora o que não conhece)", TestSkipsFile359);
             Run("3.5.9 cartão e mapa: as de todo o fluxo em cada caixa (menos na ramificação dela), desligadas por passo, nada por cima", TestSkipsUi359);
             Run("3.5.9 etiquetas no mapa, longe (ajustado, 27%, 20%): terminam na coluna delas; a tinta nunca por cima de caixa, cartão ou nova", TestTagsClear359);
-            Run("3.5.9 cartão: a chave de Também olha pelo teclado e pelo clique fica onde está (o teclado nela), e só ela muda", TestGlobalsKeys359);
+            Run("3.5.9 cartão: a chave de uma que vale em qualquer etapa, pelo teclado e pelo clique, fica onde está (o teclado nela), e só ela muda", TestGlobalsKeys359);
             Run("3.5.9 pílula: o fim da rodada só refaz o tamanho, e o nome do fluxo sai inteiro", TestStripSettles359);
-            Run("3.5.9 pílula: alarga só para o nome do fluxo, nunca para a linha da gravação (nem para o aviso de energia)", TestRowNeedOnlyFlowName359);
-            Run("3.5.9 Próximo passo: pergunta por uma tela ou logo depois; a caixa nasce com uma vez e 3 s; sem pergunta onde não cabe", TestAfterStep359);
+            Run("3.5.9 pílula: alarga para o nome inteiro, nunca para a linha da gravação (nem para o aviso de energia)", TestRowNeedOnlyFlowName359);
+            Run("3.5.9 Próxima etapa, depois de uma espera vazia: outra tela, ou um macro logo em seguida (uma vez, 3 s); depois de um macro, direto à foto", TestNextStage359);
+            Run("3.5.9 mapa antigo, Próximo passo: pergunta por uma tela ou logo depois; a caixa nasce com uma vez e 3 s; sem essa pergunta onde não cabe", TestAfterStep359);
             Run("3.5.9 rodando: a global desligada num passo não age nele, age nos outros", TestSkipsRun359);
             Run("3.5.9 ensaio: a faixa mostra o que a caixa olha pela regra da rodada (sem a desligada nela)", TestRehearsalWatched359);
             Run("3.5.9 rodando: logo depois do passo, sem tela: a pílula diz a espera, e o macro roda uma vez", TestAfterStepRun359);
-            Run("3.5.9 a 125% (DPI simulado): a pílula, o cartão com as globais e o Próximo passo", TestAt125_359);
+            Run("3.5.9 a 125% (DPI simulado): a pílula, o cartão com as globais, a Próxima etapa e o Próximo passo", TestAt125_359);
             Run("3.5.9 fotos: a pílula numa linha, a pergunta do Próximo passo, as globais no mapa e no cartão (só com MT_FOTOS359)", TestPhotos359);
         }
 
@@ -147,7 +149,7 @@ namespace MacroTouch.Tests
 
         // ---- the strip ----
 
-        // The strip widens for a row only when it says the flow's name: while a
+        // The strip widens for a row only when it says a name: while a
         // flow's round is recorded (new words every second), it keeps the
         // recording's width; the power warning neither.
         private static void TestRowNeedOnlyFlowName359()
@@ -194,7 +196,7 @@ namespace MacroTouch.Tests
                     {
                         InvokeForm(form, "UpdateCompact", new Type[0]);
                         Equal(0, need[0], "gravando, a linha da gravação contou como o nome do fluxo");
-                        Equal(form.LogicalToDeviceUnits(384), ((Size)sizeOf.GetValue(form, null)).Width, "gravando, a pílula não ficou na largura da gravação");
+                        Equal(form.LogicalToDeviceUnits(StripLayout.RecordingWidth), ((Size)sizeOf.GetValue(form, null)).Width, "gravando, a pílula não ficou na largura da gravação");
                     }
                     finally { recording.SetValue(form, false); }
                     InvokeForm(form, "ExitCompact", new Type[0]);
@@ -234,7 +236,7 @@ namespace MacroTouch.Tests
                     var main = FormField<TextLabel>(form, "lblCompactMain");
                     Equal(res.FlowName, main.Text, "só com a troca de tamanho, o nome do fluxo saiu cortado");
                     var sub = FormField<TextLabel>(form, "lblCompactSub");
-                    Assert(OwnVisibleState(sub) && sub.Text == "· parado", "o \"· parado\" depois do nome comprido sumiu (" + sub.Text + ")");
+                    Assert(OwnVisibleState(sub) && sub.Text == "· 0 s", "o tempo depois do nome comprido sumiu (" + sub.Text + ")");
                     Equal((Size)typeof(MainForm).GetProperty("CompactSize", Any359).GetValue(form, null), form.ClientSize, "a pílula não ficou no tamanho dela");
                     Assert(form.ClientSize.Width > form.LogicalToDeviceUnits(290), "a sonda: o nome comprido coube na pílula curta");
                     CheckLayout(FormField<Control>(form, "pnlCompact"), "pílula com o nome comprido ao fim da rodada");
@@ -254,7 +256,7 @@ namespace MacroTouch.Tests
                     longer.Name = "Fluxo da masmorra do castelo de gelo";
                     var t2 = new FlowRunTrack(longer, path, "inicio", 2);
                     t2.Stack(-1);
-                    Equal(t1.Line(null, null, Environment.TickCount).ToString(), t2.Line(null, null, Environment.TickCount).ToString(), "a sonda: a linha mudou junto com o nome");
+                    Equal(t1.Line(Environment.TickCount).ToString(), t2.Line(Environment.TickCount).ToString(), "a sonda: a linha mudou junto com o nome");
                     SetSlot358(slot, "Track", t2);
                     InvokeForm(form, "UpdateCompact", new Type[0]);   // one refresh, nothing pumped
                     Equal(longer.Name, main.Text, "o nome mais comprido saiu cortado na mesma atualização");
@@ -283,11 +285,11 @@ namespace MacroTouch.Tests
                     PumpFor(120);
                     PutFlowInSlot358(form, path);
                     var slot = Slot(form, 0);
-                    // What his picture showed: stopped in the main at once ("rodou 00:00").
+                    // What his picture showed: stopped in the main at once.
                     var t = new FlowRunTrack(flow, path, "inicio", 2);
                     t.Stack(-1);
                     var res = t.Finish("Parado", "", TimeSpan.Zero, true);
-                    Equal("Parou rodando o inicio · rodou 00:00", res.LineBold + " · " + res.LineRest, "a sonda: o fim da rodada da foto");
+                    Equal("Você parou em inicio", LineSaid358(res), "a sonda: o fim da rodada da foto");
                     SetSlot358(slot, "LastResult", res);
                     SetSlot358(slot, "State", PlayerState.Idle);
                     InvokeForm(form, "EnterCompact", new Type[0]);
@@ -323,7 +325,9 @@ namespace MacroTouch.Tests
                     var p1 = flow.Reactions[0];
                     var t2 = new FlowRunTrack(flow, path, "inicio", 2);
                     t2.Stack(-1);
-                    t2.Acted(RunReaction358(p1, RunNode358(p1.Next, "posicionamento 1"), false), Environment.TickCount);
+                    var acted = RunReaction358(p1, RunNode358(p1.Next, "posicionamento 1"), false);
+                    acted.Name = "Recompensa rara do chefe final";
+                    t2.Acted(acted, Environment.TickCount);
                     SetSlot358(slot, "LastResult", null);
                     SetSlot358(slot, "Track", t2);
                     SetSlot358(slot, "State", PlayerState.Running);
@@ -332,7 +336,7 @@ namespace MacroTouch.Tests
                     Unseen358(form);
                     InvokeForm(form, "UpdateCompact", new Type[0]);
                     PumpFor(60);
-                    Equal("Passo 1 apareceu · 1 clique, passa para o posicionamento 1", line.Value.ToString(), "a sonda: a linha comprida");
+                    Equal("Recompensa rara do chefe final apareceu · clicou; vai para a etapa 2", line.Value.ToString(), "a sonda: a linha comprida");
                     Assert(line.OneLineAt(line.Width), "a linha comprida não ficou numa linha só");
                     Assert(form.ClientSize.Width > form.LogicalToDeviceUnits(290) && form.ClientSize.Width <= form.LogicalToDeviceUnits(MainForm.MaxStripWidth),
                            "a pílula não alargou para a linha comprida (ou passou do máximo): " + form.ClientSize.Width);
@@ -384,22 +388,21 @@ namespace MacroTouch.Tests
                 // At the start, the main's own wait is never waited.
                 var main = new FlowRunNode { Id = "", Name = "inicio", Steps = new List<Step> { new Step() }, ArriveMs = 2000, Once = true };
                 t.Node(main, now);
-                Assert(!t.Line(null, null, now + 10).Bold.StartsWith("Esperando 2", StringComparison.Ordinal), "no começo, a pílula disse a espera ao chegar do principal");
+                Assert(t.Line(now + 10).Kind != "clock", "no começo, a pílula disse a espera ao chegar do primeiro macro");
                 t.Stack(-1);
                 t.Stack(-2);
                 // Passo 1 acts and passes to the lobby: its wait comes first (over "Passo 1 apareceu").
                 var lobby = new FlowRunNode { Id = p1.Next.Id, Name = "lobby", Steps = new List<Step> { new Step() }, ArriveMs = 3000, Once = true };
                 t.Acted(RunReaction358(p1, lobby, false), now + 1000);
                 t.Node(lobby, now + 1100);
-                Equal("Esperando 3 s · depois roda o lobby", t.Line(null, null, now + 1150).ToString(), "a espera ao chegar na pílula");
-                Equal("Esperando 1 s", t.Line(null, null, now + 1100 + 2100).Bold, "a espera ao chegar contando");
-                Equal("Esperando 0,5 s", t.Line(null, null, now + 1100 + 2700).Bold, "o meio segundo");
-                Equal("Rodando o lobby · depois espera o passo 2", t.Line(null, null, now + 1100 + 3000 + 3100).ToString(), "depois da espera, o macro");
+                Equal("Etapa 2 · lobby · começa em 3 s", t.Line(now + 1150).ToString(), "a espera ao chegar na pílula");
+                Equal("começa em 1 s", t.Line(now + 1100 + 2100).Rest, "a espera ao chegar contando");
+                Equal("começa em 0,5 s", t.Line(now + 1100 + 2700).Rest, "o meio segundo");
+                Equal("Etapa 2 · lobby · roda uma vez e olha 1 tela", t.Line(now + 1100 + 3000 + 3100).ToString(), "depois da espera, o macro");
                 // Brought back to a box with no wait: none said.
                 var plain = new FlowRunNode { Id = "x", Name = "outro", Steps = new List<Step> { new Step() } };
                 t.Node(plain, now + 20000);
-                Assert(!t.Line(null, null, now + 20001).Bold.StartsWith("Esperando ", StringComparison.Ordinal) || t.Line(null, null, now + 20001).Kind != "clock",
-                       "uma caixa sem espera disse a espera ao chegar");
+                Assert(t.Line(now + 20001).Kind != "clock", "uma etapa sem espera disse a espera ao chegar");
             }
             finally { FlowRunTrack.ActedShowMs = keepShow; }
         }
@@ -485,7 +488,7 @@ namespace MacroTouch.Tests
             Equal("Queda", Names359(FlowsPage.GlobalsHere(h, "")), "no principal, uma global sem imagem foi oferecida");
         }
 
-        private static string Names359(List<GlobalHere> list)
+        private static string Names359(List<FlowsPage.GlobalHere> list)
         {
             var names = new List<string>();
             foreach (var g in list) names.Add(g.Name);
@@ -553,7 +556,7 @@ namespace MacroTouch.Tests
                     Equal(carta.Id, string.Join(",", saved.FindNode(w).SkipGlobals.ToArray()), "desligar a Carta não ficou na espera");
                     Equal(0, saved.MainSkipGlobals.Count, "desligar na espera desligou no principal");
                     Equal("Carta=não, Queda=sim", card.GlobalsText, "o cartão não disse a Carta desligada");
-                    StringContains(TextsOf359(card), "Carta" + NodeCard.OffWords, "o nome da Carta não disse que ela não é olhada aqui");
+                    StringContains(card.LooksText, "Não olha nesta etapa", "a linha da Carta não disse que ela não é olhada aqui");
                     draw();
                     Equal("também olha: Queda · sem Carta", map.GlobalsTagOf(w), "o mapa não disse a Carta desligada na espera");
                     Equal("também olha: Carta, Queda", map.GlobalsTagOf(""), "o principal mudou junto");
@@ -634,17 +637,17 @@ namespace MacroTouch.Tests
                     Assert(card.GlobalToggleFor(queda.Id) == quedaSwitch && !quedaSwitch.IsDisposed, "a chave da Queda foi refeita sem mudar");
                     Assert(FocusedNow() == cartaSwitch, "o teclado saiu da chave depois do Espaço (" + FocusName() + ")");
                     Equal("Carta=não, Queda=sim", card.GlobalsText, "o cartão não disse a Carta desligada");
-                    StringContains(TextsOf359(card), "Carta" + NodeCard.OffWords, "o nome da Carta não disse que ela não é olhada aqui");
+                    StringContains(card.LooksText, "Não olha nesta etapa", "a linha da Carta não disse que ela não é olhada aqui");
                     Equal("também olha: Queda · sem Carta", DrawnTag359(map, w), "o mapa não acompanhou o Espaço");
                     // The click (as the mouse: the focus, then the change), back on.
                     ClickControl(cartaSwitch);
                     PumpFor(40);
                     Equal(0, Flow.Load(path).FindNode(w).SkipGlobals.Count, "o clique não religou a Carta");
                     Assert(card.GlobalToggleFor(carta.Id) == cartaSwitch && !cartaSwitch.IsDisposed, "a chave da Carta foi refeita pelo próprio clique");
-                    Assert(!TextsOf359(card).Contains(NodeCard.OffWords), "religada, a Carta ainda diz que não é olhada aqui");
+                    Assert(!card.LooksText.Contains("Não olha nesta etapa"), "religada, a Carta ainda diz que não é olhada aqui");
                     Equal("Carta=sim, Queda=sim", card.GlobalsText, "o cartão depois do clique");
                     // Off in the wait again; the main's card says the main's own
-                    // (the same reactions: the same switches, told its state).
+                    // (its switches told its state: that alone saves nothing).
                     Key(cartaSwitch, Keys.Space, false);
                     PumpFor(40);
                     Equal("Carta=não, Queda=sim", card.GlobalsText, "a sonda: a Carta desligada na espera de novo");
@@ -654,7 +657,7 @@ namespace MacroTouch.Tests
                     PumpFor(40);
                     Equal(stamp, File.GetLastWriteTimeUtc(path), "mostrar o cartão do principal salvou o fluxo (as chaves devolveram o que só mostravam)");
                     Equal("Carta=sim, Queda=sim", card.GlobalsText, "o cartão do principal mostrou o estado da espera");
-                    Assert(!TextsOf359(card).Contains(NodeCard.OffWords), "o principal disse a Carta desligada (era a espera)");
+                    Assert(!card.LooksText.Contains("Não olha nesta etapa"), "o principal disse a Carta desligada (era a espera)");
                     ClickControl(card.GlobalToggleFor(queda.Id));
                     PumpFor(40);
                     var saved = Flow.Load(path);
@@ -737,7 +740,85 @@ namespace MacroTouch.Tests
             finally { FreshFlows(); DeletePortalMacros358(); ResetFormState(); }
         }
 
-        // ---- "+ Próximo passo": by a screen, or right after the last step ----
+        // ---- "Próxima etapa" after an empty wait: another screen, or a macro right away ----
+
+        private static void TestNextStage359()
+        {
+            ResetFormState();
+            SavePortalMacros358("jogo.exe");
+            var f = new Flow { Name = "Linha com espera", Main = "inicio.json", MainOnce = true };
+            var p1 = Step358("Passo 1", "switch");
+            p1.Next = new FlowNode { Kind = "watch" };
+            f.Reactions.Add(p1);
+            string path = FlowLibrary.Save(f, "Linha com espera");
+            string w = p1.Next.Id;
+            try
+            {
+                WithFlowsPage35(delegate(MainForm form, FlowsPage page)
+                {
+                    var map = page.MapControl;
+                    var picker = PageField<MacroPicker>(page, "_picker");
+                    page.OpenOn(path, null, false);
+                    GoTo(form, "controle");
+                    GoTo(form, "fluxos");
+                    PumpFor(60);
+                    Assert(map.Overview, "a sonda: a página não abriu no mapa em pé");
+                    Action next = delegate
+                    {
+                        map.ShowAll();
+                        PumpFor(20);
+                        Assert(!map.StageInviteOnScreen(w).IsEmpty, "o mapa não oferece a Próxima etapa no fim do caminho");
+                        ClickMap(map, Middle36(map.StageInviteOnScreen(w)));
+                    };
+                    // Cancelar: nothing changes.
+                    var asked = Answering("Cancelar", next);
+                    Assert(asked != null, "a Próxima etapa não perguntou o que vem depois da espera");
+                    string all = string.Join(" | ", asked);
+                    StringContains(all, "O que vem depois?", "a pergunta da Próxima etapa");
+                    StringContains(all, "Outra tela:", "a pergunta não explicou a outra tela");
+                    StringContains(all, "Um macro, logo em seguida:", "a pergunta não explicou o macro logo em seguida");
+                    StringContains(all, "3 s", "a pergunta não disse a espera");
+                    Assert(Flow.Load(path).Reactions[0].Next.IsWatch, "Cancelar mudou o fluxo");
+                    // A macro right away: its list; closed, the wait stays as it was.
+                    Answering("Um macro, logo em seguida", next);
+                    PumpFor(40);
+                    Assert(picker.Visible && PageField<string>(page, "_pickerFor") == "after", "a lista do macro da etapa nova não abriu");
+                    Assert(Flow.Load(path).Reactions[0].Next.IsWatch, "abrir a lista mudou a espera antes da confirmação");
+                    Key(picker, Keys.Escape, false);
+                    PumpFor(30);
+                    Assert(!picker.Visible && Flow.Load(path).Reactions[0].Next.IsWatch, "Esc na lista mudou a espera");
+                    // Chosen: the empty wait becomes the stage: its macro runs once, 3 s after.
+                    Answering("Um macro, logo em seguida", next);
+                    PumpFor(40);
+                    PickWithKeys(picker, "portal 2");
+                    PumpFor(40);
+                    Equal(w, PageField<string>(page, "_selectNode"), "o cartão da etapa nova não abriu");
+                    var made = Flow.Load(path).Reactions[0];
+                    Equal("switch", made.Then, "a reação não avança para a etapa nova");
+                    Equal(w, made.Next.Id, "a espera não virou a etapa nova");
+                    Equal("portal 2.json", made.Next.Macro, "o macro escolhido não foi para a etapa");
+                    Assert(made.Next.Once && made.Next.ArriveMs == FlowsPage.AfterStepWaitMs, "a etapa não nasceu com uma vez e a espera de 3 s");
+                    Equal("espera 3 s · 3 passos · uma vez", map.Rows[0].Next.Line, "o mapa não disse como a etapa nova roda");
+                    CheckPage35(form, page, "página com a etapa logo em seguida");
+                    // After a macro, the next one waits for a screen: only where its photo comes from is asked.
+                    string sheetAsked = null;
+                    MainForm.SheetForTests = delegate(RoundSheet s) { sheetAsked = s.Text; return 0; };
+                    try
+                    {
+                        var origin = Answering("Fotografar uma rodada", next);
+                        Assert(origin != null, "depois de um macro, a Próxima etapa não pediu a tela");
+                        string said = string.Join(" | ", origin);
+                        StringContains(said, "De onde vem a foto do jogo?", "depois de um macro, a Próxima etapa não foi direto à foto");
+                        Assert(!said.Contains("O que vem depois?"), "depois de um macro, a Próxima etapa perguntou o que vem depois: " + said);
+                    }
+                    finally { MainForm.SheetForTests = null; }
+                    StringContains(sheetAsked ?? "", "Fotografar uma rodada", "sem fotos, a Próxima etapa depois do macro não pediu uma rodada");
+                });
+            }
+            finally { FreshFlows(); DeletePortalMacros358(); ResetFormState(); }
+        }
+
+        // ---- the lying map's "+ Próximo passo": by a screen, or right after the last step ----
 
         private static void TestAfterStep359()
         {
@@ -778,6 +859,7 @@ namespace MacroTouch.Tests
                         PumpFor(60);
                     };
                     open(pathA);
+                    MapComplete3515(page);   // 3.6: the numbered steps are the lying map's (it stays for the flows opened next)
                     var node = map.Rows[0].Next;
                     Equal(2, node.NextStep, "a sonda: a espera vazia não é o fim da linha");
                     Equal("por uma tela, ou logo depois do passo 1", node.AddNote, "o Próximo passo não disse que também pode vir logo depois");
@@ -805,21 +887,25 @@ namespace MacroTouch.Tests
                     Equal("portal 2.json", chosen.Macro, "o macro escolhido não foi para a caixa");
                     Assert(chosen.Once && chosen.ArriveMs == FlowsPage.AfterStepWaitMs, "escolher o macro desfez o uma vez ou a espera");
                     var box = map.Rows[0].Next;
-                    Equal("Após etapa 1 · 3 comandos", box.Sub, "a caixa não disse que vem logo depois do passo 1");
+                    Equal("Após etapa 1 · 3 passos", box.Sub, "a caixa não disse que vem logo depois do passo 1");
                     Equal("roda 1 vez e espera", box.Loop, "a caixa não disse que roda uma vez");
                     Equal("3 s", box.Wait, "a caixa não disse a espera");
                     CheckPage35(form, page, "página com a caixa logo depois do passo 1");
-                    // The line ends in that box now: its + goes the screen's way, with no question.
+                    // The line ends in that box now: its + goes the screen's way: only where the photo comes from is asked.
+                    map.Fit();
+                    PumpFor(20);
                     string sheetAsked = null;
                     MainForm.SheetForTests = delegate(RoundSheet s) { sheetAsked = s.Text; return 0; };
                     try
                     {
-                        var none = Answering("Cancelar", delegate { ClickMap(map, map.CenterOfNodeAdd(w)); });
-                        ChooseInMenu3515(page.MenuShown, "record", "gravar para o próximo passo");
-                        Assert(none == null, "depois de um macro, o Próximo passo perguntou como começa: " + (none == null ? "" : string.Join(" | ", none)));
+                        var origin = Answering("Fotografar uma rodada", delegate { ClickMap(map, map.CenterOfNodeAdd(w)); });
+                        Assert(origin != null, "depois de um macro, o Próximo passo não pediu a tela");
+                        string said = string.Join(" | ", origin);
+                        StringContains(said, "De onde vem a foto do jogo?", "depois de um macro, o Próximo passo não foi direto à foto");
+                        Assert(!said.Contains("Como o passo"), "depois de um macro, o Próximo passo perguntou como começa: " + said);
                     }
                     finally { MainForm.SheetForTests = null; }
-                    StringContains(sheetAsked ?? "", "Gravar uma rodada", "sem gravação, o Próximo passo depois do macro não pediu uma rodada");
+                    StringContains(sheetAsked ?? "", "Fotografar uma rodada", "sem gravação, o Próximo passo depois do macro não pediu uma rodada");
                     // A step that continues: Logo depois makes it pass to a box of its own.
                     open(pathB);
                     Equal(2, map.Rows[0].NextStep, "a sonda: o passo que continua não é o fim da linha");
@@ -832,26 +918,32 @@ namespace MacroTouch.Tests
                     PumpFor(30);
                     var cancelled = Flow.Load(pathB).Reactions[0];
                     Assert(cancelled.Then == "continue" && cancelled.Next == null, "Esc deixou uma caixa vazia");
-                    // No step yet: nothing to come right after: no question.
+                    // No step yet: nothing to come right after: only where the photo comes from is asked.
                     open(pathC);
+                    // One photo taken now is enough for the first step: no round is needed.
+                    bool live = false;
+                    FlowsPage.EditReactionForTests = delegate(Reaction x) { live = true; return null; };
+                    Answering("Tirar uma foto só", delegate { ClickMap(map, map.CenterOfAdd); });
+                    FlowsPage.EditReactionForTests = null;
+                    Assert(live, "o primeiro passo exige uma gravação");
+                    Equal(0, Flow.Load(pathC).Reactions.Count, "desistir da foto do primeiro passo deixou uma reação");
                     sheetAsked = null;
                     MainForm.SheetForTests = delegate(RoundSheet s) { sheetAsked = s.Text; return 0; };
                     try
                     {
-                        var none = Answering("Cancelar", delegate { ClickMap(map, map.CenterOfAdd); });
-                        Assert(page.MenuShown.Items["live"] != null, "o primeiro passo exige uma gravação");
-                        ChooseInMenu3515(page.MenuShown, "record", "gravar para o primeiro passo");
-                        Assert(none == null, "sem passo nenhum, o Primeiro passo perguntou como começa");
+                        var origin = Answering("Fotografar uma rodada", delegate { ClickMap(map, map.CenterOfAdd); });
+                        Assert(origin != null, "o Primeiro passo não pediu a tela");
+                        Assert(!string.Join(" | ", origin).Contains("Como o passo"), "sem passo nenhum, o Primeiro passo perguntou como começa");
                     }
                     finally { MainForm.SheetForTests = null; }
-                    StringContains(sheetAsked ?? "", "Gravar uma rodada", "sem gravação, o Primeiro passo não pediu uma rodada");
+                    StringContains(sheetAsked ?? "", "Fotografar uma rodada", "sem gravação, o Primeiro passo não pediu uma rodada");
                     // Off the line, a box says what it is; on it, the step it comes after.
                     open(pathD);
                     var offLine = map.Rows.Find(x => x.Id == dq.Id).Next;
                     var onLine = map.Rows.Find(x => x.Id == d1.Id).Next;
                     Assert(offLine != null && onLine != null, "a sonda: as duas caixas não vieram para o mapa");
-                    Assert(offLine.Sub.StartsWith("macro · ") && !offLine.Sub.Contains("depois do passo"), "a caixa fora da linha não disse que é um macro: " + offLine.Sub);
-                    Equal("Após etapa 1 · 3 comandos", onLine.Sub, "a caixa da linha não disse depois de qual passo vem");
+                    Assert(offLine.Sub.StartsWith("macro · ") && !offLine.Sub.Contains("Após etapa"), "a caixa fora da linha não disse que é um macro: " + offLine.Sub);
+                    Equal("Após etapa 1 · 3 passos", onLine.Sub, "a caixa da linha não disse depois de qual passo vem");
                 });
             }
             finally { FreshFlows(); DeletePortalMacros358(); DeleteMacros("posicionamento 1"); ResetFormState(); }
@@ -890,7 +982,8 @@ namespace MacroTouch.Tests
                 Func<bool> running = delegate { return (bool)slot.GetType().GetField("Running").GetValue(slot); };
                 Assert(PumpUntil(running, 5000), "o fluxo não começou: " + FormField<TextLabel>(form, "lblStatus").Text + " · " + FormField<TextLabel>(form, "lblInfo").Text);
                 var line = StripLine358(form, 0);
-                Assert(PumpUntil(delegate { return line.Value.Bold == "Esperando o passo 1"; }, 8000), "não chegou a esperar o passo 1: " + line.Value);
+                // (Two: Carta and Passo 1; the Aviso, left out of the main, does not count.)
+                Assert(PumpUntil(delegate { return line.Value.ToString() == "Etapa 1 · inicio · terminou; olha 2 telas"; }, 8000), "não chegou a esperar o passo 1: " + line.Value);
                 FlowRunTrack.ActedShowMs = 0;
                 // In the main, which leaves Aviso out, Aviso does not act (it does later).
                 var track0 = TrackOf359(slot);
@@ -900,7 +993,7 @@ namespace MacroTouch.Tests
                 view.Hide("aviso");
                 PumpFor(300);
                 view.Show("p1", Sticker(40, 30, 3581), new Point(300, 150));
-                Assert(PumpUntil(delegate { return line.Value.Bold == "Rodando o posicionamento 1"; }, 8000), "o passo 1 não levou ao posicionamento 1: " + line.Value);
+                Assert(PumpUntil(delegate { return line.Value.Bold == "Etapa 2 · posicionamento 1"; }, 8000), "o passo 1 não levou ao posicionamento 1: " + line.Value);
                 view.Hide("p1");
                 PumpFor(400);
                 var track = TrackOf359(slot);
@@ -908,7 +1001,7 @@ namespace MacroTouch.Tests
                 FlowRunTrack.ActedShowMs = 60000;
                 view.Show("aviso", Sticker(40, 30, 3591), new Point(300, 150));
                 Assert(PumpUntil(delegate { return track.Counts.ContainsKey(aviso.Id); }, 8000), "no posicionamento 1, o Aviso (de todo o fluxo) não agiu: " + line.Value);
-                Equal("Aviso (todo o fluxo) apareceu", line.Value.Bold, "a pílula não disse o Aviso");
+                Equal("Aviso apareceu", line.Value.Bold, "a pílula não disse o Aviso");
                 view.Hide("aviso");
                 FlowRunTrack.ActedShowMs = 0;
                 PumpFor(400);
@@ -989,15 +1082,15 @@ namespace MacroTouch.Tests
                 Func<bool> running = delegate { return (bool)slot.GetType().GetField("Running").GetValue(slot); };
                 Assert(PumpUntil(running, 5000), "o fluxo não começou");
                 var line = StripLine358(form, 0);
-                Assert(PumpUntil(delegate { return line.Value.Bold == "Esperando o passo 1"; }, 8000), "não chegou a esperar o passo 1: " + line.Value);
+                Assert(PumpUntil(delegate { return line.Value.ToString() == "Etapa 1 · inicio · terminou; olha 1 tela"; }, 8000), "não chegou a esperar o passo 1: " + line.Value);
                 FlowRunTrack.ActedShowMs = 0;
                 view.Show("p1", Sticker(40, 30, 3581), new Point(300, 150));
                 // Right after the step: its wait, said; then the macro once, with no screen at all.
-                Assert(PumpUntil(delegate { return line.Value.Kind == "clock" && line.Value.Rest == "depois roda o portal 2"; }, 8000),
+                Assert(PumpUntil(delegate { return line.Value.Kind == "clock" && line.Value.Bold == "Etapa 2 · portal 2"; }, 8000),
                        "depois do passo 1, a pílula não disse a espera antes do portal 2: " + line.Value);
-                StringContains(line.Value.Bold, "Esperando ", "a espera na pílula");
+                StringContains(line.Value.Rest, "começa em ", "a espera na pílula");
                 view.Hide("p1");
-                Assert(PumpUntil(delegate { return line.Value.ToString() == "Esperando o passo 2 · o portal 2 terminou"; }, 10000),
+                Assert(PumpUntil(delegate { return line.Value.ToString() == "Etapa 2 · portal 2 · terminou; olha 1 tela"; }, 10000),
                        "o portal 2 não rodou sozinho depois do passo 1: " + line.Value);
                 InvokeForm(form, "TogglePlay", new[] { typeof(int) }, 0);
                 Assert(PumpUntil(delegate { return !running(); }, 6000), "o fluxo não parou");
@@ -1022,6 +1115,7 @@ namespace MacroTouch.Tests
                 using (var probe = new Control()) Equal(120, probe.DeviceDpi, "a simulação de DPI não pegou");
                 TestPillOneLine359();
                 TestSkipsUi359();
+                TestNextStage359();
                 TestAfterStep359();
             }
             finally
@@ -1129,6 +1223,7 @@ namespace MacroTouch.Tests
                     GoTo(form, "fluxos");
                     PumpFor(80);
                     var map = page.MapControl;
+                    MapComplete3515(page);   // the tags under the boxes and the numbered steps are the lying map's
                     map.Fit();
                     shot("5-pagina-globais-no-mapa");
                     ClickMap(map, map.CenterOfNode(p1.Next.Id));

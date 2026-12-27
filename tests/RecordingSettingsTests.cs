@@ -69,7 +69,7 @@ namespace MacroTouch.Tests
                     host.AskAnswer = 1;
                     ClickControl(PageField<IconButton>(page, "_deleteAll"));
                     Assert(!RoundRecordings.Exists(mine.Id) && !RoundRecordings.Exists(orphan.Id), "Apagar todas deixou gravação");
-                    Equal("Nenhuma gravação guardada.", row.Desc.Text, "depois de apagar, o cartão não disse que não há nenhuma");
+                    Equal("Nenhuma foto guardada.", row.Desc.Text, "depois de apagar, o cartão não disse que não há nenhuma");
                     Assert(!PageField<IconButton>(page, "_deleteAll").Enabled, "sem gravações, Apagar todas ficou ativo");
                     StringContains(PageField<NoticeLabel>(page, "Notice").Text, "2 gravações apagadas", "a página não disse o que apagou");
                     // The flow keeps working without it (its reactions keep their own pictures).

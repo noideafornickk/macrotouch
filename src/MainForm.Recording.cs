@@ -24,7 +24,7 @@ namespace MacroTouch
     {
         private RoundTake _pendingTake;   // asked for, not started yet (the emulator is asked first)
         private RoundTake _activeTake;    // recording now
-        private bool _takeMainPlays = true;   // the last answer: "Gravar outra rodada" opens with it
+        private bool _takeMainPlays;          // the last answer: "Fotografar outra rodada" opens with it
 
         // Dispose need not raise FormClosing. Called after the players stop,
         // so a take cannot retain its own timer/window/writer when its owner
@@ -110,9 +110,9 @@ namespace MacroTouch
         // The slot a recording or a rehearsal borrows (3.3.1)
 
         // What the selected slot held before the flow went into it for a
-        // recording or a rehearsal asked on the Fluxos page. Only "Usar na
-        // vaga" (and "Rodar de verdade" after a rehearsal) leave a flow in the
-        // Controle: this is given back at the end.
+        // recording or a rehearsal asked on the Fluxos page. Only a flow
+        // chosen in the Controle ("Rodar de verdade" after a rehearsal too)
+        // stays there: this is given back at the end.
         private sealed class SlotLoan
         {
             public int Index;
@@ -214,8 +214,8 @@ namespace MacroTouch
                 string name = s.HasFlow && s.Flow != null && !string.IsNullOrEmpty(s.Flow.Name) ? s.Flow.Name : MacroName(s);
                 DropFlow(s);
                 PutBlankMacroInSlot(loan.Index, UsesMouse(_slots[1 - loan.Index].Macro) ? "emulator" : "desktop");
-                GiveBackClash = "\"" + name + "\" não voltou à " + (loan.Index + 1) + "ª vaga: " + clash + " Ele continua na Biblioteca.";
-                if (!force) { SetStatus("A vaga ficou vazia", _theme.Warning); lblInfo.Text = GiveBackClash; }
+                GiveBackClash = "\"" + name + "\" não voltou para o Controle: " + clash + " Ele continua na Biblioteca.";
+                if (!force) { SetStatus("O macro não voltou", _theme.Warning); lblInfo.Text = GiveBackClash; }
             }
             s.LastAuto = loan.LastAuto;
             s.LastEmu = loan.LastEmu;
@@ -227,8 +227,8 @@ namespace MacroTouch
             if (!force) RefreshAll();
         }
 
-        // The person put a flow in this slot for good ("Usar na vaga", the
-        // list of Trocar, "Rodar de verdade"): nothing lent there comes back over it.
+        // The person put a flow in this slot for good (the list of Trocar,
+        // "Rodar de verdade"): nothing lent there comes back over it.
         private void KeepChoiceIn(int index)
         {
             if (_loan == null || _loan.Index != index) return;
@@ -245,14 +245,14 @@ namespace MacroTouch
 
         // While a recording asked on the Fluxos page waits for BlueStacks,
         // the page waits too: nothing there may change the flow or the slot
-        // it borrowed ("Usar na vaga", renaming or the Lixeira meanwhile
+        // it borrowed (another choice, renaming or the Lixeira meanwhile
         // undid the choice or left the flow in the slot) (3.3.1).
         private void SyncPageWait()
         {
             if (pageFlows == null) return;
             pageFlows.Waiting(_pendingTake == null ? null
-                              : Probing ? "Esperando o BlueStacks responder para começar a gravar…"
-                              : "Preparando a gravação…");
+                              : Probing ? "Esperando o BlueStacks responder para começar a fotografar…"
+                              : "Preparando a rodada das fotos…");
         }
 
         // ------------------------------------------------------------------
@@ -292,8 +292,6 @@ namespace MacroTouch
             return main.IsDesktop && !string.IsNullOrEmpty(main.AppName) ? "Tela do PC · " + main.AppName : main.TargetLabel;
         }
 
-        private static string MainButton(string main) { return main.Length <= 16 ? "O " + main + " joga" : "O principal joga"; }
-
         // 3.5.1: how a recording or a rehearsal starts when the record key
         // starts it: the app goes to the game, and the key there is the go.
         private string GoNote(Macro main, string what)
@@ -310,7 +308,7 @@ namespace MacroTouch
             string who = "O " + main.Name;
             if (main.IsDesktop)
                 return n > 0 ? "No PC, o " + main.Name + " começa " + n + " s depois do clique: é o tempo de soltar o mouse."
-                             : who + " começa assim que você clicar: solte o mouse logo depois. A espera antes de começar é a contagem regressiva de Ao rodar.";
+                             : who + " começa assim que você clicar: solte o mouse logo depois.";
             return n > 0 ? who + " começa " + n + " s depois do clique." : who + " começa assim que você clicar.";
         }
 
@@ -326,35 +324,32 @@ namespace MacroTouch
         {
             string app = string.IsNullOrEmpty(main.AppName) ? "jogo" : main.AppName;
             int ready = ReadyReactions(f);
+            string which = f.AllReactions().Count > ready ? " prontas" : " do fluxo";
             bool byKey = KeyToStart;
             string key = _settings.RecordKey.Display();
             var info = new SheetInfo
             {
-                Title = "Gravar uma rodada",
-                StartCaption = byKey ? "Ir para o jogo" : "Começar a gravar",
-                StartIcon = Icons.Record,
+                Title = "Fotografar uma rodada",
+                Ask = "quem joga enquanto ele tira as fotos?",
+                StartCaption = byKey ? "Ir para o jogo" : "Começar",
                 FlowName = string.IsNullOrEmpty(f.Name) ? "Fluxo" : f.Name,
-                FlowSub = WhereItPlays(main) + " · principal: " + main.Name,
-                Tag = "a gravação fica com este fluxo",
-                Lead = "O MacroTouch fotografa o jogo enquanto a rodada acontece. Depois você monta as reações em cima das fotos, com calma.",
-                MainTitle = MainButton(main.Name),
-                MainText = "Ele roda de verdade, como numa rodada. Você só olha." +
-                           (ready == 0 ? "" : ready == 1 ? " A reação pronta também age." : " As " + ready + " reações prontas também agem."),
-                MeText = "Nada é clicado. Você joga com a mão e o app só fotografa.",
+                MainText = main.Name + " roda de verdade, como numa rodada, e você só olha." +
+                           (ready == 0 ? "" : ready == 1 ? " A reação" + which.TrimEnd('s') + " também age." : " As " + ready + " reações" + which + " também agem."),
+                MeText = "Nada é clicado. Você joga com a mão e ele só fotografa.",
                 MainChosen = _takeMainPlays,
-                MainNote = byKey ? GoNote(main, "a gravação") : StartNote(main),
-                MeNote = byKey ? "No jogo, aperte " + key + " quando for jogar: a gravação começa na hora."
+                MainNote = byKey ? GoNote(main, "as fotos") : StartNote(main),
+                MeNote = byKey ? "No jogo, aperte " + key + " quando for jogar: as fotos começam na hora."
                        : main.IsDesktop ? "Você joga: a primeira foto sai quando o " + app + " estiver na frente."
                                         : "Você joga: a primeira foto sai quando o emulador responder.",
                 StopText = "Para parar: Parar, na faixa, ou",
                 StopKey = _settings.RecordKey.Display()
             };
-            info.Fact(Icons.Camera, "Até 1 foto por segundo", "tela igual à anterior não repete");
-            info.Fact(Icons.Window, main.IsDesktop ? "Só a janela do " + app : "Só a tela do emulador", "o resto da tela fica de fora");
-            info.Fact(Icons.Clock, "Até " + RoundRecorder.MaxMinutes + " minutos", "depois para sozinha");
-            info.Fact(Icons.Disk, "Fica neste PC", "cerca de 180 MB em " + RoundRecorder.MaxMinutes + " min");
+            info.Fact(Icons.Camera, "Até 1 foto por segundo", "Só quando a tela muda, por até " + RoundRecorder.MaxMinutes + " minutos");
+            info.Fact(Icons.Window, main.IsDesktop ? "Só a janela do " + app : "Só a tela do emulador", "Fica neste computador, até uns 180 MB");
+            DateTime at;
             if (before != null)
-                info.Replace = "Este fluxo já tem uma gravação (" + DescribeRecording(before) + "). A nova toma o lugar dela quando terminar; se a nova parar sozinha, a de antes fica.";
+                info.Replace = "Este fluxo já tem fotos" + (RoundRecording.TryParseTime(before.Started, out at) ? ", de " + at.ToString("dd/MM HH:mm") : "") +
+                               ". As novas tomam o lugar delas quando você terminar; se a rodada parar sozinha, as de antes ficam. As reações que você já montou não mudam.";
             return info;
         }
 
@@ -367,11 +362,11 @@ namespace MacroTouch
             for (int i = 0; i < 2; i++)
                 if (_slots[i].Running)
                 {
-                    why = i == _sel ? "Pare esta vaga antes de gravar uma rodada."
-                                    : "A outra vaga está rodando. Pare-a antes de gravar: a gravação precisa do jogo só para ela.";
+                    why = i == _sel ? "Pare o que está rodando antes de fotografar uma rodada."
+                                    : "Há outro macro rodando. Pare antes de fotografar: a rodada precisa do jogo só para ela.";
                     return false;
                 }
-            if (Probing) { why = "Espere o BlueStacks responder antes de gravar."; return false; }
+            if (Probing) { why = "Espere o BlueStacks responder antes de fotografar uma rodada."; return false; }
             if (_flowRecord != null) { why = FlowRecordWaits; return false; }
             var probe = new Slot();
             why = LoadFlowInto(probe, flowPath);
@@ -385,7 +380,7 @@ namespace MacroTouch
             _takeMainPlays = mainPlays;
             if (!PrepareFlowSession(flowPath, out channel, out why))
             {
-                SayTake("A gravação não começou", why ?? "", false, true);
+                SayTake("As fotos não começaram", why ?? "", false, true);
                 return false;
             }
             // On a page the app's keys are let go (a name can be typed there):
@@ -442,12 +437,12 @@ namespace MacroTouch
                 var current = saved != null && saved.Finished ? RoundRecordings.Open(saved.Id) : null;
                 if (current == null || !current.Finished || current.Ended != saved.Ended || current.Shots.Count == 0 ||
                     current.Shots.Count != saved.Shots.Count || current.Photos != saved.Photos)
-                    return "o índice final da gravação está incompleto";
+                    return "o índice das fotos está incompleto";
                 var f = Flow.Load(flowPath);
                 if (f == null) return "o arquivo do fluxo não pôde ser lido";
                 var old = f.Recording;
                 if (old != (expected ?? ""))
-                    return "a gravação do fluxo mudou enquanto as fotos eram salvas";
+                    return "as fotos do fluxo mudaram enquanto estas eram salvas";
                 f.Recording = saved.Id;
                 FlowLibrary.SaveOver(f, flowPath);
                 if (!string.IsNullOrEmpty(old) && old != saved.Id)
@@ -480,16 +475,16 @@ namespace MacroTouch
             string log = t.LogName;
             if (saved == null || !saved.Finished || error != null)
             {
-                if (saved != null && error == null) error = "o índice final da gravação está incompleto";
+                if (saved != null && error == null) error = "o índice das fotos está incompleto";
                 bool kept = RoundRecordings.Exists(t.Before);
                 if (error == null && t.StoppedEarly)
-                    SayTake("Cancelada antes de começar", "nada foi gravado" + (kept ? "; a gravação de antes continua no fluxo." : "."), false, true);
+                    SayTake("Cancelada antes de começar", "nenhuma foto foi guardada" + (kept ? "; as fotos de antes continuam no fluxo." : "."), false, true);
                 else
-                    SayTake("Nada foi gravado", error != null ? "Não consegui guardar a gravação: " + error
-                                                : t.EverFed ? "A gravação não guardou nenhuma foto."
+                    SayTake("Nenhuma foto guardada", error != null ? "Não consegui guardar as fotos: " + error
+                                                : t.EverFed ? "Nenhuma foto foi guardada."
                                                 : "Parou antes da primeira foto" + (t.Desktop ? " (a foto só sai com o jogo na frente)." : ".") +
-                                                  (kept ? " A gravação de antes continua no fluxo." : ""), false, true);
-                LogLine(log, "gravação: nada foi gravado" + (t.StoppedEarly ? " · cancelada na contagem" : "") + (error != null ? " · " + error : ""));
+                                                  (kept ? " As fotos de antes continuam no fluxo." : ""), false, true);
+                LogLine(log, "fotos da rodada: nenhuma guardada" + (t.StoppedEarly ? " · cancelada na contagem" : "") + (error != null ? " · " + error : ""));
                 return;
             }
             // Stopped by a problem with a good one before: that one stays,
@@ -498,15 +493,15 @@ namespace MacroTouch
             var before = pending ? RoundRecordings.Open(t.Before) : null;
             string replaced = null, linkError = null;
             if (!pending) linkError = LinkRecordingIfCurrent(t.FlowPath, saved, t.Before, out replaced);
-            LogLine(log, "gravação: " + DescribeRecording(saved) + " · " + saved.EndReason +
-                          (pending ? " · a de antes fica até a escolha" : "") + (linkError != null ? " · não entrou no fluxo: " + linkError : ""));
+            LogLine(log, "fotos da rodada: " + DescribeRecording(saved) + " · " + saved.EndReason +
+                          (pending ? " · as de antes ficam até a escolha" : "") + (linkError != null ? " · não entraram no fluxo: " + linkError : ""));
             if (linkError != null)
             {
-                SayTake("Gravação sem fluxo", "A gravação foi guardada, mas não consegui ligá-la ao fluxo: " + linkError + ". Ela fica na pasta Gravações.", false, true);
+                SayTake("Fotos sem fluxo", "As fotos foram guardadas, mas não consegui ligá-las ao fluxo: " + linkError + ". Elas ficam na pasta Gravações.", false, true);
                 return;
             }
             string ended = saved.EndReason == RoundTake.ByYou ? "" : " · terminou: " + saved.EndReason;
-            SayTake(t.Problem ? "A gravação parou sozinha" : "Gravação pronta", DescribeRecording(saved) + ended + ".", !t.Problem, false);
+            SayTake(t.Problem ? "A rodada parou sozinha" : "Fotos da rodada prontas", DescribeRecording(saved) + ended + ".", !t.Problem, false);
             var end = new TakeEnd
             {
                 Reason = saved.EndReason ?? "",
@@ -514,7 +509,7 @@ namespace MacroTouch
                 Problem = t.Problem,
                 Pending = pending,
                 BeforeId = t.Before,
-                BeforeText = pending && before == null ? "não consegui abri-la agora" : ShortRecording(before)
+                BeforeText = pending && before == null ? "não consegui abri-las agora" : ShortRecording(before)
             };
             // It opens by itself: the reactions are made on it (3.5.5: on the
             // line's end, when the flow's line has one).
@@ -544,7 +539,7 @@ namespace MacroTouch
             var rec = f == null ? null : RoundRecordings.Open(f.Recording);
             if (rec == null || rec.Shots.Count == 0)
             {
-                why = f == null ? "Não consegui ler o fluxo." + unread : "Este fluxo não tem gravação (ou ela foi apagada). Grave uma rodada para escolher a imagem nas fotos.";
+                why = f == null ? "Não consegui ler o fluxo." + unread : "Este fluxo não tem fotos de uma rodada (ou elas foram apagadas). Fotografe uma para escolher a tela nelas.";
                 return null;
             }
             RoundRecordings.Touch(rec.Id, DateTime.Now);
@@ -561,7 +556,7 @@ namespace MacroTouch
                     return v.Picked;
                 }
             }
-            catch (Exception ex) { why = "Não consegui abrir a gravação: " + ex.Message; return null; }
+            catch (Exception ex) { why = "Não consegui abrir as fotos: " + ex.Message; return null; }
             finally { _openViewer = before; _dialogOpen = wasOpen; }
         }
 
@@ -585,10 +580,10 @@ namespace MacroTouch
             var rec = given ?? (f == null ? null : RoundRecordings.Open(f.Recording));
             if (rec == null || rec.Shots.Count == 0)
             {
-                string said = f == null ? "Não consegui ler o fluxo." + unread : "Este fluxo não tem gravação (ou ela foi apagada). Grave uma rodada para montar as reações nela.";
+                string said = f == null ? "Não consegui ler o fluxo." + unread : "Este fluxo não tem fotos de uma rodada (ou elas foram apagadas). Fotografe uma para montar as reações nelas.";
                 // From the Fluxos page: said there (the status line is on Controle).
                 if (_page == "fluxos") { pageFlows.ShowAgain(flowPath, reactionId); pageFlows.Notice(said, false); return; }
-                SetStatus("Sem gravação", _theme.Warning);
+                SetStatus("Sem fotos da rodada", _theme.Warning);
                 lblInfo.Text = said;
                 return;
             }
@@ -599,6 +594,7 @@ namespace MacroTouch
             bool again = false, kept = end == null || !end.Pending;
             MacroForReaction macroFor = null;   // 3.5.2: Gravar um macro novo, chosen in the Ação step
             int replacedImage = -1;             // 3.5.2: of several pictures, the one replaced
+            bool live = false, added = false;   // 3.6: the game's screen instead; one more photo of a reaction
             bool wasOpen = _dialogOpen;
             _dialogOpen = true;
             try
@@ -616,7 +612,7 @@ namespace MacroTouch
                             {
                                 kept = true;
                                 LogLine(log ?? (f != null && !string.IsNullOrEmpty(f.Name) ? f.Name : Path.GetFileNameWithoutExtension(flowPath)),
-                                        "gravação: a que parou sozinha ficou no lugar da de antes");
+                                        "fotos da rodada: as da rodada que parou sozinha ficaram no lugar das de antes");
                             }
                             return err;
                         };
@@ -631,16 +627,18 @@ namespace MacroTouch
                     again = v.RerecordRequested;
                     macroFor = v.RecordMacroFor;
                     replacedImage = v.ReplacedImage;
+                    live = v.LiveRequested;
+                    added = v.PhotoAdded;
                 }
             }
-            catch (Exception ex) { failed = "Não consegui abrir a gravação: " + ex.Message; }
+            catch (Exception ex) { failed = "Não consegui abrir as fotos: " + ex.Message; }
             finally { _openViewer = null; _dialogOpen = wasOpen; }
             // One that stopped by itself and was not kept goes: the flow keeps
             // the one it had (also when the app closes with the window open:
             // it was left in Gravações with no flow).
             bool discarded = !kept && !RoundRecordings.UsedByAnotherFlow(rec.Id, null) && RoundRecordings.Delete(rec.Id);
             if (!kept && !discarded)
-                failed = (failed == null ? "" : failed + " ") + "Restaram arquivos da gravação. Feche os arquivos em uso e tente novamente em Ao rodar → Gravações.";
+                failed = (failed == null ? "" : failed + " ") + "Restaram arquivos das fotos. Feche os arquivos em uso e tente de novo em Ao rodar → Fotos de rodadas.";
             if (IsDisposed || _disposedOrClosing) return;
             // The app came back as the run left it (the strip): the page needs the window.
             if (_compact) ExitCompact();
@@ -656,7 +654,7 @@ namespace MacroTouch
                 if (_page != "fluxos") { pageFlows.OpenOn(null, null, false); if (failed != null) lblInfo.Text = failed; return; }
             }
             // Said on the page, where it is seen now.
-            if (failed != null) pageFlows.Notice(failed + (discarded ? " A gravação que parou sozinha foi descartada; a de antes continua no fluxo." : ""), false);
+            if (failed != null) pageFlows.Notice(failed + (discarded ? " As fotos da rodada que parou sozinha foram descartadas; as de antes continuam no fluxo." : ""), false);
             else if (macroFor != null)
             {
                 // 3.5.2: its macro now, as the card's Gravar um novo (the Controle).
@@ -664,11 +662,13 @@ namespace MacroTouch
                 if (why != null) pageFlows.Notice(why, false);
                 return;
             }
-            else if (saved != null && replacedImage >= 0) pageFlows.Notice("A imagem " + (replacedImage + 1) + " da reação foi trocada pela da gravação. As outras continuam. Ensaie o fluxo antes de deixá-lo sozinho.", true);
-            else if (saved != null && savedCount > 1) pageFlows.Notice(savedCount + " reações salvas, cada uma com a foto de onde veio. Ensaie o fluxo antes de deixá-lo sozinho.", true);
-            else if (saved != null) pageFlows.Notice("Reação salva, com a foto de onde ela veio. Ensaie o fluxo antes de deixá-lo sozinho.", true);
-            else if (discarded) pageFlows.Notice("A gravação que parou sozinha foi descartada. A de antes continua no fluxo.", false);
-            // "Gravar outra rodada": the sheet again, with the answer of the last time.
+            else if (live) { pageFlows.CaptureInstead(); return; }
+            else if (added) pageFlows.SayPhotoAdded(saved);
+            else if (saved != null && replacedImage >= 0) pageFlows.Notice("A foto " + (replacedImage + 1) + " da reação foi trocada pela da rodada. As outras continuam. Teste o fluxo antes de deixá-lo sozinho.", true);
+            else if (saved != null && savedCount > 1) pageFlows.Notice(savedCount + " reações salvas, cada uma com a foto de onde veio. Teste o fluxo antes de deixá-lo sozinho.", true);
+            else if (saved != null) pageFlows.Notice("Reação salva, com a foto de onde ela veio. Teste o fluxo antes de deixá-lo sozinho.", true);
+            else if (discarded) pageFlows.Notice("As fotos da rodada que parou sozinha foram descartadas. As de antes continuam no fluxo.", false);
+            // "Fotografar outra rodada": the sheet again, with the answer of the last time.
             if (again && failed == null)
             {
                 string why;
@@ -690,12 +690,12 @@ namespace MacroTouch
                                  (id == HotkeyManager.IdPlay2 ? _settings.PlayKey2 : _settings.PlayKey).Display() + " não roda") +
                                 " agora: esta janela e a da reação estão abertas. Termine ou cancele aqui e feche a janela da reação.");
             else if (id == HotkeyManager.IdRecord)
-                v.SayKeyBlocked(_settings.RecordKey.Display() + " não grava com esta janela aberta. Para gravar outra rodada, " +
-                                (v.ModeName == "Browse" ? "use Gravar outra rodada." : "termine ou cancele o que está fazendo aqui e use Gravar outra rodada."));
+                v.SayKeyBlocked(_settings.RecordKey.Display() + " não fotografa com esta janela aberta. Para fazer outra rodada, " +
+                                (v.ModeName == "Browse" ? "use Fotografar outra rodada." : "termine ou cancele o que está fazendo aqui e use Fotografar outra rodada."));
             else
             {
                 var key = id == HotkeyManager.IdPlay2 ? _settings.PlayKey2 : _settings.PlayKey;
-                v.SayKeyBlocked(key.Display() + " está suspenso enquanto esta janela estiver aberta. Feche a gravação e use Rodar fluxo na página Fluxos.");
+                v.SayKeyBlocked(key.Display() + " não funciona com esta janela aberta. Feche as fotos e use Rodar, em Fluxos.");
             }
             if (!ChromeForm.QuietForTests)
             {
@@ -776,7 +776,7 @@ namespace MacroTouch
                 _game = slot.TargetWindow;
                 _flowName = string.IsNullOrEmpty(flow.Name) ? "Fluxo" : flow.Name;
                 _logName = MacroName(slot);
-                _mainName = string.IsNullOrEmpty(main.Name) ? "macro principal" : main.Name;
+                _mainName = string.IsNullOrEmpty(main.Name) ? "primeiro macro" : main.Name;
                 _appName = string.IsNullOrEmpty(main.AppName) ? "jogo" : main.AppName;
                 _key = _f._settings.RecordKey != null ? _f._settings.RecordKey.Display() : "";
                 Before = flow.Recording ?? "";
@@ -819,7 +819,7 @@ namespace MacroTouch
                 // The game comes to the front: the photos are of it, and on the
                 // PC the run waits while it is not in front.
                 if (_desktop && _game != IntPtr.Zero) ToFront(_game);
-                _f.LogLine(slot, "gravação começou: " + (MainPlays ? "o " + _mainName + " joga" : "a pessoa joga") + " · " + recorder.Id +
+                _f.LogLine(slot, "fotos da rodada começaram: " + (MainPlays ? "o " + _mainName + " joga" : "a pessoa joga") + " · " + recorder.Id +
                                  (_desktop && !_bar.Excluded ? " · a faixa não pôde ficar fora das fotos (Windows antigo): fica fora do jogo" : ""));
             }
 
@@ -891,15 +891,15 @@ namespace MacroTouch
                 int count = 0;
                 double progress = -1;
                 if (_stopping) { head = "Parando..."; detail = counts; note = "Guardando as últimas fotos."; }
-                else if (_limit != null) { head = "Parou"; detail = counts; note = "A gravação parou: " + _limit + "."; warn = true; }
+                else if (_limit != null) { head = "Parou"; detail = counts; note = "As fotos pararam: " + _limit + "."; warn = true; }
                 else if (_state == PlayerState.Countdown && ByKey)
                 {
                     // 3.5.1: in the game, waiting for the person's go.
-                    head = "Pronto para gravar";
+                    head = "Pronto para fotografar";
                     detail = MainPlays ? "Aperte " + _key + " no jogo para começar." : "Aperte " + _key + " quando for jogar.";
-                    note = !MainPlays ? "Nada é gravado até lá. Cancelar volta ao app sem gravar."
-                         : _desktop ? "Com o " + _key + ", o " + _mainName + " começa, e a gravação com ele. Depois, não mexa no mouse: ele é do macro."
-                         : "Com o " + _key + ", o " + _mainName + " começa, e a gravação com ele.";
+                    note = !MainPlays ? "Nenhuma foto sai até lá. Cancelar volta ao app."
+                         : _desktop ? "Com o " + _key + ", o " + _mainName + " começa, e as fotos com ele. Depois, não mexa no mouse: ele é do macro."
+                         : "Com o " + _key + ", o " + _mainName + " começa, e as fotos com ele.";
                     waitKey = _key;
                 }
                 else if (_state == PlayerState.Countdown)
@@ -916,7 +916,7 @@ namespace MacroTouch
                     head = "Pausado · " + TakeClock(ms);
                     detail = counts;
                     string why = (_slot.PauseWhy ?? "").Replace("Pausado: ", "");
-                    note = (why.Length > 0 ? char.ToUpper(why[0]) + why.Substring(1) : "O jogo não responde") + ". A gravação espera, sem fotos.";
+                    note = (why.Length > 0 ? char.ToUpper(why[0]) + why.Substring(1) : "O jogo não responde") + ". As fotos esperam.";
                     warn = true;
                     progress = ms / (double)RoundRecorder.LimitMs;
                 }
@@ -928,12 +928,12 @@ namespace MacroTouch
                 }
                 else
                 {
-                    head = "Gravando · " + TakeClock(ms);
+                    head = "Fotografando · " + TakeClock(ms);
                     detail = counts + " · " + going;
                     live = true;
                     progress = ms / (double)RoundRecorder.LimitMs;
                     long left = RoundRecorder.LimitMs - ms;
-                    if (left <= 60000) { note = "Falta menos de 1 minuto: a gravação para sozinha aos " + RoundRecorder.MaxMinutes + " minutos."; warn = true; }
+                    if (left <= 60000) { note = "Falta menos de 1 minuto: as fotos param sozinhas aos " + RoundRecorder.MaxMinutes + " minutos."; warn = true; }
                 }
                 var place = _stopping || _limit != null ? null : PlaceNote();
                 if (place != null) { note = note == null ? place : place + " " + note; warn = true; }
@@ -997,7 +997,7 @@ namespace MacroTouch
             {
                 if (_covered > 0)
                     return "A faixa cobre " + (_covered == 1 ? "um clique" : _covered + " cliques") + " do " + _mainName +
-                           ": arraste-a pela barra de cima para fora do jogo (um clique nela para a gravação).";
+                           ": arraste-a pela barra de cima para fora do jogo (um clique nela para a rodada).";
                 if (_overGame)
                     return MainPlays ? "A faixa ficou sobre o jogo (não coube fora) e pode sair nas fotos: arraste-a pela barra de cima."
                                      : "A faixa ficou sobre o jogo (não coube fora): arraste-a pela barra de cima se atrapalhar.";
@@ -1018,7 +1018,7 @@ namespace MacroTouch
                 if (_ended) return;
                 _limit = why;
                 ShowState();
-                _f.LogLine(_slot, "gravação: " + why);
+                _f.LogLine(_slot, "fotos da rodada: " + why);
                 _slot.Player.Stop();
             }
 
@@ -1026,7 +1026,7 @@ namespace MacroTouch
             {
                 if (_limit != null) return _limit;
                 if (string.IsNullOrEmpty(reason) || reason == "Parado") return ByYou;
-                if (reason.StartsWith("Fluxo parado: ")) return "o fluxo parou em " + reason.Substring(14);
+                if (reason.StartsWith("Fluxo parado: ")) return "o fluxo parou: " + reason.Substring(14);   // a reaction's name, or why
                 return reason;
             }
 

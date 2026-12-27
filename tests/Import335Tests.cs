@@ -52,7 +52,7 @@ namespace MacroTouch.Tests
                     CallHidden(page, "DoImport");
                     Assert(host.LastSpec != null, "importar sem o principal não perguntou nada");
                     Equal("Importado, mas faltaram partes", host.LastSpec.Title, "o título da pergunta");
-                    StringContains(host.LastSpec.Message, "principal: **" + StorageMain + "** (não veio no arquivo)", "a pergunta não disse o que faltou e por quê");
+                    StringContains(host.LastSpec.Message, "primeiro macro: **" + StorageMain + "** (não veio no arquivo)", "a pergunta não disse o que faltou e por quê");
                     Equal("Depois|Resolver agora", string.Join("|", host.LastSpec.Buttons), "os botões da pergunta");
                     Equal("main", PageField<string>(page, "_pickerFor"), "Resolver agora não abriu a lista do macro principal");
 

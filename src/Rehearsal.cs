@@ -267,7 +267,7 @@ namespace MacroTouch
                 int w = ChipWidth(c);
                 if (x > 0 && x + w > Width) { x = 0; y += S(30); }
                 var r = new Rectangle(x, y, w, S(26));
-                Color fill = c.Active ? T.Accent : Color.FromArgb(c.Dim ? 60 : 150, T.Input);
+                Color fill = c.Active ? T.AccentFill : Color.FromArgb(c.Dim ? 60 : 150, T.Input);
                 Draw.FillRounded(g, r, r.Height / 2, fill);
                 Draw.StrokeRounded(g, r, r.Height / 2, c.Active ? T.Accent : T.Border, 1f);
                 Color text = c.Active ? T.AccentText : c.Dim ? T.Muted : T.Text;
@@ -345,7 +345,7 @@ namespace MacroTouch
                 Draw.StrokeRounded(g, r, S(8), sel ? T.Accent : T.Border, 1f);
                 var nb = new Rectangle(r.X + S(8), r.Y + (r.Height - S(20)) / 2, S(20), S(20));
                 using (var pen = new Pen(sel ? T.Accent : T.Border)) g.DrawEllipse(pen, nb);
-                Draw.Text(g, it.Number.ToString(), Fonts.SmallBold, sel ? T.Accent : T.Muted, nb, ContentAlignment.MiddleCenter);
+                Draw.Text(g, it.Number.ToString(), Fonts.SmallBold, sel ? T.AccentInk : T.Muted, nb, ContentAlignment.MiddleCenter);
                 int pctW = S(40), barW = Math.Max(S(40), Math.Min(S(110), r.Width / 3));
                 int nameW = r.Width - S(36) - barW - pctW - S(16);
                 Draw.Text(g, it.Name, Fonts.Control, T.Text, new Rectangle(nb.Right + S(8), r.Y, Math.Max(1, nameW), r.Height), ContentAlignment.MiddleLeft);
@@ -396,7 +396,7 @@ namespace MacroTouch
         {
             ShowInTaskbar = false;
             // Native TOPMOST below; Form.TopMost can activate during Show.
-            Bar.Title = "Ensaiar no jogo · " + flowName;
+            Bar.Title = "Testar no jogo · " + flowName;
             Bar.ShowMinimize = false;
             Bar.ShowAppDot = true;
             _score = Label(Fonts.Small, false);
@@ -595,7 +595,7 @@ namespace MacroTouch
             _add.Caption = caption;
             _recapture.Enabled = _missed.SelectedIndex >= 0 && !denied;
             _add.Enabled = _recapture.Enabled && !unavailable;
-            _missNote.Text = denied ? "Você desligou esta reação até o fim do ensaio. Ajuste o recorte na página do fluxo."
+            _missNote.Text = denied ? "Você desligou esta reação até o fim do teste. Ajuste o recorte em Fluxos."
                 : unavailable ? "Recorte incompatível. Use Capturar de novo para escolher a área manualmente."
                 : replace ? "A recuperação usa uma imagem por clique. Substituir muda o recorte e mantém o ponto do clique."
                 : partial ? "Alguns recortes não puderam ser comparados. A semelhança considera os demais."
@@ -730,8 +730,8 @@ namespace MacroTouch
             ShowInTaskbar = false;
             TopMost = !QuietForTests;
             KeyPreview = true;
-            Text = "Resultado do ensaio";
-            Bar.Title = "Resultado do ensaio";
+            Text = "Resultado do teste";
+            Bar.Title = "Resultado do teste";
             Bar.ShowMinimize = false;
             Bar.ShowAppDot = true;
             int W = Px(560), pad = Px(18), inner = W - pad * 2;
@@ -800,7 +800,7 @@ namespace MacroTouch
                 y += wh + Px(10);
             }
             y += Px(6);
-            var again = new IconButton { Icon = Icons.Eye, Caption = "Ensaiar de novo", Role = ButtonRole.Neutral, CaptionFont = Fonts.Control };
+            var again = new IconButton { Icon = Icons.Flask, Caption = "Testar de novo", Role = ButtonRole.Neutral, CaptionFont = Fonts.Control };
             var back = new IconButton { Icon = Icons.Flow, Caption = "Voltar ao fluxo", Role = ButtonRole.Neutral, CaptionFont = Fonts.Control };
             var run = new IconButton { Icon = Icons.Play, Caption = "Rodar de verdade", Role = ButtonRole.Accent, CaptionFont = Fonts.Control };
             int x = W - pad;

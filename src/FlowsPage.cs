@@ -8,124 +8,32 @@ using MacroTouch.Ui;
 
 namespace MacroTouch
 {
-    // A map-centered workspace: a single foldable inspector sits beside or
-    // below the forks, never over them. Layout and selection are presentation only;
-    // explicit edits still reload the file before saving (another window
-    // may have changed it). Extremely short screens can scroll the page.
+    // A map-centered workspace: the map, what is chosen on it in a single
+    // foldable panel beside or below it (never over it), and the flow's own
+    // actions above. This file: the flow read, shown and changed; the header
+    // is in FlowsPage.Header.cs, the panel in FlowsPage.Panel.cs. Layout and
+    // selection are presentation only; explicit edits still reload the file
+    // before saving (another window may have changed it). Extremely short
+    // screens can scroll the page.
     internal partial class FlowsPage : PageBase
     {
         private List<FlowEntry> _flows = new List<FlowEntry>();
 
-        // The header: which flow, and a new one.
-        // 3.5.15: one row: the flow's name is the selector (FlowTitle), "+" a
-        // new flow beside it; on the right the history, Prévia, Ensaiar, Rodar
-        // fluxo and ⋯ (the rest). The page's own title, the selector and the
-        // flow's bar under them said the same name twice in three bands.
-        private readonly FlowTitle _title = new FlowTitle();
-        private readonly IconButton _new = new IconButton { Icon = Icons.Plus, Role = ButtonRole.Ghost, CaptionFont = Fonts.Control, AccessibleName = "Novo fluxo" };
-        private readonly IconButton _flowMore = new IconButton { Icon = Icons.More, Role = ButtonRole.Neutral, CaptionFont = Fonts.Control, AccessibleName = "Mais opções do fluxo" };
-        private ContextMenuStrip _moreMenu;   // the last menu of a ⋯ (or a chip) shown: one at a time
         private readonly MacroPicker _picker = new MacroPicker();
         // "flows" | "main" | "macro" | 3.5: "switch" (a reaction's Depois:
-        // passes to which macro) | "node" (the macro of a branch).
+        // passes to which macro) | "node" (the macro of a stage) | "new" |
+        // "after" (a macro right after a reaction).
         private string _pickerFor = "";
         private string _pickFor = "";            // the reaction or node the list chooses for
-
-        // The flow's name (what the title says), and its box while renaming.
-        private string _flowName = "";
-        private readonly TextField _txtName = new TextField { Placeholder = "Nome do fluxo", Visible = false, MaxLength = 60 };
-        // 3.5.15: with no recording yet, "Gravar uma rodada" (a quiet button:
-        // Rodar fluxo is the page's one filled action); with one, its chip.
-        private readonly IconButton _record = new IconButton { Icon = Icons.Record, Caption = "Gravar uma rodada", Role = ButtonRole.Neutral, CaptionFont = Fonts.Control };
-        private readonly IconButton _rehearse = new IconButton { Icon = Icons.Eye, Caption = "Ensaiar", Role = ButtonRole.Neutral, CaptionFont = Fonts.Control, AccessibleName = "Ensaiar no jogo" };
-        // Runs the prepared flow on an existing execution channel without
-        // replacing the persistent choice in Controle.
-        private readonly IconButton _run = new IconButton { Icon = Icons.Play, Caption = "Rodar fluxo", Role = ButtonRole.Accent, CaptionFont = Fonts.Control };
-        // 3.5.8: how the last run ended, and the way to a refusal's reaction on the map.
-        private readonly FlowResultBanner _result = new FlowResultBanner();
-        private readonly IconButton _msgMap = new IconButton { Icon = Icons.Flow, Caption = "Mostrar no mapa", Role = ButtonRole.Neutral, CaptionFont = Fonts.Control, Visible = false };
-        private string _refusedCulprit = "";
         private string _focusBox;   // 3.5.8: the box the map opens on (null: as it fits)
         private string _newNodeToReveal;
         private readonly ToolTip _tips = new ToolTip();
-        // 3.5.15: one surface with its cards (they were cards in a darker card).
-        private readonly Card _pane = new Card();
-        private readonly TabStrip _paneTabs = new TabStrip();
-        private readonly TextLabel _paneTitle = new TextLabel { Font = Fonts.Caption, Ellipsis = true };
-        private readonly TextLabel _paneSubtitle = new TextLabel { Font = Fonts.Small, Secondary = true, Ellipsis = true };
-        // 3.5.15: what the flow is, under its title ("Tela do PC · Roblox · 12 reações").
-        private readonly TextLabel _titleSub = new TextLabel { Font = Fonts.Small, Muted = true, Ellipsis = true, Halo = true };
-        private readonly TextLabel _keyAction = new TextLabel { Font = Fonts.Small, Secondary = true, Ellipsis = true, Halo = true, TextAlign = ContentAlignment.MiddleRight };
-        // 3.5.15: the panel says once what is selected (the band over the map,
-        // the panel's title and the card's own title said it three times): its
-        // kind, its name, where it is; a reaction's order beside it.
-        private readonly IconView _paneIcon = new IconView { Icon = Icons.Image };
-        private readonly IconButton _orderUp = new IconButton { Icon = Icons.Up, Role = ButtonRole.Ghost, CaptionFont = Fonts.Control, AccessibleName = "Subir na ordem" };
-        private readonly IconButton _orderDown = new IconButton { Icon = Icons.Down, Role = ButtonRole.Ghost, CaptionFont = Fonts.Control, AccessibleName = "Descer na ordem" };
-        private readonly PaneGrip _grip = new PaneGrip();
-        private readonly TextLabel _paneEmpty = new TextLabel { Text = "Selecione um macro ou uma reação no mapa para ver os detalhes.", Font = Fonts.Body, Secondary = true, Wrap = true };
-        private readonly ScrollHost _runBody = new ScrollHost();
-        private readonly TextLabel _runTarget = new TextLabel { Font = Fonts.Body, Wrap = true };
-        private readonly TextLabel _runKey = new TextLabel { Font = Fonts.Small, Wrap = true, Secondary = true };
-        private readonly TextLabel _runNote = new TextLabel { Font = Fonts.Small, Wrap = true, Secondary = true };
-        private int _paneTab = 1;
-        // The strip's index of a pane tab (and back: the map is its own inverse).
-        internal static int TabOf(int paneTab) { return 1 - paneTab; }
-        private bool _paneBottom;
-        private ReactionEditor _editor;
-        private string _editorId, _editorFlow;
-        private Reaction _editorBefore;
-        private readonly IconButton _paneRecord = new IconButton { Icon = Icons.Record, Caption = "Gravar uma rodada", Role = ButtonRole.Neutral, CaptionFont = Fonts.Control };
-        private readonly IconButton _paneOpen = new IconButton { Icon = Icons.Film, Caption = "Abrir a gravação", Role = ButtonRole.Neutral, CaptionFont = Fonts.Control };
-        // Repetir, while it is being changed (in place of the buttons of the bar's second line).
-        private readonly TextLabel _loopCap = new TextLabel { Text = "Repetir", Font = Fonts.Small, Muted = true, Tag = "muted" };
-        private readonly Segmented _loop = new Segmented { ItemPadding = 8, Stretch = true };
-        private readonly Stepper _minutes = new Stepper { Minimum = 1, Maximum = 100000 };
-        private readonly TextLabel _minUnit = new TextLabel { Text = "min", Font = Fonts.Small, Secondary = true };
-        private readonly TextLabel _recoverCap = new TextLabel { Text = "Recuperar no máximo", Font = Fonts.Small, Secondary = true };
-        private readonly Stepper _recoveries = new Stepper { Minimum = 1, Maximum = 5, Increment = 1, Suffix = " vezes" };
-        // 3.5.20: the keyboard on the screen while a flow runs (Janela's "Ao
-        // rodar ou ensaiar um fluxo", the same choice).
-        private readonly KeysOverlayChoice _keysChoice = new KeysOverlayChoice
-        {
-            Title = "Mostrar teclado e mouse ao rodar fluxos",
-            Note = "Vale também no ensaio."
-        };
-
-        // The chosen reaction, the invitation when there is none, the map.
-        private readonly ReactionCard _card = new ReactionCard();
-        private readonly NodeCard _nodeCard = new NodeCard();   // 3.5: a branch's macro, chosen on the map
-        // A single inspector beside (never over) the map. Its controls survive
-        // folding; long details scroll inside it, leaving room for the forks.
-        // 3.5.15: folding sits on the panel's own heading (and, folded, on the
-        // map's, to open it again); ⤢ on the map's heading widens the window.
-        private readonly IconButton _detailsToggle = new IconButton { Icon = Icons.PanelRight, Role = ButtonRole.Ghost, CaptionFont = Fonts.Control };
-        private readonly IconButton _stagePreview = new IconButton { Icon = Icons.Film, Role = ButtonRole.Ghost, AccessibleName = "Prévia desta etapa sem cliques" };
-        private readonly IconButton _mapExpand = new IconButton { Icon = Icons.Expand, Role = ButtonRole.Ghost, CaptionFont = Fonts.Control };
-        private readonly ScrollHost _detailBody = new ScrollHost();
-        private bool _detailsOpen = true;
-        // What the panel's heading says of the selection (also its tooltip).
-        private string _detailName = "", _detailSummary = "";
-        // 3.5.15: the map's way of drawing (Settings.FlowMapMode), on its heading.
-        private readonly Segmented _mapMode = new Segmented { ItemPadding = 9 };
-        private readonly IconButton _recButton = new IconButton { Icon = Icons.Film, Role = ButtonRole.Neutral, CaptionFont = Fonts.Control };
-        // What the page says under its name: the flow shown (where it plays,
-        // its reactions, its last rehearsal), or what a flow is when there is none.
-        private const string PageSubtitle = "Combine macros com reações ao que aparece na tela do jogo.";
-        private const string FirstSteps = "1. Escolha o macro que inicia a partida. Ele pode rodar uma vez ou repetir.\r\n\r\n" +
-            "2. Adicione uma reação. Capture a barra de vida do chefe no jogo ou recorte a imagem de uma rodada gravada.\r\n\r\n" +
-            "3. Escolha o que acontece depois. Por exemplo, mude para Colocar unidades. Nessa etapa, clique ao ver uma carta e volte ao início ao ver a vitória.\r\n\r\n" +
-            "Use a prévia para explorar os caminhos sem enviar comandos ao jogo.";
         private bool _listFailed;
-        private string[] _subParts;
         private readonly FlowMap _map = new FlowMap();
-        private readonly TextLabel _msg = new TextLabel { Font = Fonts.Small, Wrap = true, TextAlign = ContentAlignment.TopLeft };
 
         // No flow at all yet.
-        private readonly TextLabel _emptyHead = new TextLabel { Text = "Nenhum fluxo ainda", Font = Fonts.Heading };
-        private readonly TextLabel _emptyBody;
-        private readonly IconButton _emptyNew = new IconButton { Icon = Icons.Plus, Caption = "Escolher o macro inicial", Role = ButtonRole.Accent, CaptionFont = Fonts.Control };
-        private readonly IconButton _emptyImport = new IconButton { Icon = Icons.Import, Caption = "Importar um .mtfluxo", Role = ButtonRole.Neutral, CaptionFont = Fonts.Control };
+        private readonly FlowWelcome _welcome = new FlowWelcome();
+        private readonly IconButton _emptyNew, _emptyImport;   // two of its buttons
 
         private string _flowPath;        // the chosen flow's file
         private Flow _flow;              // as last read from it
@@ -136,10 +44,10 @@ namespace MacroTouch
         private string _selectNode;      // 3.5: its card shown in place of the reaction's (null: none)
         private bool _selectMain;        // 3.5.2: the main's card shown (it has one)
         private bool MainShown { get { return _selectMain && _flow != null && !string.IsNullOrEmpty(_flow.Main); } }
+        private bool _none;              // 3.6: nothing chosen, and it stays so when the flow is read again
         private const int MinMapRoom = 150;
         private bool _syncing, _renaming;
-        private bool _msgGood;           // the message is good news (green), not a warning
-        private bool _msgShown;
+        private readonly FlowTwins _twins = new FlowTwins();   // 3.6
         // 3.5: the map's pictures (a reaction's, and the recording's photo it
         // was cut from), kept from one filling to the next while the same: a
         // change decoded every picture and read every photo again (measured:
@@ -190,75 +98,22 @@ namespace MacroTouch
         internal static Func<CaptureRequest, CaptureResult> CaptureForTests = null;   // the live capture
 
         public FlowsPage(IPageHost host)
-            : base(host, "fluxos", "Fluxos", PageSubtitle, false)
+            : base(host, "fluxos", "Fluxos", "", false)
         {
-            _emptyBody = new TextLabel
-            {
-                Text = FirstSteps, Font = Fonts.Body, Wrap = true, TextAlign = ContentAlignment.TopLeft, Halo = true
-            };
-            _loop.SetItems("Até parar", "Por tempo");
-            _loop.FitWidth();
-            // 3.5.15: Detalhes first (what a click on the map opens); _paneTab keeps
-            // its meaning (0 Como rodar, 1 Detalhes): TabOf maps it to the strip.
-            _paneTabs.Items.Add("Detalhes"); _paneTabs.Items.Add("Como rodar"); _paneTabs.SelectedIndex = TabOf(1);
-            InitializeFlowTools();
-            foreach (Control c in new Control[] { _paneIcon, _paneTitle, _paneSubtitle, _orderUp, _orderDown, _detailsToggle, _paneTabs, _detailBody, _runBody, _paneEmpty })
-                _pane.Controls.Add(c);
-            foreach (Control c in new Control[] { _runTarget, _runKey, _runNote, _loopCap, _loop, _minutes, _minUnit, _recoverCap, _recoveries, _keysChoice }) _runBody.Content.Controls.Add(c);
-            _runBody.Content.Controls.Add(_paneRecord); _runBody.Content.Controls.Add(_paneOpen);
-            _keysChoice.Switch.CheckedChanged += delegate
-            {
-                if (_syncing || Host.Settings.KeysOverlayPlay == _keysChoice.Switch.Checked) return;
-                Host.Settings.KeysOverlayPlay = _keysChoice.Switch.Checked;
-                string error;
-                if (!Host.SaveSettings(out error)) Notice("Não consegui salvar a escolha do teclado: " + error + ". Ela vale até fechar o app.", false);
-                Host.KeysOverlayChanged();
-            };
-            _keysChoice.Link.Click += delegate { Host.ShowKeyboardSettings(); };
-            _paneRecord.Click += delegate { DoRecord(); };
-            _paneOpen.Click += delegate { DoOpenRecording(null); };
-            _paneTabs.SelectedIndexChanged += delegate
-            {
-                int selected = TabOf(_paneTabs.SelectedIndex);
-                if (_paneTab != selected) ChangeWorkspaceLayout(delegate { _paneTab = selected; });
-            };
-            // 3.5.15: the recording, the map's way of drawing and ⤢ sit on the
-            // map's own heading (they are about the map); the zoom is the map's.
-            _mapMode.SetItems("Geral", "Completo");
-            _mapMode.FitWidth();
-            _mapMode.AccessibleName = "Desenho do mapa";
-            foreach (Control c in new Control[] { _record, _recButton, _mapMode, _mapExpand, _stagePreview }) _map.Controls.Add(c);
-            _stagePreview.Click += delegate { PreviewSelection(); };
-            _tips.SetToolTip(_stagePreview, "Prévia desta etapa sem cliques · Ctrl+P no mapa");
-            _map.HeadTitle = false;
-            _detailBody.Content.Controls.Add(_card);
-            _detailBody.Content.Controls.Add(_nodeCard);
-            InitializeVisualReference();
-            foreach (Control c in new Control[] { _title, _titleSub, _keyAction, _new, _flowMore, _rehearse, _run, _txtName, _pane, _grip, _map, _msg, _msgMap, _result, _emptyHead, _emptyBody, _emptyNew, _emptyImport, _picker })
+            _emptyNew = _welcome.First;
+            _emptyImport = _welcome.Import;
+            _minutesLine = new SettingLine(_minutes, 104, 30, "Termina sozinho depois de", "");
+            _keysLine = new SettingLine(_keysOn, 40, 20, "Mostrar teclas e cliques sobre o jogo", "Ao rodar e ao testar.");
+            _recoveriesLine = new SettingLine(_recoveries, 104, 30, "Recuperar no máximo", "Por rodada, quando ele travar.");
+            InitializeHeader();
+            InitializePanel();
+            InitializePreview();
+            foreach (Control c in new Control[] { _pane, _grip, _map, _welcome, _picker })
                 Content.Controls.Add(c);
-            _nodeCard.Visible = false;
-            _detailsToggle.Click += delegate { ToggleDetails(); };
-            _mapExpand.Click += delegate { ToggleWide(); };
-            _mapMode.SelectedIndexChanged += delegate { if (!_syncing) ChangeMapMode(); };
-            _recButton.Click += delegate { OpenRecordingMenu(); };
-            _flowMore.Click += delegate { OpenFlowMenu(); };
-            _orderUp.Click += delegate { DoMoveReaction(-1); };
-            _orderDown.Click += delegate { DoMoveReaction(1); };
-            _grip.Dragged += delegate(int width) { ResizePane(width, false); };
-            _grip.Released += delegate { ResizePane(_pane.Width, true); };
-            _tips.SetToolTip(_new, "Novo fluxo");
-            _tips.SetToolTip(_flowMore, "Listar etapas, configurar, renomear, criar, importar, exportar ou descartar o fluxo");
-            _tips.SetToolTip(_rehearse, "Ensaiar no jogo · escolha primeiro se o MacroTouch pode enviar comandos.");
             _tips.SetToolTip(_title, "Trocar de fluxo");
-            _tips.SetToolTip(_mapMode, "Geral: as caixas e o caminho, legíveis de longe. Completo: cada reação com a foto, o que faz e para onde vai.");
-            _tips.SetToolTip(_orderUp, "Aumentar a prioridade dentro deste grupo");
-            _tips.SetToolTip(_orderDown, "Diminuir a prioridade dentro deste grupo");
-            _orderUp.AccessibleDescription = _orderDown.AccessibleDescription = "Dentro deste grupo, a primeira reação elegível tem prioridade.";
-            _tips.SetToolTip(_grip, "Arraste para mudar a largura do painel");
 
-            _title.Click += delegate { OpenFlowList(); };
-            _new.Click += delegate { DoNew(); };
-            _emptyNew.Click += delegate { if (_listFailed) Reload(_flowPath); else DoNew(); };
+            _emptyNew.Click += delegate { if (_listFailed) Reload(_flowPath); else if (_firstHasMacros) DoNew(); else CreateNewFlow(null); };
+            _welcome.Record.Click += delegate { CreateNewFlow(null); };
             _emptyImport.Click += delegate { DoImport(); };
             _picker.Picked += delegate(object s, LibraryEntry e) { Picked(e); };
             _picker.NewMacroRequested += delegate
@@ -282,21 +137,11 @@ namespace MacroTouch
             };
             _picker.ManageRequested += delegate { if (_pickerFor == "flows") DoImport(); else Host.GoTo("biblioteca"); };
             _picker.Closed += delegate { if (_pickerFor == "macro" || _pickerFor == "switch") FillCard(); };
-            _txtName.Accepted += delegate { EndRename(true); };
-            _txtName.Cancelled += delegate { EndRename(false); };
-            _txtName.LostFocus += delegate { if (_renaming) EndRename(true); };
-            _record.Click += delegate { DoRecord(); };
-            _rehearse.Click += delegate { DoRehearse(); };
-            _run.Click += delegate { DoRunFlow(); };          // 3.5.8
-            _msgMap.Click += delegate { ShowCulprit(); };
-            _result.CloseClicked += delegate { CloseResult(); };
-            _loop.SelectedIndexChanged += delegate { if (!_syncing) ChangeLoop(); };
-            _minutes.ValueChanged += delegate { if (!_syncing) ChangeLoop(); };
-            _recoveries.ValueChanged += delegate { if (!_syncing && _flow != null && _flow.ActiveGuardUsed) ChangeRecoveries(); };
-            _map.RowClicked += delegate(string id) { ChooseReaction(id); };
-            _map.RowSelected += delegate(string id) { ChooseReaction(id); };
+            _map.RowClicked += delegate(string id) { if (_walk != null) FollowScreen(id); else ChooseReaction(id); };
+            _map.RowSelected += delegate(string id) { if (_walk == null) ChooseReaction(id); };
             _map.BoxSelected += delegate(string id)
             {
+                if (_walk != null) return;
                 // An empty initial box has no inspector. Leave the cursor
                 // there so Enter can open the macro picker.
                 if (id.Length == 0 && (_flow == null || string.IsNullOrEmpty(_flow.Main))) return;
@@ -304,38 +149,14 @@ namespace MacroTouch
                 // If leaving a draft was refused, follow its selection again.
                 _map.AnnounceSelection(true);
             };
-            _map.MainClicked += delegate { ChooseMain(); };
-            _map.AddClicked += delegate { OpenMapAdd(""); };
-            _map.NodeClicked += delegate(string id) { ChooseNode(id); };
-            _map.NodeAddClicked += OpenMapAdd;
-            _map.NextStepClicked += delegate { DoAddNextStep(); };   // 3.5.5
-            _nodeCard.SwapClicked += delegate { if (MainShown) OpenMainList(); else OpenNodeList(); };
-            _nodeCard.WatchClicked += delegate { SetNodeMacro(_selectNode, true, ""); };
-            _nodeCard.EditClicked += delegate { if (MainShown) DoEditMainSteps(); else DoEditNodeSteps(); };
-            _nodeCard.RecordClicked += delegate { if (MainShown) DoRecordForBranch("main", ""); else DoRecordForBranch("node", _selectNode); };
-            _nodeCard.AddClicked += delegate { DoAddReaction(MainShown ? "" : _selectNode); };
-            _nodeCard.WaitChanged += ChangeWait;   // 3.5.3
-            _nodeCard.OnceChanged += ChangeOnce;   // 3.5.5
-            _nodeCard.GlobalToggled += ChangeGlobalHere;   // 3.5.9
-            _nodeCard.RemoveClicked += delegate { DoRemoveBranch(); };
-            _nodeCard.AddLiveClicked += delegate { DoNewReaction(); };   // 3.5.15: Nova reação › Capturar no jogo
-            _nodeCard.PreviewClicked += PreviewSelection;
-            _card.PreviewClicked += PreviewSelection;
-            foreach (var card in new[] { _card })
-            {
-                var c = card;
-                c.PickClicked += delegate { DoPick(); };
-                c.LiveClicked += delegate { DoCaptureLive(false); };
-                c.MoreClicked += delegate { DoCaptureLive(true); };
-                c.AdvancedClicked += delegate { DoEditReaction(); };
-                c.RemoveClicked += delegate { DoRemoveReaction(); };
-                c.LineEndClicked += delegate { DoToLineEnd(); };   // 3.5.5
-                c.ActChosen += delegate(string act) { ChangeAct(act); };
-                c.ThenChosen += delegate(string then) { ChangeThen(then); };
-                c.EditMacroClicked += delegate { DoEditActSteps(); };
-                c.RecordMacroClicked += delegate { if (CurrentReaction != null) DoRecordForBranch("act", CurrentReaction.Id); };
-                c.MinScoreChosen += ChangeMinScore;   // 3.5.15
-            }
+            _map.MainClicked += delegate { if (_walk != null) BackToPlace(""); else ChooseMain(); };
+            _map.AddClicked += delegate { DoAddReaction(""); };
+            _map.NodeClicked += delegate(string id) { if (_walk != null) BackToPlace(id); else ChooseNode(id); };
+            _map.NodeAddClicked += DoAddReaction;
+            _map.NextStepClicked += delegate(string id) { DoNextStage(null, id); };   // 3.5.5
+            _map.NextStageClicked += delegate(string id) { DoNextStage(id, null); };   // 3.6
+            _map.GlobalAddClicked += delegate { DoAddAnywhere(); };
+            _map.EmptyClicked += delegate { if (_walk == null) ChooseNothing(); };
         }
 
         // The page opens on this flow (a rehearsal's "Voltar ao fluxo", a
@@ -406,9 +227,12 @@ namespace MacroTouch
         {
             _selectPath = null;
             _editOnEnter = false;
+            // A screen taught to a recovery: its page stays, and lists it.
+            if (_teaching && _options != null) reactionId = _options.ReactionId;
             if (reactionId != null) { _selectReaction = reactionId; _selectNode = null; _selectMain = false; }
             Reload(flowPath);
         }
+        private bool _teaching;   // the photos' window is open for a screen of a recovery
 
         public override void EnterPage()
         {
@@ -428,16 +252,18 @@ namespace MacroTouch
             if (_editOnEnter)
             {
                 _editOnEnter = false;
-                // After the page is on screen: the editor is a window over it.
+                // After the page is on screen: its panel is laid out by then.
                 if (IsHandleCreated) BeginInvoke((Action)delegate { if (Visible && CurrentReaction != null) DoEditReaction(); });
             }
         }
 
         public override void LeavePage()
         {
+            EndPreview(false);
             if (_renaming) EndRename(true);
             _picker.Close();
             if (_moreMenu != null) _moreMenu.Close();
+            DropOptions();   // (what it had to apply was asked about by then)
         }
 
         public override bool CanLeavePage() { return ResolveDraft(); }
@@ -450,7 +276,7 @@ namespace MacroTouch
             if (!string.IsNullOrEmpty(reactionId)) ChooseReaction(reactionId);
             else if (!string.IsNullOrEmpty(nodeId)) ChooseNode(nodeId);
             else ChooseMain();
-            ChangeWorkspaceLayout(delegate { _detailsOpen = true; _paneTab = 1; _paneTabs.SelectedIndex = TabOf(1); });
+            ChangeWorkspaceLayout(delegate { _detailsOpen = true; });
         }
 
         // 3.5: anywhere in the tree (the main's, a global, a branch's).
@@ -460,9 +286,6 @@ namespace MacroTouch
         }
 
         private FlowNode CurrentNode { get { return _flow == null || _selectNode == null ? null : _flow.FindNode(_selectNode); } }
-
-        // Its place in its own list, 0 the first (the name "Reação 1" of one with none).
-        private int CurrentIndex { get { var r = CurrentReaction; return r == null ? -1 : _flow.NumberOf(r) - 1; } }
 
         // ---- filling -------------------------------------------------------------
 
@@ -495,20 +318,26 @@ namespace MacroTouch
                 if (_flows.Count > 0) Tell(error + " Abra a lista novamente para tentar de novo.");
                 else
                 {
-                    _emptyHead.Text = "Não consegui abrir seus fluxos";
-                    _emptyBody.Text = error;
-                    _emptyNew.Caption = "Tentar novamente";
+                    _welcome.Set(false, error);
                     ShowParts();
                     Relayout();
                 }
                 return false;
             }
-            _emptyHead.Text = "Seu primeiro fluxo";
-            _emptyBody.Text = FirstSteps;
-            _emptyNew.Caption = "Escolher o macro inicial";
             _flows = rows;
+            if (_flows.Count == 0) _welcome.Set(_firstHasMacros = HasMacroToStart(), null);
             if (retry) RefreshFlowShortcut();
             return true;
+        }
+
+        // Whether the Library has a macro a flow can start with (read once,
+        // when the page has no flow to show). Unread: the list says why.
+        private bool _firstHasMacros = true;
+        private static bool HasMacroToStart()
+        {
+            List<LibraryEntry> all;
+            string error;
+            return !MacroLibrary.TryAll(out all, out error) || all.Exists(e => !e.IsFlow && !e.IsAutoClick && e.Usable);
         }
 
         private static bool Same(string a, string b)
@@ -520,6 +349,7 @@ namespace MacroTouch
         private void Select(string path, string reactionId)
         {
             if (!Same(path, _flowPath) && !ResolveDraft()) return;
+            EndPreview(false);
             // Cleared first: a rename that fails, below, says so and it stays said.
             Say(null);
             if (_renaming)
@@ -530,6 +360,8 @@ namespace MacroTouch
                 EndRename(true);
                 if (same) path = _flowPath;
             }
+            // Nothing chosen stays so, while the flow is the same one.
+            bool none = _none && Same(path, _flowPath) && reactionId == null && _selectNode == null && !_selectMain;
             var viewport = _map.CaptureViewport();
             bool other = !Same(path, _flowPath);
             _flowPath = path;
@@ -543,7 +375,7 @@ namespace MacroTouch
             _rec = _flow == null ? null : RoundRecordings.Open(_flow.Recording);
             _main = LoadMain(_flow);
             _selectReaction = reactionId;
-            if (_flow != null && (_selectReaction == null || _flow.FindReaction(_selectReaction) == null))
+            if (_flow != null && !none && (_selectReaction == null || _flow.FindReaction(_selectReaction) == null))
             {
                 // The first on the map: the globals are drawn first.
                 var first = MapOrder(_flow);
@@ -554,7 +386,8 @@ namespace MacroTouch
             bool unrelated = other && !Same(path, _selectPath);
             if (unrelated || _flow == null || (_selectNode != null && _flow.FindNode(_selectNode) == null)) _selectNode = null;
             if (unrelated || _flow == null || string.IsNullOrEmpty(_flow.Main)) _selectMain = false;
-            if (_flow != null && !string.IsNullOrEmpty(_flow.Main) && _selectNode == null && _selectReaction == null) _selectMain = true;
+            if (_flow != null && !none && !string.IsNullOrEmpty(_flow.Main) && _selectNode == null && _selectReaction == null) _selectMain = true;
+            _none = none;
             if (_selectMain || _selectNode != null) _selectReaction = null;
             if (other) { _detailsOpen = true; _detailBody.Offset = 0; _map.Fit(); }
             // 3.5: a damaged file says what is wrong (never repaired, never run).
@@ -571,6 +404,7 @@ namespace MacroTouch
             if (!other && _flow != null && _newNodeToReveal != null)
                 _map.RevealNode(_newNodeToReveal);
             _newNodeToReveal = null;
+            FollowStage();
         }
 
         private FlowEntry EntryOf(string path)
@@ -587,19 +421,30 @@ namespace MacroTouch
                 var entry = EntryOf(_flowPath);
                 bool has = _flow != null;
                 _flowName = has ? (_flow.Name.Length > 0 ? _flow.Name : Path.GetFileNameWithoutExtension(_flowPath)) : entry != null ? entry.Name : "";
-                _subParts = has ? SubParts(_flow) : _flows.Count > 0 ? new[] { "Arquivo ilegível: dá para mandar para a Lixeira" } : null;
                 _title.FlowName = _flowName;
                 _tips.SetToolTip(_title, "Trocar de fluxo · " + _flowName);
                 _loop.SelectedIndex = has && _flow.LoopMode == "time" ? 1 : 0;
                 _minutes.Value = has ? Math.Max(1, Math.Min(100000, _flow.MaxMinutes)) : 60;
                 _recoveries.Value = has ? Math.Max(1, Math.Min(5, _flow.MaxRecoveries)) : 2;
-                _mapMode.SelectedIndex = Host.Settings.FlowMapMode == "completo" ? 1 : 0;
-                if (_rec != null) _recButton.AccessibleName = "Gravação de " + MainForm.TakeClock(_rec.DurationMs) + DayText(_rec) + ": abrir ou gravar outra";
+                _twins.Watch(_flow, _rec, this, SayTwins);   // 3.6
                 FillMap();
+                _stateParts = has ? StateParts(_flow) : _flows.Count > 0 ? new[] { "Arquivo ilegível: dá para mandar para a Lixeira" } : null;
             }
             finally { _syncing = false; }
             FillCard();
             ShowParts();
+            Relayout();
+        }
+
+        // 3.6: the round's photos said that a picture also knows another
+        // screen: the map marks it, and its card says which.
+        private void SayTwins()
+        {
+            if (_flow == null) return;
+            FillMap();
+            if (_walk != null) { FillWalk(); Relayout(); return; }
+            if (CurrentReaction == null || _twins.Of(_selectReaction) == null) return;
+            FillCard();
             Relayout();
         }
 
@@ -611,31 +456,6 @@ namespace MacroTouch
             if (f == null) return null;
             var p = FlowLibrary.MacroPath(f.Main);
             try { return p != null && File.Exists(p) ? Macro.Load(p) : null; } catch { return null; }
-        }
-
-        // Where it plays, its reactions, its last rehearsal (what is checked
-        // and what saw wrong is on the map).
-        private string[] SubParts(Flow f)
-        {
-            var parts = new List<string>();
-            if (_main != null) parts.Add(_main.IsDesktop && _main.AppName.Length > 0 ? "Tela do PC · " + _main.AppName : _main.TargetLabel);
-            else parts.Add(string.IsNullOrEmpty(f.Main) ? "Rascunho · sem macro principal" : "o macro principal sumiu");
-            int all = f.AllReactions().Count;   // 3.5: every one, in every branch
-            parts.Add(all == 1 ? "1 reação" : all + " reações");
-            parts.Add(string.IsNullOrEmpty(f.LastRehearsal) ? "sem ensaio" : "ensaio de " + f.LastRehearsal);
-            return parts.ToArray();
-        }
-
-        // The parts at the end give way when the header has no room for all.
-        private string FitSubtitle(int room)
-        {
-            if (_subParts == null) return Draw.MeasureText(PageSubtitle, Fonts.Info, 0f).Width <= room ? PageSubtitle : "Macros e reações ligados por caminhos";
-            for (int n = _subParts.Length; n > 0; n--)
-            {
-                string s = string.Join(" · ", _subParts, 0, n);
-                if (Draw.MeasureText(s, Fonts.Info, 0f).Width <= room) return s;
-            }
-            return "";
         }
 
         private void FillMap()
@@ -653,15 +473,19 @@ namespace MacroTouch
         private void FillMapRows()
         {
             _map.Rows = new List<MapRow>();
-            _map.Overview = Host.Settings.FlowMapMode != "completo";   // 3.5.15
+            _map.Overview = _walk != null || !Host.Settings.FlowMapClassic;   // 3.6
+            _places = new FlowPlaces(_flow, _flow == null ? "" : MainNameNow());
             if (_flow == null) return;
             var main = MainMacro();
             _map.MainMissing = main == null;
             _map.MainName = main != null ? (string.IsNullOrEmpty(main.Name) ? Path.GetFileNameWithoutExtension(_flow.Main) : main.Name)
-                          : string.IsNullOrEmpty(_flow.Main) ? "Escolher o principal" : Path.GetFileNameWithoutExtension(_flow.Main) + " (sumiu)";
-            _map.MainSub = main != null ? "macro principal · " + StepsWords(main) : "escolha o macro inicial";
+                          : string.IsNullOrEmpty(_flow.Main) ? "Escolher o macro" : Path.GetFileNameWithoutExtension(_flow.Main);
+            _map.MainSub = main != null ? "primeiro macro · " + StepsWords(main) : "escolha o macro inicial";
             _map.MainLoop = MainLoopWords(_flow);
             _map.MainOnce = _flow.MainOnce;   // 3.5.8
+            _map.MainNumber = _places.NumberOf("");
+            _map.MainLine = main != null ? StageLine(main, _flow.MainArriveMs, _flow.MainOnce) : string.IsNullOrEmpty(_flow.Main) ? "O fluxo não começa sem ele" : "não está mais na Biblioteca";
+            _map.MainSpeech = StageSpeech("", main == null);
             // 3.5.9: what the main also looks for of the whole flow.
             _map.MainGlobalsOn = new List<string>();
             _map.MainGlobalsOff = new List<string>();
@@ -689,15 +513,15 @@ namespace MacroTouch
             bool total = TotalFull(_flow);
             bool full = total || _flow.Reactions.Count >= Flow.MaxReactions;
             _map.AddEnabled = !full && main != null;
-            _map.AddText = total ? "Máximo de " + Flow.MaxAllReactions + " reações no fluxo" : full ? "Máximo de " + Flow.MaxReactions + " reações" : main == null ? "Escolha o principal primeiro"
+            _map.AddText = total ? "Máximo de " + Flow.MaxAllReactions + " reações no fluxo" : full ? "Máximo de " + Flow.MaxReactions + " reações" : main == null ? "Escolha antes o macro da etapa 1"
                          : "Nova reação";
-            _map.AddNote = !_map.AddEnabled ? "" : _rec != null ? "no jogo ou na gravação de " + MainForm.TakeClock(_rec.DurationMs) : "capturar no jogo ou gravar";
+            _map.AddNote = !_map.AddEnabled ? "" : _rec != null ? "no jogo ou nas fotos da rodada, de " + MainForm.TakeClock(_rec.DurationMs) : "uma foto do jogo agora ou de uma rodada";
             _map.MainNextStep = _nextStep > 0 && _line.EndAfter == null && _line.EndNode == "" ? _nextStep : 0;
             if (_map.MainNextStep > 0)
             {
                 _map.AddText = FlowMap.NextStepText(_nextStep);
             }
-            else if (_map.AddEnabled && StepPasses("")) ExtraRow(_map, "", "Reação extra no principal");
+            else if (_map.AddEnabled && StepPasses("")) ExtraRow(_map, "", "Reação extra na etapa 1");
             _map.Invalidate();
         }
 
@@ -761,6 +585,40 @@ namespace MacroTouch
             node.AddNote = "só aqui, com o passo " + k;
         }
 
+        // 3.6: the flow's places, as numbered on the map and everywhere else.
+        private FlowPlaces _places = new FlowPlaces(null, "");
+
+        // What runs in a stage, under its name: "espera 2 s · 9 passos · uma vez".
+        internal static string StageLine(Macro m, int waitMs, bool once)
+        {
+            return (waitMs > 0 ? "espera " + WaitWords(waitMs) + " · " : "") + StepsWords(m) + " · " + (once ? "uma vez" : "repete");
+        }
+
+        // A place, for a screen reader: "Etapa 2, Colocar unidades. Roda uma
+        // vez e espera. Olha 3 telas."
+        private string StageSpeech(string nodeId, bool missing)
+        {
+            var place = _places.Of(nodeId);
+            if (place == null) return "";
+            int looks = FlowScope.In(_flow, nodeId, FlowScope.InRecovery(_flow, nodeId)).Count;
+            string screens = "Olha " + (looks == 0 ? "nenhuma tela" : looks == 1 ? "1 tela" : looks + " telas") + ".";
+            if (place.Watch) return "Espera, depois de " + _places.ViaName(place) + ". " + screens;
+            bool once = place.Node == null ? _flow.MainOnce : place.Node.Once;
+            return "Etapa " + place.Number + ", " + _places.NameOf(nodeId) + ". " + (missing ? "Falta escolher o macro. " : once ? "Roda uma vez e espera. " : "Fica repetindo. ") + screens;
+        }
+
+        // Whether the flow never gets to a place: what leads there is off or
+        // incomplete, or so is what leads to that (its own macro does not count).
+        internal static bool Unreachable(Flow f, string nodeId)
+        {
+            var via = string.IsNullOrEmpty(nodeId) ? null : f.ReactionInto(nodeId);
+            if (via == null) return false;
+            if (FlowWords.IsOff(via) || !via.IsReady) return true;
+            string from = f.NodeOf(via.Id) ?? "";
+            if (from.Length > 0 && FlowScope.BlockedPath(f, from) != null) return true;
+            return via.Everywhere && FlowScope.PathToGlobal(f, via, null) == null;
+        }
+
         private void AddRows(List<Reaction> list, string nodeId, int globals, Dictionary<string, Macro> macros, int depth)
         {
             foreach (var r in list)
@@ -785,10 +643,17 @@ namespace MacroTouch
             bool blocked = FlowScope.BlockedPath(_flow, node.Id) != null;
             bool total = TotalFull(_flow);
             bool full = total || node.Reactions.Count + globals >= Flow.MaxReactions;
+            var into = _flow.ReactionInto(node.Id);
             var mapped = new MapNode
             {
                 Id = node.Id,
-                Name = node.IsWatch ? "Espera a próxima reação" : empty ? "Escolher o macro" : Path.GetFileNameWithoutExtension(node.Macro) + (gone ? " (sumiu)" : ""),
+                Number = _places.NumberOf(node.Id),
+                Line = m != null ? StageLine(m, node.ArriveMs, node.Once) : gone ? "não está mais na Biblioteca" : "O fluxo não começa sem ele",
+                Words = into != null && into.StallAfterMinutes > 0 ? "Procura a saída" : node.Reactions.Count > 0 ? "Espera uma destas telas" : "Espera uma tela",
+                Speech = StageSpeech(node.Id, empty || gone),
+                Rescue = FlowScope.InRecovery(_flow, node.Id),
+                Blocked = Unreachable(_flow, node.Id),
+                Name = node.IsWatch ? "Espera a próxima tela" : empty ? "Escolher o macro" : Path.GetFileNameWithoutExtension(node.Macro),
                 Sub = node.IsWatch ? (!Leaves(node, true) ? "Sem saída ativa nesta espera" : "nenhum macro roda aqui") : empty ? "falta escolher o macro" : gone ? "não está na Biblioteca"
                     : BoxSub(afterStep, m.Steps.Count),
                 Loop = blocked ? "entrada inativa" : node.IsWatch ? "espera, nada roda" : node.Once ? "roda 1 vez e espera" : "repete até sair",
@@ -796,7 +661,7 @@ namespace MacroTouch
                 Missing = empty || gone,
                 Watch = node.IsWatch,
                 AddEnabled = !full && _main != null,
-                AddText = total ? "Máximo de " + Flow.MaxAllReactions + " reações no fluxo" : full ? "Máximo de " + Flow.MaxReactions + " reações aqui" : _main == null ? "Escolha o principal primeiro"
+                AddText = total ? "Máximo de " + Flow.MaxAllReactions + " reações no fluxo" : full ? "Máximo de " + Flow.MaxReactions + " reações aqui" : _main == null ? "Escolha antes o macro da etapa 1"
                         : "Nova reação"
             };
             // 3.5.9: what it also looks for of the whole flow, and what not.
@@ -826,7 +691,7 @@ namespace MacroTouch
         private string NextStepNote()
         {
             int k = _line.Steps.Count;
-            if (AfterStep(_flow, _line) == null) return _rec == null ? "capturar no jogo ou gravar" : "no jogo ou na gravação";
+            if (AfterStep(_flow, _line) == null) return _rec == null ? "uma foto do jogo agora ou de uma rodada" : "no jogo ou nas fotos da rodada";
             return "por uma tela, ou logo depois do passo " + k;
         }
 
@@ -845,6 +710,41 @@ namespace MacroTouch
             return last.Then == "switch" && last.Next != null && last.Next.Id == node.Id ? last : null;
         }
 
+        // 3.6: nothing comes after it yet: it stays, or waits for a screen that
+        // was not shown.
+        internal static bool OpenEnded(Reaction r)
+        {
+            return r != null && !r.Everywhere && (r.Then == "continue" || (r.Then == "switch" && r.Next != null && r.Next.IsWatch && r.Next.Reactions.Count == 0));
+        }
+
+        // 3.6: why no other screen fits right after it (null: one does).
+        internal static string CannotFollow(Flow f, string afterId)
+        {
+            var r = f == null ? null : f.FindReaction(afterId);
+            if (!OpenEnded(r)) return "O caminho mudou. Confira o que vem depois e escolha outra vez.";
+            if (r.Next != null) return CannotAddTo(f, r.Next.Id);
+            if (TotalFull(f)) return "O fluxo já tem " + Flow.MaxAllReactions + " reações, o máximo de um fluxo.";
+            if (f.AllNodes().Count >= Flow.MaxNodes) return "O fluxo já tem " + Flow.MaxNodes + " etapas e esperas, o máximo.";
+            return f.LevelOf(f.NodeOf(afterId)) + 1 > Flow.MaxDepth ? "O caminho já tem " + Flow.MaxDepth + " etapas e esperas em seguida, o máximo." : null;
+        }
+
+        // 3.6: `made` right after the reaction `afterId`, in the wait it leads
+        // to (made now if there was none). Null when done.
+        internal static string PutAfter(Flow f, string afterId, Reaction made)
+        {
+            string why = CannotFollow(f, afterId);
+            if (why != null) return why;
+            var r = f.FindReaction(afterId);
+            if (r.Next == null || r.Then != "switch")
+            {
+                r.Then = "switch";
+                r.BackTo = "";
+                r.Next = new FlowNode { Kind = "watch" };
+            }
+            r.Next.Reactions.Add(made);
+            return null;
+        }
+
         // The main's line on the map: how it runs.
         internal static string MainLoopWords(Flow f)
         {
@@ -853,7 +753,7 @@ namespace MacroTouch
         }
 
         // The macro of a branch, read once per filling (null: none, or gone).
-        private static string CommandCount(int count) { return count == 1 ? "1 comando" : count + " comandos"; }
+        private static string CommandCount(int count) { return count == 1 ? "1 passo" : count + " passos"; }
 
         internal static string StepsWords(Macro m)
         {
@@ -887,7 +787,7 @@ namespace MacroTouch
             // unreadable main, however, cannot establish compatibility.
             Macro main = string.IsNullOrEmpty(mainFile) ? chosen : LoadMacroFile(mainFile);
             if (main == null || main.IsEmpty || main.IsAutoClick)
-                return "Não consegui confirmar o macro principal. Confira a Biblioteca e tente novamente.";
+                return "Não consegui ler o primeiro macro do fluxo. Confira a Biblioteca e tente de novo.";
             string reason = MainForm.FlowMacroRefusal(main, chosen, label);
             return reason == null ? null : "Escolha outro macro. " + reason;
         }
@@ -914,16 +814,12 @@ namespace MacroTouch
             {
                 var im = r.Images[0];
                 // Its picture, by what it is (the same picture is decoded once).
-                thumb = _images.Get(im.Png ?? "", delegate
-                {
-                    var px = Pixels.FromPngBase64(im.Png, ImageFind.MaxSide);
-                    return px == null ? null : px.ToBitmap();
-                });
+                thumb = _images.Get(im.Png ?? "", delegate { return ReactionPhoto.PieceOf(r); });
                 // 3.3.1: the whole screen it was cut from, the cut marked on it.
                 if (im.RefW > 0 && im.RefH > 0)
                 {
                     aspect = im.RefW / (float)im.RefH;
-                    cut = new RectangleF(im.X / (float)im.RefW, im.Y / (float)im.RefH, im.W / (float)im.RefW, im.H / (float)im.RefH);
+                    cut = ReactionPhoto.CutOf(im);
                 }
                 if (_rec != null && r.SourceRecording == _rec.Id && r.SourceMs >= 0 && _rec.Shots.Count > 0)
                 {
@@ -935,13 +831,25 @@ namespace MacroTouch
                     });
                     from = "foto de " + MainForm.TakeClock(r.SourceMs);
                 }
-                else from = string.IsNullOrEmpty(r.SourceRecording) ? "capturada no jogo" : "de uma gravação anterior";
+                else from = string.IsNullOrEmpty(r.SourceRecording) ? "capturada no jogo" : "de uma rodada anterior";
             }
+            var here = string.IsNullOrEmpty(nodeId) ? null : _flow.FindNode(nodeId);
+            bool waits = here != null && here.IsWatch;
+            string named = _flow.DisplayNameOf(r);
             return new MapRow
             {
                 Id = r.Id,
                 Number = number,
-                Name = _flow.DisplayNameOf(r),
+                Name = named,
+                Line = FlowWords.Line(r, waits, _places),
+                Brief = FlowWords.Brief(r, _places),
+                Glyph = FlowWords.Glyph(r, false),
+                Speech = FlowWords.Speech(r, named, nodeId, _places),
+                Alert = r.IsBad ? "Viu errado no último teste" : FlowWords.IsOff(r) || _twins.Of(r.Id) == null ? "" : "Também reconhece " + NameById(_twins.Of(r.Id)),
+                Clicks = ReactionPhoto.ClicksOf(r),
+                BackTo = r.Then == "back" ? r.BackTo ?? "" : null,
+                Stays = r.Then == "continue",
+                Unreached = Unreachable(_flow, nodeId),
                 Thumb = thumb,
                 Frame = frame,
                 Cut = cut,
@@ -958,73 +866,40 @@ namespace MacroTouch
             };
         }
 
-        // 3.5.1: what comes after, on the map's pill, in the card's own words
-        // ("continua o Enel-Portal", "volta ao Enel-Portal ↩"), in the pill's
-        // lower case. Worked out as PlaceOf does, without what the pill does
-        // not say (no file looked at: this runs for every row of every fill).
+        private string NameById(string id) { return _flow.DisplayNameOf(_flow.FindReaction(id)); }
+
+        // What comes after, on the pill of the map of 3.5: the page's words
+        // ("volta à etapa 1").
         private string ThenPill(Reaction r, string nodeId)
         {
-            var at = new ReactionPlace { Global = r.Everywhere };
-            string main = MainNameNow();
-            if (nodeId.Length == 0) at.Here = main;
-            else HereOf(_flow.FindNode(nodeId), at);
-            if (r.Then == "back")
-            {
-                string mainSaid = main.Length > 0 ? main : "principal";
-                if (r.Everywhere) at.Backs.Add(new KeyValuePair<string, string>("", mainSaid));
-                else if (nodeId.Length > 0)
-                    foreach (var id in _flow.NodesBefore(nodeId))
-                        at.Backs.Add(new KeyValuePair<string, string>(id, id.Length == 0 ? mainSaid : NodeName(_flow.FindNode(id))));
-            }
-            if (r.Next != null)
-            {
-                at.NextWatch = r.Next.IsWatch;
-                at.NextName = r.Next.IsWatch || string.IsNullOrEmpty(r.Next.Macro) ? "" : Path.GetFileNameWithoutExtension(r.Next.Macro);
-            }
-            string now = r.Then == "back" ? "back:" + (r.BackTo ?? "") : r.Then == "switch" && at.NextWatch ? "watch" : r.Then;
-            int ignored;
-            foreach (var o in ReactionCard.ThenOptions(r, at, out ignored))
-                if (o.Key == now) return o.Value.Length > 0 ? char.ToLowerInvariant(o.Value[0]) + o.Value.Substring(1) : o.Value;
-            // Not among the card's (a file made by hand): as the map said it before.
-            return r.Then == "back" ? "↩ " + BackName(r) : ThenLabel(r.Then);
-        }
-
-        private static string DayText(RoundRecording r)
-        {
-            DateTime t;
-            return RoundRecording.TryParseTime(r.Started, out t) ? " · " + t.ToString("dd/MM") : "";
-        }
-
-        private static string StartedText(RoundRecording r)
-        {
-            DateTime t;
-            return RoundRecording.TryParseTime(r.Started, out t) ? " · " + t.ToString("dd/MM HH:mm") : "";
+            var here = nodeId.Length == 0 ? null : _flow.FindNode(nodeId);
+            return FlowWords.Goes(r, here != null && here.IsWatch, _places);
         }
 
         private void FillCard()
         {
-            if (_flow == null) return;
+            if (_flow == null) { DropOptions(); return; }
+            _card.PreviewEnabled = _nodeCard.PreviewEnabled = _preview.Enabled;
+            _card.PrepareSees = _nodeCard.PrepareSees = !MainForm.SupportsVisualReference(_main);
+            _card.PrepareShown = _nodeCard.PrepareShown = !_card.PrepareSees || ReferenceNow != null;
+            _card.PrepareEnabled = _nodeCard.PrepareEnabled = Host is IVisualReferenceHost && !Host.FlowIsRunning(_flowPath);
+            // The draft is of one reaction, as it is saved now.
+            var r = CurrentReaction;
+            if (_options != null && (r == null || r.Id != _options.ReactionId || !Same(_optionsFlow, _flowPath))) DropOptions();
+            if (_options != null) _options.Reset(r, PlaceOf(r), _flow.MaxRecoveries);
             try
             {
                 if (MainShown) { FillMainCard(); return; }
                 if (CurrentNode != null) { FillNodeCard(); return; }
-                var r = CurrentReaction;
                 if (r == null) return;
                 Pixels photo = null;
                 int ms = r.SourceMs;
                 if (_rec != null && r.SourceRecording == _rec.Id && ms >= 0 && _rec.Shots.Count > 0)
                     try { photo = _rec.LoadPixels(_rec.ShotAt(ms)); } catch { photo = null; }
-                var at = PlaceOf(r);
-                _card.ActMacroSub = r.Act == "macro" ? StepsWords(LoadMacroFile(r.Macro)) : "";
-                _card.Fill(r, at, photo, ms, _rec != null, _flow.LastRehearsal, false, false);
+                _card.ActMacroSub = r.Act == "macro" ? MacroWords(LoadMacroFile(r.Macro)) : "";
+                _card.Fill(r, PlaceOf(r), photo, ms, _rec != null, _flow.LastRehearsal, false, false);
             }
-            finally
-            {
-                // Changing a mode or a global toggle can wrap the explanation
-                // without relayout of the whole page. Keep the scroll extent
-                // synchronized for every refill, including refusal paths.
-                ArrangeVisualReference(_detailBody.Width - P(10), MainShown || CurrentNode != null ? _nodeCard.Height : _card.Height);
-            }
+            finally { FitDetail(); }
         }
 
         // ---- 3.5: the tree -----------------------------------------------------------
@@ -1036,27 +911,24 @@ namespace MacroTouch
             return m == null ? "" : string.IsNullOrEmpty(m.Name) ? Path.GetFileNameWithoutExtension(_flow.Main) : m.Name;
         }
 
-        // A branch as the page names it: its macro's, or "Só olhar".
+        // A place as the page names it: its macro's name, or what it is without one.
         internal static string NodeName(FlowNode n)
         {
             if (n == null) return "";
-            if (n.IsWatch) return "Espera a próxima reação";
-            return string.IsNullOrEmpty(n.Macro) ? "macro a escolher" : Path.GetFileNameWithoutExtension(n.Macro);
+            if (n.IsWatch) return "Espera";
+            return string.IsNullOrEmpty(n.Macro) ? "etapa sem macro" : Path.GetFileNameWithoutExtension(n.Macro);
+        }
+
+        // The same, as who does something: "O Colocar unidades já tem…".
+        internal static string NodeSaid(FlowNode n)
+        {
+            return n == null || n.IsWatch ? "A espera" : string.IsNullOrEmpty(n.Macro) ? "A etapa sem macro" : "O " + NodeName(n);
         }
 
         private static bool MacroHere(string file)
         {
             var p = FlowLibrary.MacroPath(file);
             return p != null && File.Exists(p);
-        }
-
-        // Its reactions, all levels.
-        internal static int CountBranch(FlowNode n)
-        {
-            if (n == null) return 0;
-            var f = new Flow();
-            f.Reactions.AddRange(n.Reactions);
-            return f.AllReactions().Count;
         }
 
         // The reactions as the map draws them: the globals, then the main's
@@ -1071,26 +943,25 @@ namespace MacroTouch
             return list;
         }
 
-        // The way from the main to a branch: "Enel-Portal › Luta do boss".
+        // The way from the first stage to another: "Etapa 1 › Etapa 2".
         private string PathTo(string nodeId)
         {
-            string main = MainNameNow();
             var way = _flow.NodesBefore(nodeId);
             way.Add(nodeId);
-            // 3.5: a branch a global opens hangs from "Em todo o fluxo".
+            // 3.5: a way a general reaction opens hangs from every stage.
             string top = way.Find(id => id.Length > 0);
             var into = top == null ? null : _flow.ReactionInto(top);
-            var names = new List<string> { into != null && into.Everywhere ? "Em todo o fluxo" : main.Length > 0 ? main : "Principal" };
+            var names = new List<string> { into != null && into.Everywhere ? "Em qualquer etapa" : _places.NameOf("") };
             foreach (var id in way) if (id.Length > 0) names.Add(NodeName(_flow.FindNode(id)));
             return string.Join(" › ", names.ToArray());
         }
 
-        // 3.5: the macro it lives under, as its words say it: a "Só olhar"
-        // runs nothing; a branch whose macro is not chosen yet is "o macro daqui".
+        // 3.5: the macro it lives under, as its words say it: a wait runs
+        // nothing; a stage whose macro is not chosen yet is "macro daqui".
         private static void HereOf(FlowNode node, ReactionPlace at)
         {
             at.HereWatch = node != null && node.IsWatch;
-            at.Here = node == null ? "" : node.IsWatch ? "Espera a próxima reação" : string.IsNullOrEmpty(node.Macro) ? "macro daqui" : NodeName(node);
+            at.Here = node == null || node.IsWatch ? "" : string.IsNullOrEmpty(node.Macro) ? "macro daqui" : NodeName(node);
         }
 
         // The list it moves in with ↑ and ↓: the globals among themselves, the
@@ -1103,23 +974,11 @@ namespace MacroTouch
             return f.Reactions.FindAll(x => x.Everywhere == r.Everywhere);
         }
 
-        private string BackName(Reaction r)
-        {
-            string to = r.BackTo ?? "";
-            if (to.Length > 0) return NodeName(_flow.FindNode(to));
-            string main = MainNameNow();
-            return main.Length > 0 ? main : "principal";
-        }
-
-        // 3.5.2: where a reaction is, in a few words: "2ª do Enel-Portal",
-        // "1ª do Luta do boss (ramificação)", "1ª das que valem no fluxo todo".
+        // Where a reaction is, in a few words: "Etapa 2 · Colocar unidades",
+        // "Vale em qualquer etapa".
         internal static string PlaceWords(ReactionPlace at)
         {
-            string nth = at.Number + "ª";
-            if (at.Global) return nth + " das que valem no fluxo todo";
-            if (at.HereWatch) return nth + " da espera pela próxima reação" + (at.Path.Length > 0 ? " (ramificação)" : "");   // 3.5.4
-            string here = at.Here.Length > 0 ? at.Here : "principal";
-            return nth + " do " + here + (at.Path.Length > 0 ? " (ramificação)" : "");
+            return at.Global ? "Vale em qualquer etapa" : at.PlacesNow.Title(at.NodeId);
         }
 
         private ReactionPlace PlaceOf(Reaction r)
@@ -1127,14 +986,19 @@ namespace MacroTouch
             string nodeId = _flow.NodeOf(r.Id) ?? "";
             string main = MainNameNow();
             var group = GroupOf(_flow, r);
-            var at = new ReactionPlace { Global = r.Everywhere, Number = group.IndexOf(r) + 1, Count = group.Count };
+            var at = new ReactionPlace
+            {
+                Global = r.Everywhere, Number = group.IndexOf(r) + 1, Count = group.Count,
+                Places = _places, NodeId = nodeId, Name = _flow.DisplayNameOf(r)
+            };
             if (nodeId.Length == 0) at.Here = main;
             else
             {
                 HereOf(_flow.FindNode(nodeId), at);
                 at.Path = PathTo(nodeId);
+                at.Recovery = FlowScope.InRecovery(_flow, nodeId);
             }
-            string mainSaid = main.Length > 0 ? main : "principal";
+            string mainSaid = main.Length > 0 ? main : _places.NameOf("");
             if (r.Everywhere) at.Backs.Add(new KeyValuePair<string, string>("", mainSaid));
             else if (nodeId.Length > 0)
                 foreach (var id in _flow.NodesBefore(nodeId))
@@ -1148,9 +1012,14 @@ namespace MacroTouch
                 at.NextReactions = FlowScope.In(_flow, r.Next.Id, FlowScope.InRecovery(_flow, r.Next.Id)).FindAll(FlowScope.Ready).Count;
             }
             at.Step = _flow.Line(true).NumberOf(r);
-            if (!r.Off && r.StallAfterMinutes >= 0)
-                at.RecoveryProblem = r.StallAfterMinutes > 0 ? Flow.RecoveryBranchProblem(r)
-                    : FlowScope.InRecovery(_flow, nodeId) ? Flow.RecoveryRule(r) : null;
+            if (!FlowWords.IsOff(r))
+            {
+                at.RecoveryProblem = r.StallAfterMinutes > 0 ? Flow.RecoveryBranchProblem(r) : at.Recovery ? Flow.RecoveryRule(r) : null;
+                at.Blocked = FlowScope.Unreached(_flow, nodeId) ??
+                             (r.Everywhere && FlowScope.PathToGlobal(_flow, r, null) == null ? "Nenhuma etapa olha esta reação. Ligue-a numa delas, na lista do que a etapa olha." : null);
+                string twin = _twins.Of(r.Id);
+                at.Twin = twin == null ? "" : NameById(twin);
+            }
             return at;
         }
 
@@ -1176,11 +1045,11 @@ namespace MacroTouch
             if (TotalFull(f)) return "O fluxo já tem " + Flow.MaxAllReactions + " reações, o máximo de um fluxo.";
             int globals = f.Reactions.FindAll(x => x.Everywhere).Count;
             if (string.IsNullOrEmpty(nodeId))
-                return f.Reactions.Count >= Flow.MaxReactions ? "Um fluxo tem no máximo " + Flow.MaxReactions + " reações no principal (contando as que valem no fluxo todo)." : null;
+                return f.Reactions.Count >= Flow.MaxReactions ? "Um fluxo tem no máximo " + Flow.MaxReactions + " reações na etapa 1 (contando as que valem em qualquer etapa)." : null;
             var node = f.FindNode(nodeId);
-            if (node == null) return "Essa ramificação não está mais no fluxo.";
+            if (node == null) return "Essa etapa não está mais no fluxo.";
             return node.Reactions.Count + globals >= Flow.MaxReactions
-                ? "O " + NodeName(node) + " já tem " + Flow.MaxReactions + " reações, contando as que valem no fluxo todo: o máximo."
+                ? NodeSaid(node) + " já tem " + Flow.MaxReactions + " reações, contando as que valem em qualquer etapa: o máximo."
                 : null;
         }
 
@@ -1194,10 +1063,10 @@ namespace MacroTouch
             if (!line.Open) return LineClosedWords(f, line);
             if (line.EndAfter == null) return CannotAddTo(f, line.EndNode);
             if (TotalFull(f)) return "O fluxo já tem " + Flow.MaxAllReactions + " reações, o máximo de um fluxo.";
-            if (f.AllNodes().Count >= Flow.MaxNodes) return "O fluxo já tem " + Flow.MaxNodes + " ramificações, o máximo: o próximo passo precisaria de mais uma.";
+            if (f.AllNodes().Count >= Flow.MaxNodes) return "O fluxo já tem " + Flow.MaxNodes + " etapas depois da primeira, o máximo.";
             string at = f.NodeOf(line.EndAfter.Id) ?? "";
             int level = (at.Length == 0 ? 0 : f.NodesBefore(at).Count) + 1;
-            if (level > Flow.MaxDepth) return "A linha já chegou a " + Flow.MaxDepth + " níveis, o máximo de um fluxo.";
+            if (level > Flow.MaxDepth) return "O caminho já tem " + Flow.MaxDepth + " etapas em seguida, o máximo de um fluxo.";
             // (The globals always fit there: with 12 the main is full, and no line starts.)
             return null;
         }
@@ -1209,11 +1078,11 @@ namespace MacroTouch
             if (f == null) return "";
             if (TotalFull(f)) return "O fluxo já tem " + Flow.MaxAllReactions + " reações, o máximo de um fluxo.";
             if (f.Reactions.Count >= Flow.MaxReactions)
-                return "O principal já olha " + Flow.MaxReactions + " reações de cada vez (contando as que valem no fluxo todo): o máximo.";
+                return "A etapa 1 já olha " + Flow.MaxReactions + " reações de cada vez (contando as que valem em qualquer etapa): o máximo.";
             int globals = f.Reactions.FindAll(x => x.Everywhere).Count;
             foreach (var n in f.AllNodes())
                 if (n.Reactions.Count + globals + 1 > Flow.MaxReactions)
-                    return "O " + NodeName(n) + " passaria a olhar mais de " + Flow.MaxReactions + " reações de cada vez, contando as que valem no fluxo todo.";
+                    return NodeSaid(n) + " passaria a olhar mais de " + Flow.MaxReactions + " reações de cada vez, contando as que valem em qualquer etapa.";
             return null;
         }
 
@@ -1236,12 +1105,11 @@ namespace MacroTouch
             var last = line.ClosedBy;
             if (last != null)
             {
-                string after = last.Then == "restart" ? "recomeça" : last.Then == "stop" ? "para" : "volta";
-                return "A linha fecha no passo " + line.Steps.Count + " (" + f.DisplayNameOf(last) + "): depois dele o fluxo " + after +
-                       ". Para pôr outro passo depois dele, mude o Depois dele para Espera a próxima reação.";
+                string after = last.Then == "restart" ? "recomeça" : last.Then == "stop" ? "termina" : "volta";
+                return "O caminho acaba em " + f.DisplayNameOf(last) + ": depois dela o fluxo " + after + ". Para seguir daí, mude o Depois dela para Avança.";
             }
-            return (line.Steps.Count == 0 ? "No principal" : "Depois do passo " + line.Steps.Count) +
-                   " há mais de uma reação, sem uma só que passe para outro macro: a linha não sabe qual vem depois.";
+            return (line.Steps.Count == 0 ? "Na etapa 1" : "Depois de " + f.DisplayNameOf(line.Steps[line.Steps.Count - 1])) +
+                   " há mais de uma reação, e nenhuma é a única que avança: não dá para saber qual vem depois.";
         }
 
         // 3.5.5: the line's next step, from the reaction `id`: a copy of it (it
@@ -1252,11 +1120,11 @@ namespace MacroTouch
             put = null;
             var r = f.FindReaction(id);
             if (r == null) return "Essa reação não está mais no fluxo.";
-            if (!FlowScope.Ready(r)) return "Ative e complete a reação antes de usá-la como passo.";
+            if (!FlowScope.Ready(r)) return "Ligue e complete a reação antes.";
             if (move)
             {
                 int step = f.Line(true).NumberOf(r);
-                if (step > 0) return "Ela já é o passo " + step + " da linha.";
+                if (step > 0) return "Ela já está no caminho.";
                 var list = f.ReactionsOf(f.NodeOf(id) ?? "");
                 if (list == null || !list.Remove(r)) return "Essa reação não está mais no fluxo.";
                 put = r;
@@ -1273,7 +1141,7 @@ namespace MacroTouch
             put.ClearCheck();   // not rehearsed where it goes
             string why = CannotAddAtLineEnd(f);
             if (why != null) return why;
-            if (!f.AddAtLineEnd(put)) return "A linha do fluxo não tem fim.";
+            if (!f.AddAtLineEnd(put)) return "O caminho do fluxo não tem um fim só.";
             return Fits(f);
         }
 
@@ -1290,10 +1158,10 @@ namespace MacroTouch
         {
             int globals = f.Reactions.FindAll(x => x.Everywhere).Count;
             if (f.Reactions.Count > Flow.MaxReactions)
-                return "O principal passaria a olhar " + f.Reactions.Count + " reações de cada vez (contando as que valem no fluxo todo); o máximo é " + Flow.MaxReactions + ".";
+                return "A etapa 1 passaria a olhar " + f.Reactions.Count + " reações de cada vez (contando as que valem em qualquer etapa); o máximo é " + Flow.MaxReactions + ".";
             foreach (var n in f.AllNodes())
                 if (n.Reactions.Count + globals > Flow.MaxReactions)
-                    return "O " + NodeName(n) + " passaria a ter " + (n.Reactions.Count + globals) + " reações, contando as que valem no fluxo todo; o máximo é " + Flow.MaxReactions + ".";
+                    return NodeSaid(n) + " passaria a ter " + (n.Reactions.Count + globals) + " reações, contando as que valem em qualquer etapa; o máximo é " + Flow.MaxReactions + ".";
             var damage = f.Damage();
             if (damage == null) return null;
             // A limit: what the flow would reach; the rest: what would be wrong.
@@ -1319,55 +1187,60 @@ namespace MacroTouch
             string name = NodeName(node);
             string kind = node.IsWatch ? "nenhum macro roda aqui" : empty ? "falta escolher o macro" : gone ? "não está na Biblioteca"
                         : "macro · " + StepsWords(m) + (m.IsDesktop && m.AppName.Length > 0 ? " · " + m.AppName : "");
-            bool leaves = Leaves(node, true);
-            string blocked = FlowScope.BlockedPath(_flow, node.Id);
-            string say;
-            if (blocked != null) say = blocked;
-            else if (gone) say = "O " + name + " não está mais na Biblioteca: escolha outro em Trocar o macro. Enquanto isso, o fluxo não começa.";
-            else say = (node.IsWatch && node.Reactions.Count == 0 && !leaves ? "Sem reação: se chegar aqui, fica parado."
-                        : node.IsWatch ? "Nada roda aqui: o fluxo espera até uma reação tirá-lo daqui."
-                        : node.Once ? "Roda uma vez e espera uma reação tirar o fluxo daqui." : "Repete até uma reação tirar o fluxo daqui.")
-                     + (leaves ? "" : " Nenhuma reação " + (Leaves(node, false) ? "completa " : "") + "tira o fluxo daqui: ele fica " + (node.IsWatch ? "esperando" : "no " + name) + " até parar.");
-            string scope = blocked == null ? FlowScope.Summary(_flow, node.Id, false) : "";
-            if (scope.Length > 0) say += "\nReações nesta etapa · " + scope;
+            string blocked = FlowScope.Unreached(_flow, node.Id);
+            string say = gone ? "O macro " + name + " não está mais na Biblioteca. Enquanto isso, o fluxo não começa."
+                       : empty ? "Sem o macro, o fluxo não começa." : blocked ?? "";
+            bool warn = say.Length > 0;
+            if (!warn) say = StaysWords(node);
             string why = CannotAddTo(_flow, node.Id);
-            bool canAdd = why == null && _main != null;
+            var place = _places.Of(node.Id);
             _nodeCard.MacroName = node.IsWatch || empty ? "" : name;
-            _nodeCard.MacroSub = StepsWords(m);
-            _nodeCard.HasRecording = _rec != null;
-            _nodeCard.Fill(PathTo(node.Id), kind, empty || gone, say, blocked != null || empty || gone || !leaves, node.IsWatch, !node.IsWatch && !empty && !gone,
-                           canAdd, why == null ? "Escolha o principal primeiro"
-                                 : TotalFull(_flow) ? "Máximo de " + Flow.MaxAllReactions + " reações no fluxo" : "Máximo de " + Flow.MaxReactions + " reações aqui",
+            _nodeCard.MacroSub = MacroWords(m);
+            _nodeCard.ViaName = _places.ViaName(place);
+            _nodeCard.Recovery = FlowScope.InRecovery(_flow, node.Id);
+            _nodeCard.Fill(PathTo(node.Id), kind, empty || gone, say, warn, node.IsWatch, !node.IsWatch && !empty && !gone,
+                           why == null && _main != null, why ?? "Escolha antes o macro que começa o fluxo: ele diz em que jogo olhar.",
                            node.ArriveMs, node.Once);
-            _nodeCard.ShowGlobals(GlobalsHere(_flow, node.Id));   // 3.5.9
+            _nodeCard.ShowLooks(LooksOf(node.Id));
         }
 
-        // 3.5.2: the main's card: what it is, and Trocar o macro, Editar
-        // passos, Gravar um novo and a reaction of its own ("Só olhar" and
-        // removing are a branch's, never the main's).
+        // With screens to look for and none that takes the flow from here:
+        // it is worth knowing (it may be what is wanted).
+        private string StaysWords(FlowNode node)
+        {
+            string id = node == null ? "" : node.Id;
+            var looks = FlowScope.In(_flow, id, FlowScope.InRecovery(_flow, id));
+            if (looks.Count == 0) return node != null && node.IsWatch ? "Sem nenhuma, ele fica parado aqui." : "";
+            if (looks.Exists(x => FlowScope.Ready(x) && FlowScope.Leaves(x))) return "";
+            return "Nenhuma delas tira o fluxo daqui: ele fica até você parar.";
+        }
+
+        // 3.5.2: the first stage's card: it has no wait on entering, cannot
+        // only wait, and never leaves the flow.
         private void FillMainCard()
         {
             var m = _main;
             string name = Path.GetFileNameWithoutExtension(_flow.Main);
             bool gone = m == null;
             string kind = gone ? "não está na Biblioteca"
-                        : "macro principal · " + StepsWords(m) + (m.IsDesktop && m.AppName.Length > 0 ? " · " + m.AppName : "");
-            string say = gone ? "O " + name + " não está mais na Biblioteca: escolha outro em Trocar o macro, ou grave um novo. Enquanto isso, o fluxo não começa."
-                              : (_flow.MainOnce ? "O fluxo começa por ele. Roda uma vez e espera." : "O fluxo começa por ele. Repete até mudar de etapa ou parar.");
-            if (!gone)
-            {
-                string scope = FlowScope.Summary(_flow, "", false);
-                say += scope.Length == 0 ? "\nUse Nova reação para definir o que procurar na tela e o que fazer."
-                    : "\nReações nesta etapa · " + scope + "\nAs reações podem agir enquanto o macro roda.";
-            }
+                        : "primeiro macro · " + StepsWords(m) + (m.IsDesktop && m.AppName.Length > 0 ? " · " + m.AppName : "");
+            string say = gone ? "O macro " + name + " não está mais na Biblioteca. Enquanto isso, o fluxo não começa." : StaysWords(null);
             string why = CannotAddTo(_flow, "");
             _nodeCard.MacroName = name;
-            _nodeCard.MacroSub = StepsWords(m);
-            _nodeCard.HasRecording = _rec != null;
-            _nodeCard.FillMain(name, kind, gone, say, gone, !gone, why == null,
-                               why == null ? "" : TotalFull(_flow) ? "Máximo de " + Flow.MaxAllReactions + " reações no fluxo" : "Máximo de " + Flow.MaxReactions + " reações no principal",
+            _nodeCard.MacroSub = MacroWords(m);
+            _nodeCard.ViaName = "";
+            _nodeCard.Recovery = false;
+            _nodeCard.FillMain(name, kind, gone, say, gone, !gone, why == null && !gone, why ?? "Escolha antes o macro que começa o fluxo: ele diz em que jogo olhar.",
                                _flow.MainArriveMs, _flow.MainOnce);
-            _nodeCard.ShowGlobals(GlobalsHere(_flow, ""));   // 3.5.9
+            _nodeCard.ShowLooks(LooksOf(""));
+        }
+
+        // What a macro is, under its name: "9 passos · 7 s".
+        internal static string MacroWords(Macro m)
+        {
+            if (m == null) return "";
+            int s = (int)Math.Round(m.CycleMs(m.Speed) / 1000.0);
+            return StepsWords(m) + (s <= 0 ? "" : " · " + FlowRunTrack.Spent(TimeSpan.FromSeconds(s)));
         }
 
         // 3.5.2: a click on the main, on the map: its card (a flow without
@@ -1380,6 +1253,7 @@ namespace MacroTouch
             if (string.IsNullOrEmpty(_flow.Main)) { OpenMainList(); return; }
             var viewport = _map.CaptureViewport();
             if (!MainShown) _detailBody.Offset = 0;
+            _none = false;
             _selectMain = true;
             _selectReaction = null;
             _selectNode = null;
@@ -1459,6 +1333,12 @@ namespace MacroTouch
             return list;
         }
 
+        internal sealed class GlobalHere
+        {
+            public string Id = "", Name = "";
+            public bool On = true;
+        }
+
         // 3.5.5: the macro here runs once and then waits for its reactions, or
         // repeats until one takes the flow away.
         private void ChangeOnce(bool ranOnce)
@@ -1494,6 +1374,7 @@ namespace MacroTouch
             if (_flow == null || _flow.FindNode(id) == null) return;
             var viewport = _map.CaptureViewport();
             if (_selectNode != id || MainShown) _detailBody.Offset = 0;
+            _none = false;
             _selectNode = id;
             _selectMain = false;
             _selectReaction = null;
@@ -1517,74 +1398,58 @@ namespace MacroTouch
         private void ShowParts()
         {
             bool any = _flows.Count > 0, has = _flow != null;
-            bool reactions = has && _flow.Reactions.Count > 0;
-            bool nodeShown = has && (CurrentNode != null || MainShown);
-            bool details = has && (nodeShown || CurrentReaction != null);
-            foreach (Control c in new Control[] { _emptyHead, _emptyBody, _emptyNew, _emptyImport }) c.Visible = !any;
-            _emptyImport.Visible = !any && !_listFailed;
-            // 3.5.15: the flow's own title takes the page's place (which shows
-            // only with no flow at all, over its invitation).
-            Header.Visible = !any;
-            Header.Title = Title;
+            _welcome.Visible = !any;
+            // 3.5.15: the flow's own title takes the page's place (3.6: and the
+            // invitation, with no flow at all).
+            Header.Visible = false;
             _title.Visible = any && !_renaming;
-            _titleSub.Visible = any;
-            _keyAction.Visible = has;
-            _new.Visible = _flowMore.Visible = any;
+            _state.Visible = any;
+            bool walk = has && _walk != null;
+            _new.Visible = any && !_renaming && !walk;
+            _flowMore.Visible = any && !walk;
             _txtName.Visible = has && _renaming;
-            _rehearse.Visible = _run.Visible = has;
+            _rehearse.Visible = _run.Visible = _setup.Visible = has && !walk;
+            _walkLeave.Visible = walk;
             UpdateFlowToolState();
-            bool running = has && Host.FlowIsRunning(_flowPath);
-            _run.Hint = has ? Host.FlowPlayKeyText : "";
-            _run.Caption = running ? "Parar fluxo" : "Rodar fluxo";
-            _run.AccessibleName = _run.Caption;
+            bool running = has && Host.FlowIsRunning(_flowPath), mainOk = has && _main != null;
+            _run.Caption = running ? "Parar" : "Rodar";
+            _run.AccessibleName = running ? "Parar o fluxo" : "Rodar o fluxo";
             _run.Icon = running ? Icons.Stop : Icons.Play;
-            var result = has ? Host.FlowResultFor(_flowPath) : null;
-            _result.Result = result; _result.Visible = result != null;
-            bool mainOk = has && _main != null;
-            _run.Enabled = mainOk || running;
-            _rehearse.Enabled = mainOk && reactions && !running;
+            // (With its macro missing it still answers: it says what is missing, and where.)
+            _run.Enabled = has;
+            _rehearse.Enabled = mainOk && _flow.Reactions.Count > 0 && !running;
             _record.Enabled = _paneRecord.Enabled = mainOk && !running;
             _recButton.Enabled = has && !running;
-            _paneOpen.Enabled = has && _rec != null;
+            _paneOpen.Enabled = _photosStrip.Enabled = has && _rec != null && !running;
             _map.Visible = has;
+            _tools.Visible = has && !walk;
             _record.Visible = has && _rec == null;
             _recButton.Visible = has && _rec != null;
-            _mapMode.Visible = _mapExpand.Visible = has;
-            bool paneOpen = has && _detailsOpen;
-            bool editorOpen = paneOpen && _paneTab == 1;
-            if (_editor != null && !editorOpen) _editor.ClosePickers();
+            if (_rec != null) _tips.SetToolTip(_recButton, "Abrir as fotos da rodada: " + MainForm.ShortRecording(_rec));
+            bool paneOpen = has && _detailsOpen, nothing = NothingChosen, stage = has && (CurrentNode != null || MainShown);
             _pane.Visible = paneOpen;
             // Visible is effective (false while the parent page is opening).
             // Derive child state from intent, never from a hidden ancestor.
-            _runBody.Visible = paneOpen && _paneTab == 0;
-            _detailBody.Visible = paneOpen && _paneTab == 1 && details && _editor == null;
-            if (_editor != null) _editor.Visible = editorOpen;
-            _paneTabs.Visible = paneOpen;
-            _paneEmpty.Visible = paneOpen && _paneTab == 1 && !details && _editor == null;
-            _paneEmpty.Text = has && string.IsNullOrEmpty(_flow.Main)
-                ? "Rascunho · Clique no início do mapa para escolher ou gravar o macro inicial."
-                : "Selecione um macro ou uma reação no mapa para ver os detalhes.";
-            // Folded, the way back is on the map's heading (the panel is gone).
+            _runBody.Visible = paneOpen && nothing && !walk;
+            _detailBody.Visible = paneOpen && !nothing && _options == null && !walk;
+            if (_options != null) _options.Visible = paneOpen && !walk;
+            _walkLines.Visible = paneOpen && walk && _walkSteps;
+            _walkBody.Visible = _walkLine.Visible = _walkBack.Visible = _walkStart.Visible = paneOpen && walk && !_walkSteps;
+            _card.Visible = has && !nothing && !stage;
+            _nodeCard.Visible = stage;
+            // Folded, the way back is at the map's foot (the panel is gone).
             _detailsToggle.Visible = has;
             Control home = _detailsOpen ? (Control)_pane : _map;
             if (_detailsToggle.Parent != home) home.Controls.Add(_detailsToggle);
-            _card.Visible = details && !nodeShown;
-            _nodeCard.Visible = nodeShown;
-            _loopCap.Visible = _loop.Visible = has;
-            _minutes.Visible = _minUnit.Visible = has && _flow.LoopMode == "time";
-            _recoverCap.Visible = _recoveries.Visible = has && _flow.ActiveGuardUsed;
-            _paneRecord.Caption = _rec == null ? "Gravar uma rodada" : "Gravar outra rodada";
-            _paneOpen.Visible = has && _rec != null;
-            _runTarget.Text = has ? Host.FlowWindowText(_flowPath) : "";
-            string key = Host.FlowPlayKeyText;
-            _runKey.Text = KeyAction(key);
-            _runNote.Text = "Rodar o fluxo não troca o macro do Controle. Na Tela do PC, só uma execução usa o mouse por vez.";
-            _keysChoice.Visible = has;
-            _keysChoice.Switch.Checked = Host.Settings.KeysOverlayPlay;   // its handler: no change, no save
-            FillPaneHeader();
+            if (has)
+            {
+                bool syncing = _syncing;
+                _syncing = true;
+                try { FillSettings(); } finally { _syncing = syncing; }
+                FillPaneHeader();
+            }
             if (_picker.Visible) _picker.BringToFront();
             _msg.Visible = _msgShown;
-            _msgMap.Visible = _msgShown && !_msgGood && _refusedCulprit.Length > 0 && has;
         }
 
         // Workspace commands change only presentation. Do not reload the file
@@ -1599,12 +1464,11 @@ namespace MacroTouch
             _map.RestoreViewport(viewport);
         }
 
-        // Selecting an item is navigation to its own settings, not to the
-        // flow-wide execution options. Only change the tab: the user's folded
-        // or expanded-map state stays intact. Call after ResolveDraft succeeds.
+        // What is chosen on the map shows in the panel; a folded panel stays
+        // folded. Call after ResolveDraft succeeds.
         private void ShowSelectedItemDetails()
         {
-            ChangeWorkspaceLayout(delegate { _paneTab = 1; _paneTabs.SelectedIndex = TabOf(1); });
+            ChangeWorkspaceLayout(delegate { });
             _map.AnnounceSelection(true);
         }
 
@@ -1614,20 +1478,12 @@ namespace MacroTouch
             // moves the toggle (the panel's heading, the map's), which drops it.
             bool inside = _pane.ContainsFocus || _detailsToggle.Focused;
             if (inside) _detailsToggle.Focus();
+            _walkFolded = false;   // (in the preview: from here on it is the person's choice)
             ChangeWorkspaceLayout(delegate { _detailsOpen = !_detailsOpen; });
             if (inside && !_detailsToggle.Focused && _detailsToggle.CanFocus) _detailsToggle.Focus();
         }
 
-        // 3.5.15: ⤢ on the map's heading: the window takes the whole work area
-        // (the choice is kept), or goes back. 3.5.16: the same as □ on the
-        // title bar, for every page but Controle.
-        private void ToggleWide()
-        {
-            if (_flow == null && !Host.FlowsWide) return;
-            SetWide(!Host.FlowsWide);
-        }
-
-        // ⤢ here or □ on the bar: the map keeps its view through the change.
+        // □ on the title bar: the map keeps its view through the change.
         internal void SetWide(bool wide)
         {
             if (Host.FlowsWide == wide) return;
@@ -1637,20 +1493,6 @@ namespace MacroTouch
             Host.SetFlowsWide(wide);
             _map.RestoreViewport(viewport);
             FillPaneHeader();
-        }
-
-        // 3.5.15: Geral (the overview) or Completo (every reaction's card), kept.
-        private void ChangeMapMode()
-        {
-            string mode = _mapMode.SelectedIndex == 1 ? "completo" : "geral";
-            if (Host.Settings.FlowMapMode == mode) return;
-            Host.Settings.FlowMapMode = mode;
-            string error;
-            if (!Host.SaveSettings(out error)) Notice("O modo do mapa vale até fechar o aplicativo. " + error, false);
-            _map.Overview = mode != "completo";
-            _map.Fit();
-            Relayout();
-            _map.Invalidate();
         }
 
         // 3.5.15: the panel's width, dragged at its edge (kept once let go).
@@ -1666,120 +1508,29 @@ namespace MacroTouch
             _map.RestoreViewport(viewport);
         }
 
-        // What the panel's heading says of the selection: its kind (an icon),
-        // its name and where it is; a reaction's order beside it.
-        private void FillPaneHeader()
-        {
-            if (_flow == null) return;
-            var node = CurrentNode;
-            var r = CurrentReaction;
-            string icon;
-            bool order = false;
-            if (_paneTab == 0) { _detailName = _flowName; _detailSummary = "Como rodar o fluxo inteiro"; icon = Icons.Sliders; }
-            else if (MainShown) { _detailName = MainNameNow().Length > 0 ? MainNameNow() : "Macro principal"; _detailSummary = MainKind(); icon = Icons.Play; }
-            else if (node != null) { _detailName = PathTo(node.Id); _detailSummary = NodeKind(node); icon = node.IsWatch ? Icons.Eye : Icons.Flow; }   // where it is: "Enel-Portal › Luta do boss"
-            else if (r != null) { _detailName = _flow.DisplayNameOf(r); _detailSummary = ReactionWhere(r); icon = Icons.Image; order = true; }
-            else { _detailName = "Detalhes"; _detailSummary = "Selecione uma caixa ou uma reação no mapa"; icon = Icons.Info; }
-            if (_editor != null && _paneTab == 1) _detailSummary = "Avançado · rascunho até aplicar";
-            _paneTitle.Text = _detailName;
-            _paneSubtitle.Text = _detailSummary;
-            _tips.SetToolTip(_paneTitle, _detailName);
-            _tips.SetToolTip(_paneSubtitle, _detailSummary);
-            _paneIcon.Icon = icon;
-            _paneIcon.Color = Host.Theme.Accent;
-            _orderUp.Visible = _orderDown.Visible = order && _detailsOpen;
-            if (order)
-            {
-                var at = PlaceOf(r);
-                _orderUp.Enabled = at.Number > 1;
-                _orderDown.Enabled = at.Number < at.Count;
-                _orderUp.AccessibleName = "Subir " + _detailName + " na ordem";
-                _orderDown.AccessibleName = "Descer " + _detailName + " na ordem";
-            }
-            _detailsToggle.Caption = _detailsOpen ? "" : "Detalhes";
-            _detailsToggle.Role = _detailsOpen ? ButtonRole.Ghost : ButtonRole.Neutral;
-            _detailsToggle.AccessibleName = (_detailsOpen ? "Recolher os detalhes" : "Mostrar os detalhes") + " de " + _detailName;
-            _tips.SetToolTip(_detailsToggle, _detailsOpen ? "Recolher o painel (o mapa fica com a largura toda)" : "Mostrar o painel de detalhes");
-            bool wide = Host.FlowsWide;
-            _mapExpand.Icon = wide ? Icons.Shrink : Icons.Expand;
-            _mapExpand.AccessibleName = wide ? "Voltar a janela ao tamanho normal" : "Ampliar a janela para a tela toda";
-            _tips.SetToolTip(_mapExpand, wide ? "Voltar ao tamanho normal" : "Ampliar: a janela usa a tela toda (como o □ da barra; o Controle fica no tamanho dele)");
-            _tips.SetToolTip(_paneTitle, _detailName);
-            _tips.SetToolTip(_paneSubtitle, _detailSummary);
-        }
-
-        private string MainKind()
-        {
-            var m = _main;
-            if (m == null) return string.IsNullOrEmpty(_flow.Main) ? "falta escolher o macro principal" : "o macro principal não está na Biblioteca";
-            return "Início · " + StepsWords(m);
-        }
-
-        private string NodeKind(FlowNode node)
-        {
-            var into = _flow.ReactionInto(node.Id);
-            string way = into == null ? "" : " · após " + _flow.DisplayNameOf(into);
-            if (node.IsWatch) return "Espera" + way + " · sem macro";
-            var m = NodeMacro(node, null);
-            if (string.IsNullOrEmpty(node.Macro)) return "Escolha um macro" + way;
-            if (m == null) return "Macro ausente na Biblioteca" + way;
-            return "Etapa" + way + " · " + StepsWords(m);
-        }
-
-        private string ReactionWhere(Reaction r)
-        {
-            var at = PlaceOf(r);
-            string origin = at.Global ? "No fluxo todo" : at.HereWatch ? "Na espera" : "Em " + (at.Here.Length > 0 ? at.Here : "Início");
-            string order = at.Count > 1 ? "prioridade " + at.Number + " de " + at.Count
-                : at.Global ? "única reação geral" : "única reação local";
-            if (r.Off || r.StallAfterMinutes < 0) return "Desligada · " + origin;
-            return (at.Step > 0 ? "Etapa " + at.Step + " · " : "") + origin + " · " + order;
-        }
-
-        // 3.5.15: ⋯ beside Rodar fluxo: what is done with the flow itself.
-        private void OpenFlowMenu()
-        {
-            if (_moreMenu != null) _moreMenu.Dispose();
-            var t = Host.Theme;
-            var menu = _moreMenu = AppMenu.Create(t);
-            AppMenu.Add(menu, "Listar etapas  ·  Ctrl+L", Icons.Flow, OpenStageList, _flow != null).Name = "stages";
-            if (_flow != null) AppMenu.Add(menu, "Prévia desta etapa  ·  Ctrl+P", Icons.Film, PreviewSelection, _preview.Enabled).Name = "previewstep";
-            AppMenu.Add(menu, "Configurar fluxo", Icons.Sliders, delegate
-            {
-                ChangeWorkspaceLayout(delegate { _detailsOpen = true; _paneTab = 0; _paneTabs.SelectedIndex = TabOf(0); });
-            }, _flow != null).Name = "configure";
-            AppMenu.Add(menu, "Renomear", Icons.Pencil, delegate { BeginRename(); }, _flow != null).Name = "rename";
-            AppMenu.Add(menu, "Novo fluxo", Icons.Plus, delegate { DoNew(); }).Name = "new";
-            AppMenu.Add(menu, "Importar um .mtfluxo…", Icons.Import, delegate { DoImport(); }).Name = "import";
-            AppMenu.Add(menu, "Exportar…", Icons.Export, delegate { if (ResolveDraft()) DoExport(); }, _flow != null).Name = "export";
-            // The way back from ⤢ also when the map (and its heading) is not there: an unreadable flow.
-            if (Host.FlowsWide) AppMenu.Add(menu, "Voltar ao tamanho normal", Icons.Shrink, delegate { ToggleWide(); }).Name = "narrow";
-            AppMenu.Separator(menu);
-            bool draft = _flow != null && string.IsNullOrEmpty(_flow.Main);
-            if (draft) AppMenu.Add(menu, "Continuar configuração", Icons.Play, delegate { if (ResolveDraft()) OpenMainList(); }).Name = "resume";
-            AppMenu.Add(menu, draft ? "Descartar rascunho na Lixeira…" : "Mandar para a Lixeira…", Icons.Trash, delegate { if (ResolveDraft()) DoTrash(); }, _flowPath != null, true).Name = "trash";
-            AppMenu.Show(menu, _flowMore, new Point(_flowMore.Width - menu.PreferredSize.Width, _flowMore.Height + P(4)), t);
-        }
-
         // Native menu semantics expose individual focusable alternatives even
-        // when the painted map is zoomed out. Keep its branch ordering.
+        // when the painted map is zoomed out. In the map's order: each place,
+        // then what it looks for.
         private void OpenStageList()
         {
             if (_flow == null || !ResolveDraft()) return;
             if (_moreMenu != null) _moreMenu.Dispose();
             var menu = _moreMenu = AppMenu.Create(Host.Theme);
             menu.AccessibleName = "Etapas de " + _flowName;
-            AddStage(menu, "Início · " + _map.MainName, Icons.Play, "", false, MainShown);
-            foreach (var row in _map.Rows)
+            var globals = _flow.Reactions.FindAll(x => x.Everywhere);
+            foreach (var g in globals) AddStage(menu, "Em qualquer etapa › " + ReactionLine(g, false), Icons.Image, g.Id, true, _selectReaction == g.Id);
+            if (globals.Count > 0) AppMenu.Separator(menu);
+            foreach (var place in _places.All)
             {
-                string origin = row.Global ? "No fluxo todo" : row.Node == "" ? "No início" : NodeName(_flow.FindNode(row.Node));
-                AddStage(menu, origin + " › " + FlowMap.RowLabel(row), Icons.Image, row.Id, true, _selectReaction == row.Id);
-                if (row.Next != null)
-                    AddStage(menu, "    ↳ " + row.Next.Name + " · " + row.Next.Loop, row.Next.Watch ? Icons.Eye : Icons.Play,
-                        row.Next.Id, false, _selectNode == row.Next.Id);
+                AddStage(menu, _places.Title(place.Id), place.Watch ? Icons.Clock : Icons.Play, place.Id, false,
+                         place.Id.Length == 0 ? MainShown : _selectNode == place.Id);
+                foreach (var r in place.Node == null ? _flow.Reactions.FindAll(x => !x.Everywhere) : place.Node.Reactions)
+                    AddStage(menu, "      " + ReactionLine(r, place.Watch), "", r.Id, true, _selectReaction == r.Id);
             }
-            AppMenu.Show(menu, _map, new Point(P(8), P(30)), Host.Theme);
+            AppMenu.Show(menu, _map, new Point(P(8), P(8)), Host.Theme);
         }
+
+        private string ReactionLine(Reaction r, bool waits) { return _flow.DisplayNameOf(r) + "  ·  " + FlowWords.Line(r, waits, _places); }
 
         private void AddStage(ContextMenuStrip menu, string label, string icon, string id, bool reaction, bool current)
         {
@@ -1793,112 +1544,9 @@ namespace MacroTouch
                 else _map.FocusOn(id, .85);
                 _map.Focus();
             }, true, false, current);
-            item.AccessibleName = label;
-            item.ToolTipText = label;
+            item.AccessibleName = label.Trim();
+            item.ToolTipText = label.Trim();
         }
-
-        // 3.5.15: the recording's chip on the map's heading: open it, or record another.
-        private void OpenRecordingMenu()
-        {
-            if (_rec == null) { DoRecord(); return; }
-            if (_moreMenu != null) _moreMenu.Dispose();
-            var t = Host.Theme;
-            var menu = _moreMenu = AppMenu.Create(t);
-            bool running = _flow != null && Host.FlowIsRunning(_flowPath);
-            AppMenu.Add(menu, "Abrir a gravação", Icons.Film, delegate { DoOpenRecording(null); }).Name = "open";
-            AppMenu.Add(menu, "Gravar outra rodada", Icons.Record, delegate { DoRecord(); }, _main != null && !running).Name = "record";
-            AppMenu.Show(menu, _recButton, new Point(0, _recButton.Height + P(4)), t);
-        }
-
-        // For the tests: the last ⋯ (or chip) menu shown.
-        internal ContextMenuStrip MenuShown { get { return _moreMenu; } }
-
-        private void Say(string text)
-        {
-            _msgGood = false;
-            _refusedCulprit = "";   // 3.5.8: a new message is about something else
-            _msgMap.Visible = false;
-            _msg.Text = text ?? "";
-            _msgShown = !string.IsNullOrEmpty(text);
-            _msg.Visible = _msgShown;
-        }
-
-        private void Tell(string text) { Say(text); Relayout(); }
-
-        // 3.5.8: Rodar fluxo was refused after the page closed (the app's start
-        // said no): said here, with the reaction it is about to be shown on the map.
-        public void Refused(string text, string culprit)
-        {
-            Say(text);
-            _refusedCulprit = culprit ?? "";
-            ShowParts();
-            Relayout();
-        }
-
-        // For the tests.
-        internal string MessageText { get { return _msgShown ? _msg.Text : ""; } }
-        internal bool CulpritShown { get { return _msgMap.Visible; } }
-        internal FlowResultBanner ResultBanner { get { return _result; } }
-        internal IconButton RunButton { get { return _run; } }
-        internal bool CanPutInSlot { get { return _flow != null && _main != null; } }
-        internal FlowMap MapControl { get { return _map; } }
-
-        private void DoRunFlow()
-        {
-            if (_flow == null) return;
-            if (Host.FlowIsRunning(_flowPath)) { Host.StopFlow(); ShowParts(); Relayout(); return; }
-            if (!ResolveDraft()) return;
-            string why;
-            if (!Host.RunFlow(_flowPath, out why) && why != null) Tell(why);
-        }
-
-        private void ShowCulprit()
-        {
-            string id = _refusedCulprit;
-            if (string.IsNullOrEmpty(id) || _flow == null || _flow.FindReaction(id) == null) return;
-            ChooseReaction(id);
-            if (!_detailsOpen) ToggleDetails();
-            _map.FocusOnReaction(id, 0.8);
-        }
-
-        private void CloseResult()
-        {
-            if (_flowPath != null) Host.DismissFlowResult(_flowPath);
-            ShowParts();
-            FillMap();
-            Relayout();
-        }
-
-        // For the app (the recording's window opened from here): said on the
-        // page, where the Controle's status line is out of sight.
-        public void Notice(string text, bool good)
-        {
-            Say(text);
-            _msgGood = good;
-            Relayout();
-        }
-
-        // While a recording asked here waits for BlueStacks: said, and nothing
-        // on the page acts until it starts or is refused (3.3.1). Null: done
-        // (the words go, unless something else was said over them).
-        private string _waiting;
-        public void Waiting(string text)
-        {
-            if (text != null)
-            {
-                _waiting = text;
-                Notice(text, true);
-                Enabled = false;
-                return;
-            }
-            if (_waiting == null) return;
-            bool ours = _msg.Text == _waiting;
-            _waiting = null;
-            Enabled = true;
-            if (ours) Tell(null);
-        }
-
-        internal bool WaitingNow { get { return _waiting != null; } }
 
         // ---- the header's lists: the flows, the main macro, a macro to run ----
 
@@ -1922,8 +1570,8 @@ namespace MacroTouch
             _picker.ActionsOnTop = false;
             _picker.NewLabel = "Novo fluxo";
             _picker.NewIcon = Icons.Plus;
-            _picker.ManageLabel = "Importar um .mtfluxo...";
-            _picker.ManageIcon = Icons.Folder;
+            _picker.ManageLabel = "Importar um fluxo…";
+            _picker.ManageIcon = Icons.Import;
             _picker.ReturnFocus = _title;
             _picker.Open(entries, null, _flowPath, null, "Seus fluxos", new Point(_title.Left + _title.NamePillWidth, _title.Top + _title.NameHeight + P(4)), true, false);
             // Under the title, from its left (a short name put the list at the page's edge).
@@ -1933,17 +1581,17 @@ namespace MacroTouch
 
         private string FlowListSub(LibraryEntry e)
         {
-            if (e.Broken) return "arquivo ilegível";
-            string rec = " · sem gravação";
+            if (e.Broken) return "Arquivo ilegível";
+            var f = EntryOf(e.Path);
+            string rec = "";
             try
             {
-                var f = EntryOf(e.Path);
                 var r = f == null ? null : RoundRecordings.Open(f.Recording);
-                if (r != null) rec = " · gravação de " + MainForm.TakeClock(r.DurationMs);
-                if (f != null && string.IsNullOrEmpty(f.Main)) rec += " · rascunho sem macro principal";
+                if (r != null) rec = " · fotos de uma rodada";
             }
-            catch { rec = " · gravação indisponível"; }
-            return (e.Reactions == 1 ? "1 reação" : e.Reactions + " reações") + rec;
+            catch { rec = " · fotos da rodada ilegíveis"; }
+            string app = f != null && string.IsNullOrEmpty(f.Main) ? "Falta o macro que começa" : e.AppName.Length > 0 ? e.AppName : e.IsDesktop ? "Tela do PC" : "BlueStacks";
+            return app + " · " + (e.Reactions == 0 ? "nenhuma reação" : e.Reactions == 1 ? "1 reação" : e.Reactions + " reações") + rec;
         }
 
         private void OpenMainList()
@@ -1959,7 +1607,7 @@ namespace MacroTouch
             _pickerFor = creating ? "new" : "main";
             ResetPickerLabels();
             // 3.5.2: a new one recorded from here, on top (as a branch's list).
-            _picker.NewLabel = "Gravar um macro novo";
+            _picker.NewLabel = "Gravar um macro novo…";
             _picker.NewIcon = Icons.Record;
             _picker.ActionsOnTop = true;
             _picker.EntryUnavailable = delegate(LibraryEntry e)
@@ -1968,8 +1616,11 @@ namespace MacroTouch
             };
             _picker.ReturnFocus = creating ? (_flows.Count == 0 ? _emptyNew : _new) : MainShown ? (Control)_nodeCard : _map;
             var main = creating ? null : FlowLibrary.MacroPath(_flow.Main);
-            Point anchor = creating && _flows.Count == 0 ? new Point(Content.Width - PadX, Header.Bottom) : MapTopRight();
-            _picker.Open(all, "recording", main, null, creating ? "Escolha o macro inicial" : "Macro principal", anchor, true, false);
+            // 3.6: for a new flow, under the button that asks for it.
+            var by = !creating ? null : _flows.Count == 0 ? _emptyNew : _new;
+            var from = by == null || by.Parent == Content ? Point.Empty : by.Parent.Location;
+            _picker.Open(all, "recording", main, null, "Qual macro começa o fluxo?", by == null ? MapTopRight() : new Point(from.X + by.Right, from.Y + by.Bottom + P(4)), true, false);
+            if (by != null) _picker.Left = Math.Max(PadX, Math.Min(from.X + by.Left, Content.Width - PadX - _picker.Width));
             KeepPickerInside();
         }
 
@@ -1986,8 +1637,8 @@ namespace MacroTouch
             _picker.Room = new Rectangle(0, ceiling, Content.Width, Math.Max(1, foot - ceiling));   // 3.5.19: a flow opened in it
         }
 
-        // Where the lists over the map open: below its heading, on the right.
-        private Point MapTopRight() { return new Point(_map.Right - P(8), _map.Top + P(32)); }
+        // Where the lists over the map open: at its top, on the right.
+        private Point MapTopRight() { return new Point(_map.Right - P(8), _map.Top + P(8)); }
 
         private void ResetPickerLabels()
         {
@@ -2021,7 +1672,7 @@ namespace MacroTouch
             try { chosen = Macro.Load(e.Path); }
             catch { chosen = null; }
             if (chosen == null || chosen.IsEmpty || chosen.IsAutoClick)
-            { Tell("Escolha um macro com comandos disponível na Biblioteca."); return; }
+            { Tell("Escolha na Biblioteca um macro que tenha passos."); return; }
             if (chosen.IsDesktop && (!chosen.IsBound || chosen.CoordinateMode != "client"))
             { Tell("Escolha um macro gravado na janela do jogo. Gravações antigas com posições da tela não servem para fluxos."); return; }
             string mainFile = forWhat == "new" || forWhat == "main" || _flow == null ? "" : _flow.Main;
@@ -2035,11 +1686,11 @@ namespace MacroTouch
                 string clash = MainClash(_flow, chosen);
                 if (clash != null && Host.Ask(new ChoiceSpec
                     {
-                        Context = "Fluxos" + (!string.IsNullOrEmpty(_flow.Name) ? " · " + _flow.Name : ""),
-                        Title = "Trocar o macro principal?",
+                        Context = AskContext,
+                        Title = "Trocar o macro da etapa 1?",
                         ObjectName = Path.GetFileNameWithoutExtension(e.Path),
                         ObjectIcon = Icons.Swap,
-                        Message = "Com ele como principal, " + clash + " Enquanto isso, o fluxo não começa.",
+                        Message = "Com ele na etapa 1, " + clash + " Enquanto isso, o fluxo não começa.",
                         Buttons = new[] { "Cancelar", "Trocar mesmo assim" },
                         Roles = new[] { ButtonRole.Neutral, ButtonRole.Accent }
                     }) != 1) return;
@@ -2109,10 +1760,10 @@ namespace MacroTouch
             _pickerFor = forWhat;
             _pickFor = forId;
             ResetPickerLabels();
-            _picker.NewLabel = "Gravar um macro novo";
+            _picker.NewLabel = "Gravar um macro novo…";
             _picker.NewIcon = Icons.Record;
-            _picker.AutoLabel = "Esperar a próxima reação (nenhum macro)";
-            _picker.AutoIcon = Icons.Eye;
+            _picker.AutoLabel = "Nenhum, só esperar a próxima tela";
+            _picker.AutoIcon = Icons.Clock;
             _picker.ActionsOnTop = true;   // the plan: "no alto"
             _picker.ReturnFocus = returnTo;
             _picker.EntryUnavailable = delegate(LibraryEntry e) { return WrongTarget(e, main); };
@@ -2120,12 +1771,13 @@ namespace MacroTouch
             KeepPickerInside();
         }
 
-        // "Trocar o macro", on a branch's card.
+        // The macro's field, on a stage's card (none runs on the way a stall opens).
         private void OpenNodeList()
         {
             var node = CurrentNode;
             if (node == null) return;
-            OpenBranchList("node", node.Id, node.IsWatch ? null : FlowLibrary.MacroPath(node.Macro), _nodeCard, "Macro desta ramificação");
+            if (FlowScope.InRecovery(_flow, node.Id)) { Tell("Durante a recuperação ele só olha e clica. Nenhum macro roda."); return; }
+            OpenBranchList("node", node.Id, node.IsWatch ? null : FlowLibrary.MacroPath(node.Macro), _nodeCard, "Qual macro roda nesta etapa?");
         }
 
         // ---- changes: read the file again, change, save --------------------------
@@ -2191,10 +1843,9 @@ namespace MacroTouch
             int minutes = _minutes.Value;
             if (Change(delegate(Flow f) { f.LoopMode = time ? "time" : "infinite"; if (time) f.MaxMinutes = minutes; }))
             {
-                _minutes.Visible = _minUnit.Visible = time;
                 _map.MainLoop = MainLoopWords(_flow);
                 _map.Invalidate();
-                Relayout();
+                _stateParts = StateParts(_flow);
             }
             else if (_flow != null)
             {
@@ -2203,16 +1854,17 @@ namespace MacroTouch
                 {
                     _loop.SelectedIndex = _flow.LoopMode == "time" ? 1 : 0;
                     _minutes.Value = Math.Max(1, Math.Min(_minutes.Maximum, _flow.MaxMinutes));
-                    _minutes.Visible = _minUnit.Visible = _loop.SelectedIndex == 1;
                 }
                 finally { _syncing = false; }
-                Relayout();
             }
+            ShowParts();
+            Relayout();
         }
 
         private void ChangeRecoveries()
         {
             int wanted = _recoveries.Value;
+            _recoveries.Suffix = wanted == 1 ? " vez" : " vezes";
             if (Change(delegate(Flow f) { f.MaxRecoveries = wanted; })) return;
             _syncing = true;
             try { _recoveries.Value = _flow == null ? 2 : _flow.MaxRecoveries; }
@@ -2226,6 +1878,7 @@ namespace MacroTouch
             if (_flow == null || _flow.FindReaction(id) == null) return;
             var viewport = _map.CaptureViewport();
             if (_selectReaction != id || _selectNode != null || MainShown) _detailBody.Offset = 0;
+            _none = false;
             _selectReaction = id;
             _selectNode = null;
             _selectMain = false;
@@ -2257,7 +1910,7 @@ namespace MacroTouch
             }
         }
 
-        // 3.5.15: Precisão, from its menu on the card (the Avançado has the stepper).
+        // 3.5.15: how alike it has to be, from its menu on the card.
         private void ChangeMinScore(int score)
         {
             var r = CurrentReaction;
@@ -2280,13 +1933,13 @@ namespace MacroTouch
                 _pickFor = r.Id;
                 ResetPickerLabels();
                 // 3.5.2: a macro recorded for it, on top (the reaction changes only when it exists).
-                _picker.NewLabel = "Gravar um macro novo";
+                _picker.NewLabel = "Gravar um macro novo…";
                 _picker.NewIcon = Icons.Record;
                 _picker.ActionsOnTop = true;
                 _picker.ReturnFocus = _card.ActControl;
                 _picker.EntryUnavailable = delegate(LibraryEntry e) { return WrongTarget(e, main); };
                 _picker.Open(all, main != null && main.IsDesktop ? "desktop" : "emulator", FlowLibrary.MacroPath(r.Macro), null,
-                             "Macro que a reação roda", MapTopRight(), true, false);
+                             "Qual macro ela roda?", MapTopRight(), true, false);
                 KeepPickerInside();
                 return;
             }
@@ -2315,7 +1968,7 @@ namespace MacroTouch
                 string limit = r.Next == null ? CannotBranch(id) : null;
                 if (limit != null) { Tell(limit); FillCard(); return; }
                 OpenBranchList("switch", id, r.Next != null && !r.Next.IsWatch ? FlowLibrary.MacroPath(r.Next.Macro) : null,
-                               _card.ThenControl, "Passa para qual macro");
+                               _card.VerbControl, "Avançar para qual macro?");
                 return;
             }
             string backTo = "";
@@ -2343,23 +1996,55 @@ namespace MacroTouch
             return Fits(f);
         }
 
-        // "O Luta do boss e as 2 reações dele saem deste fluxo": asked before a
-        // branch leaves the flow. True: go on.
+        // What leaves the flow with a place: "com as 2 reações dela: Carta e Vitória."
+        private string WithIts(FlowNode node)
+        {
+            var names = BranchNames(node, false);
+            return names.Count == 0 ? "." : " com " + (names.Count == 1 ? "a reação dela" : "as " + names.Count + " reações dela") + ": " + JoinE(names) + ".";
+        }
+
+        // The reactions of a place and of all after it (and, asked, the
+        // places' macros too, first).
+        private List<string> BranchNames(FlowNode node, bool places)
+        {
+            var names = new List<string>();
+            if (node == null) return names;
+            var f = new Flow();
+            f.Reactions.AddRange(node.Reactions);
+            if (places)
+            {
+                if (!node.IsWatch) names.Add(NodeName(node));
+                foreach (var n in f.AllNodes()) if (!n.IsWatch) names.Add(NodeName(n));
+            }
+            foreach (var r in f.AllReactions()) names.Add(_flow.DisplayNameOf(r));
+            return names;
+        }
+
+        // "Carta, Vitória e Derrota"; many: the first ones and how many more.
+        private static string JoinE(List<string> names)
+        {
+            const int most = 5;
+            var said = names.Count <= most + 1 ? names : new List<string>(names.GetRange(0, most)) { "mais " + (names.Count - most) };
+            return said.Count == 1 ? said[0] : string.Join(", ", said.GetRange(0, said.Count - 1).ToArray()) + " e " + said[said.Count - 1];
+        }
+
+        private const string UndoBrings = " Desfazer traz tudo de volta.";
+
+        // Asked before what comes after a reaction leaves the flow with its
+        // new Depois. True: go on.
         private bool AskDropBranch(Reaction r)
         {
             var node = r.Next;
-            int n = CountBranch(node);
-            string mine = node.IsWatch || string.IsNullOrEmpty(node.Macro) ? "dela" : "dele";
-            string what = node.IsWatch ? "A espera pela próxima reação" : string.IsNullOrEmpty(node.Macro) ? "A ramificação sem macro" : "O " + NodeName(node);
-            string message = what + (n == 0 ? " sai deste fluxo." : " e " + (n == 1 ? "a reação " + mine : "as " + n + " reações " + mine) + " saem deste fluxo.")
-                           + (node.IsWatch || string.IsNullOrEmpty(node.Macro) ? "" : " O macro continua na Biblioteca.") + " **Não tem volta.**";
+            bool wait = node.IsWatch;
+            string name = _flow.DisplayNameOf(r);
             return Host.Ask(new ChoiceSpec
             {
-                Context = "Fluxos" + (_flow != null && !string.IsNullOrEmpty(_flow.Name) ? " · " + _flow.Name : ""),
-                Title = "Tirar a ramificação?",
-                ObjectName = PathTo(node.Id),
-                ObjectIcon = Icons.Flow,
-                Message = message,
+                Context = AskContext,
+                Title = wait ? "Tirar esta espera do fluxo?" : "Tirar esta etapa do fluxo?",
+                ObjectName = _places.Title(node.Id),
+                ObjectIcon = wait ? Icons.Clock : Icons.Play,
+                Message = name + " deixa de avançar, então " + (wait ? "a espera" : "a etapa " + _places.NumberOf(node.Id)) + " sai" + WithIts(node) +
+                          (wait || string.IsNullOrEmpty(node.Macro) ? "" : " O macro continua na Biblioteca.") + UndoBrings,
                 Buttons = new[] { "Cancelar", "Tirar do fluxo" },
                 Roles = new[] { ButtonRole.Neutral, ButtonRole.Danger },
                 ButtonIcons = new[] { "", Icons.Trash }
@@ -2376,7 +2061,7 @@ namespace MacroTouch
         {
             if (_flow == null || (part != "main" && string.IsNullOrEmpty(id))) return;
             var main = MainMacro();
-            if (main == null && part != "main") { Tell("Escolha o macro principal antes: ele diz em que jogo gravar."); return; }
+            if (main == null && part != "main") { Tell("Escolha antes o macro da etapa 1: ele diz em que jogo gravar."); return; }
             var target = new FlowRecordTarget
             {
                 FlowPath = _flowPath,
@@ -2386,7 +2071,7 @@ namespace MacroTouch
                 KindFromSlot = main == null,   // a flow without a main: the Controle's kind
                 Pending = pending
             };
-            if (part == "main") target.What = "principal";
+            if (part == "main") target.What = "etapa 1";
             else if (part == "node")
             {
                 var node = _flow.FindNode(id);
@@ -2451,7 +2136,7 @@ namespace MacroTouch
                 }
                 var n = r.Next;
                 if (r.Then != "switch" || n == null || n.IsWatch || string.IsNullOrEmpty(n.Macro)) continue;
-                string branch = ClashOf(n.Macro, main, NodeName(n) + " (ramificação)");
+                string branch = ClashOf(n.Macro, main, NodeName(n) + " (etapa)");
                 if (branch != null) { count++; if (said.Count < 2) said.Add(branch); }
             }
             if (count == 0) return null;
@@ -2476,15 +2161,39 @@ namespace MacroTouch
             if (!Host.EditMacroFile(r.Macro, _flowPath, null, r.Id, out why) && why != null) Tell(why);
         }
 
-        // "Remover a ramificação", on its card: the reaction that passed to it
-        // continues instead (asked first).
+        // "Tirar esta etapa", on its card: the reaction that led to it stays,
+        // and goes nowhere. One with reactions may lose only its macro: it
+        // becomes a wait, and keeps them.
         private void DoRemoveBranch()
         {
             var node = CurrentNode;
-            if (node == null) return;
-            var into = _flow.ReactionInto(node.Id);
-            if (into == null || !AskDropBranch(into)) return;
-            var id = into.Id;
+            var into = node == null ? null : _flow.ReactionInto(node.Id);
+            if (into == null) return;
+            bool wait = node.IsWatch, keeps = !wait && node.Reactions.Count > 0;
+            string id = into.Id, nodeId = node.Id;
+            var buttons = new List<string> { "Cancelar" };
+            if (keeps) buttons.Add("Tirar só o macro");
+            buttons.Add(wait ? "Tirar a espera" : "Tirar a etapa");
+            int answer = Host.Ask(new ChoiceSpec
+            {
+                Context = AskContext,
+                Title = wait ? "Tirar esta espera?" : "Tirar esta etapa?",
+                ObjectName = _places.Title(nodeId),
+                ObjectIcon = wait ? Icons.Clock : Icons.Play,
+                Message = "Sai do fluxo" + WithIts(node) + (wait || string.IsNullOrEmpty(node.Macro) ? "" : " O macro continua na Biblioteca.") + "\n" +
+                          _flow.DisplayNameOf(into) + " continua, mas deixa de avançar." +
+                          (keeps ? " Para guardar as reações daqui, tire só o macro: ele passa a esperar por elas." : "") + UndoBrings,
+                Buttons = buttons.ToArray(),
+                Roles = keeps ? new[] { ButtonRole.Neutral, ButtonRole.Neutral, ButtonRole.Danger } : new[] { ButtonRole.Neutral, ButtonRole.Danger },
+                ButtonIcons = keeps ? new[] { "", Icons.Clock, Icons.Trash } : new[] { "", Icons.Trash }
+            });
+            if (keeps && answer == 1)
+            {
+                SetNodeMacro(nodeId, true, "");
+                if (CurrentNode != null && CurrentNode.IsWatch) Notice("Agora ele só espera ali. As reações continuam.", true);
+                return;
+            }
+            if (answer != buttons.Count - 1) return;
             if (Change(delegate(Flow f)
             {
                 var x = f.FindReaction(id);
@@ -2492,6 +2201,7 @@ namespace MacroTouch
                 x.Then = "continue";
                 x.BackTo = "";
                 x.Next = null;
+                x.StallAfterMinutes = 0;   // with nowhere to go, it recovers nothing
             }))
             {
                 _selectNode = null;
@@ -2541,22 +2251,23 @@ namespace MacroTouch
             PickInitial(true);
         }
 
+        // 3.6: asked from the Biblioteca.
+        internal void StartNew() { DoNew(); }
+
         private void CreateNewFlow(string initialFile)
         {
             if (initialFile == null && Host.Ask(new ChoiceSpec
             {
                 Context = "Novo fluxo",
-                Title = "Criar um rascunho e gravar?",
-                Message = "O rascunho ficará em Fluxos mesmo se você cancelar a gravação. Você pode escolher o macro inicial depois ou enviar o rascunho para a Lixeira.",
+                Title = "Criar o fluxo e gravar?",
+                Message = "O fluxo fica criado mesmo se você cancelar a gravação. Dá para escolher o primeiro macro depois, ou mandar o fluxo para a Lixeira.",
                 Buttons = new[] { "Cancelar", "Criar e gravar" },
                 Roles = new[] { ButtonRole.Neutral, ButtonRole.Accent }
             }) != 1) return;
             try
             {
-                var path = FlowLibrary.Save(new Flow { Main = initialFile ?? "" }, "Meu fluxo");
+                var path = FlowLibrary.Save(new Flow { Main = initialFile ?? "" }, _flows.Count == 0 ? "Meu primeiro fluxo" : "Meu fluxo");
                 if (!ReadFlowList()) return;
-                _paneTab = 1;
-                _paneTabs.SelectedIndex = TabOf(1);
                 Select(path, null);
                 if (initialFile == null && Same(path, _flowPath)) DoRecordForBranch("main", "");
             }
@@ -2575,7 +2286,7 @@ namespace MacroTouch
                     Title = "Mandar para a Lixeira?",
                     ObjectName = name,
                     ObjectIcon = Icons.Flow,
-                    Message = "Ele sai da lista de fluxos e vai para a pasta **Fluxos\\Lixeira**: para trazer de volta, é só tirá-lo de lá. Os macros que ele usa continuam na Biblioteca.",
+                    Message = "Só o fluxo sai. Os macros e as fotos dele continuam guardados. Na Lixeira ele não é apagado de vez: dá para restaurar, em Biblioteca.",
                     Buttons = new[] { "Cancelar", "Mandar para a Lixeira" },
                     Roles = new[] { ButtonRole.Neutral, ButtonRole.Danger },
                     ButtonIcons = new[] { "", Icons.Trash }
@@ -2594,14 +2305,6 @@ namespace MacroTouch
             if (!Host.UseFlow(_flowPath, out why)) Tell(why);
         }
 
-        private void DoRehearse()
-        {
-            if (!ResolveDraft()) return;
-            if (_flow == null) return;
-            string why;
-            if (!Host.Rehearse(_flowPath, out why) && why != null) Tell(why);
-        }
-
         private void DoRecord(string target = null, string expectedAfter = null)
         {
             if (!ResolveDraft()) return;
@@ -2610,66 +2313,198 @@ namespace MacroTouch
             if (!Host.RecordRound(_flowPath, out why, target, expectedAfter) && why != null) Tell(why);
         }
 
-        private void AddFromRecording(string nodeId, string expectedAfter)
+        // What a screen taught to a recovery is, among the ones asked for.
+        private static bool Teaches(string teach) { return teach == "way" || teach == "start"; }
+
+        // The photos of the round (a round photographed first when there are
+        // none), opened on what is asked for; "Tirar uma foto agora" there
+        // comes back to the game's screen for the same place.
+        private void AddFromRecording(string nodeId, string expectedAfter, string afterId = null, bool everywhere = false, string teach = "")
         {
-            string target = (expectedAfter != null ? RecordingViewer.StepTarget : "") + (nodeId ?? "");
-            if (_rec == null) DoRecord(target, expectedAfter);
-            else Host.OpenRecording(_flowPath, null, target, -1, expectedAfter);
+            string target = (teach == "stage" ? RecordingViewer.StageTarget : RecordingViewer.NewTarget) +
+                            (afterId != null ? RecordingViewer.AfterTarget + afterId : everywhere ? RecordingViewer.GlobalPlace
+                          : Teaches(teach) ? (teach == "start" ? RecordingViewer.StartTarget : RecordingViewer.WayTarget) + nodeId
+                          : (expectedAfter != null ? RecordingViewer.StepTarget : "") + (nodeId ?? ""));
+            string path = _flowPath;
+            _liveInstead = delegate
+            {
+                if (!IsDisposed && _flow != null && Same(path, _flowPath)) AddLiveAt(nodeId, expectedAfter != null, afterId, everywhere, teach);
+            };
+            if (_rec == null) { DoRecord(target, expectedAfter); return; }
+            _teaching = Teaches(teach);
+            try { Host.OpenRecording(_flowPath, null, target, -1, expectedAfter); }
+            finally { _teaching = false; }
+        }
+
+        // 3.6: what "Tirar uma foto agora" does, once the photos' window is gone.
+        private Action _liveInstead;
+        internal void CaptureInstead()
+        {
+            var live = _liveInstead;
+            _liveInstead = null;
+            if (live == null) return;
+            if (IsHandleCreated) BeginInvoke(live); else live();
         }
 
         private void DoOpenRecording(string reactionId)
         {
             if (!ResolveDraft()) return;
             if (_flow == null) return;
+            _stageHad = null;
             // 3.5.5: a new one goes to the line's end, when it has one.
             if (reactionId == null) Host.OpenRecording(_flowPath, null, RecordingViewer.LineTarget + TargetNode());
             else Host.OpenRecording(_flowPath, reactionId);
         }
 
-        // The map and the inspector offer the same two sources. Carry the
-        // clicked branch through the menu, independently of the inspector.
-        private void OpenMapAdd(string nodeId)
+        // Its macro says which game to look at: nothing comes before it.
+        private bool NeedsMain()
         {
-            if (!ResolveDraft() || _flow == null) return;
-            string why = CannotAddTo(_flow, nodeId);
+            if (!string.IsNullOrEmpty(_flow.Main)) return false;
+            Tell("Escolha primeiro o macro que começa o fluxo: ele diz em que jogo olhar.");
+            return true;
+        }
+
+        // 3.6: "Próxima etapa", under a stage with nothing after it yet, or
+        // after a reaction that stays there.
+        private void DoNextStage(string nodeId, string afterId)
+        {
+            if (!_map.Overview) { if (afterId != null) DoAddNextStep(); else DoAddReaction(nodeId); return; }
+            if (!ResolveDraft() || _flow == null || NeedsMain()) return;
+            _stageHad = null;
+            var node = afterId != null ? null : _flow.FindNode(nodeId);
+            // A wait with nothing to look for: what it comes after decides.
+            var after = afterId != null ? _flow.FindReaction(afterId) : node != null && node.IsWatch && node.Reactions.Count == 0 ? _flow.ReactionInto(node.Id) : null;
+            string place = after != null ? _flow.NodeOf(after.Id) ?? "" : nodeId ?? "";
+            if (FlowScope.InRecovery(_flow, after != null && after.Next != null ? after.Next.Id : place))
+            { Tell("Durante a recuperação nenhum macro roda: use Nova reação."); return; }
+            string why = after != null ? CannotFollow(_flow, after.Id) : CannotAddTo(_flow, place) ?? CannotStage(place);
             if (why != null) { Tell(why); return; }
-            bool end = _nextStep > 0 && _line.EndAfter == null && _line.EndNode == nodeId;
-            if (end && HandledAsAfterStep(_line)) return;
-            ShowCaptureSources(nodeId, end);
+            if (after != null)
+            {
+                int c = AskWhatFollows(after);
+                if (c == 2) { OpenBranchList("after", after.Id, null, _map, "Qual macro roda em seguida?"); return; }
+                if (c != 1) return;
+            }
+            _stagePath = _flowPath;
+            _stageHad = new HashSet<string>();
+            foreach (var r in _flow.AllReactions()) _stageHad.Add(r.Id);
+            AddFromPhoto(place, false, after == null ? null : after.Id, false, "stage");
         }
 
-        private void ShowCaptureSources(string nodeId, bool append)
+        // Another stage after this place would pass a limit (null: it fits).
+        private string CannotStage(string nodeId)
         {
-            if (_moreMenu != null) _moreMenu.Dispose();
-            string path = _flowPath;
-            string expectedAfter = !append ? null : _line.EndAfter == null ? "" : _line.EndAfter.Id;
-            var menu = _moreMenu = AppMenu.Create(Host.Theme);
-            NodeCard.PopulateAddMenu(menu, _rec != null, delegate
-            {
-                if (_flow == null || !Same(path, _flowPath)) return;
-                AddFromRecording(nodeId, expectedAfter);
-            }, delegate
-            {
-                if (_flow != null && Same(path, _flowPath)) AddLiveAt(nodeId, append);
-            });
-            var at = _map.KeyboardOnScreen;
-            AppMenu.Show(menu, _map, new Point(Math.Max(0, Math.Min(_map.Width, (int)at.Left)),
-                Math.Max(0, Math.Min(_map.Height, (int)at.Bottom))), Host.Theme);
+            if (_flow.AllNodes().Count >= Flow.MaxNodes) return "O fluxo já tem " + Flow.MaxNodes + " etapas e esperas, o máximo.";
+            return _flow.LevelOf(nodeId) + 1 > Flow.MaxDepth ? "O caminho já tem " + Flow.MaxDepth + " etapas e esperas em seguida, o máximo." : null;
         }
 
-        // "Nova reação" on the card: from the recording, or record one first.
-        // 3.5: the one of a branch (its "new" row, its card) puts it there.
+        // 1 another screen, 2 a macro right away, anything else nothing.
+        private int AskWhatFollows(Reaction after)
+        {
+            return Host.Ask(new ChoiceSpec
+            {
+                Context = "Fluxos" + (!string.IsNullOrEmpty(_flow.Name) ? " · " + _flow.Name : ""),
+                Title = "O que vem depois?",
+                ObjectName = "Depois de " + _flow.DisplayNameOf(after),
+                ObjectIcon = Icons.Next,
+                Message = "**Outra tela:** ele espera ela aparecer e só então roda o próximo macro.\n" +
+                          "**Um macro, logo em seguida:** roda uma vez, " + WaitWords(AfterStepWaitMs) + " depois, sem esperar outra tela.",
+                Buttons = new[] { "Cancelar", "Outra tela", "Um macro, logo em seguida" },
+                Roles = new[] { ButtonRole.Neutral, ButtonRole.Neutral, ButtonRole.Accent },
+                ButtonIcons = new[] { "", Icons.Photo, Icons.Play }
+            });
+        }
+
+        // "Próxima etapa" asks for the screen first. Its reaction made (here,
+        // or back from the recording's window), the macro that runs after it
+        // is asked for. Closing the list leaves the reaction as it is.
+        private string _stagePath;
+        private HashSet<string> _stageHad;   // the reactions there were (null: nothing asked)
+
+        private void FollowStage()
+        {
+            if (_stageHad == null || _flow == null) return;
+            if (!Same(_stagePath, _flowPath)) { _stageHad = null; return; }
+            var made = _flow.AllReactions().FindAll(r => !_stageHad.Contains(r.Id));
+            if (made.Count == 0) return;   // the recording may still come
+            _stageHad = null;
+            if (made.Count > 1 || made[0].Then != "continue" || made[0].Everywhere || CannotBranch(made[0].Id) != null) return;
+            string id = made[0].Id;
+            Action ask = delegate
+            {
+                if (IsDisposed || _flow == null || _flow.FindReaction(id) == null) return;
+                ChooseReaction(id);
+                if (_selectReaction == id) OpenBranchList("switch", id, null, _map, "Qual macro roda depois?");
+            };
+            // The page may still be opening: once it is laid out.
+            if (IsHandleCreated) BeginInvoke(ask); else ask();
+        }
+
+        // 3.6: the "+" of the ones that count in any stage.
+        private void DoAddAnywhere()
+        {
+            if (!ResolveDraft() || _flow == null || NeedsMain()) return;
+            _stageHad = null;
+            string why = CannotAddGlobal(_flow);
+            if (why != null) { Tell(why); return; }
+            AddFromPhoto("", false, null, true);
+        }
+
+        // 3.6: a click on the map itself: nothing chosen, the panel shows the
+        // flow's own settings.
+        private void ChooseNothing()
+        {
+            if (_flow == null || (_selectReaction == null && _selectNode == null && !_selectMain) || !ResolveDraft()) return;
+            var viewport = _map.CaptureViewport();
+            _none = true;
+            _selectReaction = null;
+            _selectNode = null;
+            _selectMain = false;
+            _map.Selected = _map.SelectedNode = null;
+            _map.MainSelected = false;
+            _map.Invalidate();
+            FillCard();
+            ShowParts();
+            Relayout();
+            _map.RestoreViewport(viewport);
+        }
+
+        // 3.6: a new one starts from a photo of the game: with photos of a
+        // round, straight on them (one taken now is a button away there);
+        // without, which of the two ways to have one. `teach`: a screen of a
+        // recovery ("way": one to close, "start": the one that says it is
+        // back), or "stage": the one the next stage waits for.
+        private void AddFromPhoto(string nodeId, bool append, string afterId = null, bool everywhere = false, string teach = "")
+        {
+            string expectedAfter = !append ? null : _line.EndAfter == null ? "" : _line.EndAfter.Id;
+            int from = _rec != null ? 2 : Host.Ask(new ChoiceSpec
+            {
+                Context = "Fluxos" + (!string.IsNullOrEmpty(_flow.Name) ? " · " + _flow.Name : ""),
+                Title = "De onde vem a foto do jogo?",
+                Message = "Ele compara essa foto com a tela do jogo.\n\n" +
+                          "**Fotografar uma rodada:** uma rodada inteira em fotos. Depois é só apontar as telas que importam.\n" +
+                          "**Tirar uma foto só:** deixe a tela certa aparecer no jogo e congele.",
+                Buttons = new[] { "Cancelar", "Tirar uma foto só", "Fotografar uma rodada" },
+                Roles = new[] { ButtonRole.Neutral, ButtonRole.Neutral, ButtonRole.Accent },
+                ButtonIcons = new[] { "", Icons.Photo, Icons.Film }
+            });
+            if (from == 1) AddLiveAt(nodeId, append, afterId, everywhere, teach);
+            else if (from == 2) AddFromRecording(nodeId, expectedAfter, afterId, everywhere, teach);
+        }
+
+        // Nova reação: beside a stage (or a wait) on the map, and in its panel.
         private void DoAddReaction(string nodeId)
         {
             if (!ResolveDraft()) return;
-            if (_flow == null) return;
+            if (_flow == null || NeedsMain()) return;
+            _stageHad = null;
             string why = CannotAddTo(_flow, nodeId);
             if (why != null) { Tell(why); return; }
             // 3.5.5: the box where the line ends makes its next step there.
-            var line = _flow.Line(true);
-            bool end = _nextStep > 0 && line.EndAfter == null && line.EndNode != null && line.EndNode == (nodeId ?? "");
-            if (end && HandledAsAfterStep(line)) return;   // 3.5.9: by a screen, or right after the last step
-            AddFromRecording(nodeId, end ? "" : null);
+            bool end = _nextStep > 0 && _line.EndAfter == null && _line.EndNode != null && _line.EndNode == (nodeId ?? "");
+            // (3.6: what may come right after a reaction is under "Próxima etapa".)
+            if (end && !_map.Overview && HandledAsAfterStep(_line)) return;   // 3.5.9: by a screen, or right after the last step
+            AddFromPhoto(nodeId, end);
         }
 
         // 3.5.5: "+ Próximo passo" on the map, in front of the last step: the
@@ -2683,7 +2518,7 @@ namespace MacroTouch
             var line = _flow.Line(true);
             if (HandledAsAfterStep(line)) return;   // 3.5.9: by a screen, or right after the last step
             string near = line.EndNode ?? (line.EndAfter != null ? _flow.NodeOf(line.EndAfter.Id) ?? "" : "");
-            ShowCaptureSources(near, true);
+            AddFromPhoto(near, true);
         }
 
         // 3.5.9: where the next step can come right after the last one, asks how
@@ -2700,7 +2535,7 @@ namespace MacroTouch
                 Title = "Como o passo " + (n + 1) + " começa?",
                 ObjectName = FlowMap.NextStepText(n + 1),
                 ObjectIcon = Icons.Plus,
-                Message = "**Por uma tela:** capture a imagem no jogo ou escolha na gravação. O fluxo espera a imagem e age quando ela aparece.\n" +
+                Message = "**Por uma tela:** tire a foto do jogo ou escolha nas fotos da rodada. O fluxo espera a imagem e age quando ela aparece.\n" +
                           "**Logo depois do passo " + n + ":** um macro roda sozinho depois do passo " + n + ", sem olhar a tela. Antes, ele espera " +
                           WaitWords(AfterStepWaitMs) + " (você muda no cartão dele).",
                 Buttons = new[] { "Cancelar", "Por uma tela", "Logo depois" },
@@ -2732,8 +2567,8 @@ namespace MacroTouch
             string nodeId = null, reason;
             if (!Change(delegate(Flow f)
             {
-                var x = AfterStep(f, f.Line(true));
-                if (x == null || x.Id != stepId) return "O caminho mudou. Confira o último passo e escolha novamente.";
+                var x = f.FindReaction(stepId);
+                if (!OpenEnded(x)) return "O caminho mudou. Confira o que vem depois e escolha outra vez.";
                 var node = x.Then == "switch" && x.Next != null ? x.Next : new FlowNode();
                 node.Kind = "macro";
                 node.Macro = file;
@@ -2753,13 +2588,34 @@ namespace MacroTouch
             ShowSelectedItemDetails();
         }
 
-        // "Escolher na gravação" on the card (or "Gravar uma rodada" without one).
-        private void DoPick()
+        // "Escolher nas fotos da rodada" on the card (or "Fotografar uma
+        // rodada" without them). 3.6: `points`: where it clicks, not its photo.
+        private void DoPick(bool points)
         {
             var r = CurrentReaction;
             if (r == null) return;
-            if (_rec != null) Host.OpenRecording(_flowPath, r.Id, "", ShownImage());   // 3.5.2: of several, the one on show
+            if (_rec != null) Host.OpenRecording(_flowPath, r.Id, points ? RecordingViewer.PointsTarget : "", ShownImage());   // 3.5.2: of several, the one on show
             else DoRecord();
+        }
+
+        // One more photo: from the round's when there are some.
+        private void DoAddPhoto()
+        {
+            var r = CurrentReaction;
+            if (r == null) return;
+            if (_rec == null) { DoCaptureLive(true); return; }
+            string id = r.Id;
+            _liveInstead = delegate { if (!IsDisposed && CurrentReaction != null && CurrentReaction.Id == id) DoCaptureLive(true); };
+            Host.OpenRecording(_flowPath, id, RecordingViewer.MoreTarget);
+        }
+
+        // 3.5.2: said, and the new picture shown (it looked as if nothing happened).
+        internal void SayPhotoAdded(string id)
+        {
+            var x = _flow == null ? null : _flow.FindReaction(id);
+            if (x == null || x.Images.Count < 2) return;
+            _card.ShowPicture(x.Images.Count - 1);
+            Notice(_flow.DisplayNameOf(x) + " agora tem " + x.Images.Count + " fotos: ela age quando qualquer uma aparecer.", true);
         }
 
         private void DoExport()
@@ -2801,8 +2657,8 @@ namespace MacroTouch
                     Context = "Fluxos · Exportar",
                     Title = "Revisou as imagens que vai compartilhar?",
                     ObjectName = name, ObjectIcon = Icons.Export,
-                    Message = imageSummary + "\r\n\r\nOs recortes, imagens de busca e fotos escolhidas podem conter informações pessoais. As gravações inteiras e fotos de ensaio rejeitadas ficam neste PC." +
-                              (missing.Count == 0 ? "" : "\r\n\r\nFaltam " + missing.Count + " macros na Biblioteca. O arquivo será incompleto."),
+                    Message = imageSummary + "\r\n\r\nOs recortes, imagens de busca e fotos escolhidas podem conter informações pessoais. As fotos da rodada e as dos testes ficam neste PC." +
+                              (missing.Count == 0 ? "" : "\r\n\r\n" + (missing.Count == 1 ? "Falta 1 macro" : "Faltam " + missing.Count + " macros") + " na Biblioteca. O arquivo será incompleto."),
                     Buttons = new[] { "Cancelar", "Exportar" },
                     Roles = new[] { ButtonRole.Neutral, ButtonRole.Accent }
                 }) != 1) return null;
@@ -2810,7 +2666,7 @@ namespace MacroTouch
                 var names = new List<string>();
                 foreach (var m in missing) names.Add(Path.GetFileNameWithoutExtension(m));
                 return missing.Count == 0
-                    ? "Exportado com os macros que ele usa (" + f.MacroNames().Count + "). Quem importar recebe tudo junto; a gravação fica neste PC."
+                    ? "Exportado com os macros que ele usa (" + f.MacroNames().Count + "). Quem importar recebe tudo junto; as fotos da rodada ficam neste PC."
                     : "Exportado sem " + string.Join(", ", names.ToArray()) + " (não está na Biblioteca). Quem importar recebe o resto do fluxo e o aviso do que faltou.";
             }
             catch (Exception ex) { failed = true; return "Não consegui exportar: " + ex.Message; }
@@ -2840,7 +2696,7 @@ namespace MacroTouch
                 if (result.MacrosAdded > 0) sb.Append(" ").Append(result.MacrosAdded).Append(result.MacrosAdded == 1 ? " macro novo na Biblioteca." : " macros novos na Biblioteca.");
                 if (result.MacrosSame > 0) sb.Append(" ").Append(result.MacrosSame).Append(result.MacrosSame == 1 ? " já estava aqui." : " já estavam aqui.");
                 if (result.Renamed.Count > 0) sb.Append(" Com outro nome (já havia um diferente): ").Append(string.Join(", ", result.Renamed.ToArray())).Append(".");
-                sb.Append(" Ensaie antes de deixar sozinho: as imagens vieram de outro computador.");
+                sb.Append(" Teste no jogo antes de deixar sozinho: as imagens vieram de outro computador.");
                 Tell(sb.ToString());
                 if (result.Missing.Count > 0 && Host.Ask(new ChoiceSpec
                     {
@@ -2946,108 +2802,29 @@ namespace MacroTouch
         // MacroField's (the names no longer cut to the box here).
         internal const string RecordNewItem = MacroField.RecordItem;
 
-        private Reaction Edit(Reaction r, int number, ReactionPlace at)
+        // A new one from the game's screen now: the second way (the first is
+        // the photos of the round). 3.6: `afterId`: right after that reaction,
+        // in the wait it leads to; `everywhere`: it counts in any stage.
+        private void AddLiveAt(string target, bool append, string afterId = null, bool everywhere = false, string teach = "")
         {
-            if (EditReactionForTests != null) return EditReactionForTests(r);
-            var main = _flow != null ? _flow.Main : "";
-            List<LibraryEntry> macros;
-            if (!EditorMacros(out macros)) return null;
-            using (var f = new ReactionForm(Host.Theme, Host.Settings, number, r, macros,
-                       delegate(CaptureRequest req, out string why)
-                       {
-                           if (string.IsNullOrEmpty(main)) { why = "Escolha o macro principal antes: ele diz em que jogo capturar."; return null; }
-                           return Host.CaptureOver(main, req, out why);
-                       },
-                       delegate(out string why)
-                       {
-                           if (string.IsNullOrEmpty(main)) { why = "Escolha o macro principal antes: ele diz em que jogo olhar."; return null; }
-                           return Host.GameViewOf(main, out why);
-                       },
-                       ExtrasFor(at)))
-            {
-                var owner = Host.Window;
-                if (owner != null)
-                {
-                    var wa = Screen.FromControl(owner).WorkingArea;
-                    f.StartPosition = FormStartPosition.Manual;
-                    f.Location = new Point(Math.Max(wa.Left, Math.Min(wa.Right - f.Width, owner.Left + (owner.Width - f.Width) / 2)),
-                                           Math.Max(wa.Top, Math.Min(wa.Bottom - f.Height, owner.Top + (owner.Height - f.Height) / 2)));
-                }
-                return f.ShowDialog(owner) == DialogResult.OK ? f.Result : null;
-            }
-        }
-
-        // What the reaction's window gets to know about this flow (3.3.3): its
-        // name, its main macro, and its recording (the photo a reaction was
-        // cut from, and "Escolher na gravação", which comes back to the window).
-        private ReactionFormExtras ExtrasFor(ReactionPlace at)
-        {
-            var main = MainMacro();
-            var rec = _rec;
-            string path = _flowPath;
-            return new ReactionFormExtras
-            {
-                FlowName = _flow != null && !string.IsNullOrEmpty(_flow.Name) ? _flow.Name
-                         : string.IsNullOrEmpty(path) ? "" : Path.GetFileNameWithoutExtension(path),
-                MainName = main == null ? "" : main.Name,
-                Place = at,
-                MainKind = main == null ? "" : main.IsDesktop ? "desktop" : "emulator",
-                FlowPath = path ?? "",
-                HasRecording = rec != null && rec.Shots.Count > 0,
-                Photo = delegate(Reaction x)
-                {
-                    if (rec == null || x == null || x.SourceRecording != rec.Id || x.SourceMs < 0 || rec.Shots.Count == 0) return null;
-                    try { return rec.LoadPixels(rec.ShotAt(x.SourceMs)); } catch { return null; }
-                },
-                Pick = delegate(Reaction working, IWin32Window owner, out string why)
-                {
-                    if (string.IsNullOrEmpty(path)) { why = "Este fluxo ainda não foi salvo: não há gravação para escolher."; return null; }
-                    return Host.PickInRecording(path, working, owner, out why);
-                }
-            };
-        }
-
-        // "Nova reação no jogo": the live capture, the second way (the first
-        // is the recording).
-        // 3.5: in the chosen branch (or the chosen reaction's), numbered there.
-        private void DoNewReaction()
-        {
-            if (!ResolveDraft()) return;
-            if (_flow == null) return;
-            AddLiveAt(TargetNode(), false);
-        }
-
-        private void AddLiveAt(string target, bool append)
-        {
-            string full = append ? CannotAddAtLineEnd(_flow) : CannotAddTo(_flow, target);
+            string full = afterId != null ? CannotFollow(_flow, afterId) : everywhere ? CannotAddGlobal(_flow) : append ? CannotAddAtLineEnd(_flow) : CannotAddTo(_flow, target);
             if (full != null) { Tell(full); return; }
-            if (string.IsNullOrEmpty(_flow.Main)) { Tell("Escolha o macro principal antes: ele diz em que jogo capturar as telas."); return; }
-            int number = append ? _line.Steps.Count + 1 : (target.Length == 0 ? _flow.Reactions.FindAll(x => !x.Everywhere).Count : _flow.FindNode(target).Reactions.Count) + 1;
-            var r = new Reaction { Name = NewReactionName(_flow, append ? "Passo " : "Reação ", number) };
-            var at = new ReactionPlace { Number = number, Count = number };
-            if (target.Length == 0) at.Here = MainNameNow();
-            else
-            {
-                HereOf(_flow.FindNode(target), at);
-                at.Path = PathTo(target);
-                string main = MainNameNow();
-                foreach (var id in _flow.NodesBefore(target))
-                    at.Backs.Add(new KeyValuePair<string, string>(id, id.Length == 0 ? (main.Length > 0 ? main : "principal") : NodeName(_flow.FindNode(id))));
-            }
-            if (append && _line.EndAfter != null)
-            {
-                at.HereWatch = true;
-                at.Backs.Add(new KeyValuePair<string, string>(target, at.Here));
-                at.Here = "";
-            }
-            var made = Edit(Clone(r), number, at);   // r stays as it was (what a refused part goes back to)
+            if (NeedsMain()) return;
+            int number = afterId != null ? 1 : everywhere ? _flow.Reactions.FindAll(x => x.Everywhere).Count + 1
+                       : append ? _line.Steps.Count + 1 : (target.Length == 0 ? _flow.Reactions.FindAll(x => !x.Everywhere).Count : _flow.FindNode(target).Reactions.Count) + 1;
+            var r = new Reaction { Name = NewReactionName(_flow, "Reação ", number), Everywhere = everywhere };
+            string place = afterId != null ? "depois de " + _flow.DisplayNameOf(_flow.FindReaction(afterId)) : everywhere ? "vale em qualquer etapa"
+                         : teach == "start" ? "a tela do começo" : teach == "way" ? "uma tela para fechar" : "na " + _places.Short(target);
+            bool recordNew = false;
+            var made = EditReactionForTests != null ? EditReactionForTests(Clone(r)) : CaptureNew(r, place, teach, FlowScope.InRecovery(_flow, target), out recordNew);
             if (made == null) return;
             if (string.IsNullOrWhiteSpace(made.Name)) made.Name = r.Name;   // 3.5.16 (S1): never saved empty
             string said;
             if (SaveEdit(made, r, delegate(Flow f, Reaction x)
             {
                 var list = f.ReactionsOf(target);
-                if (list == null) return "Essa ramificação não está mais no fluxo.";
+                if (list == null) return "Essa etapa não está mais no fluxo.";
+                if (afterId != null && !x.Everywhere) return PutAfter(f, afterId, x) ?? Fits(f);
                 if (append && !x.Everywhere)
                 {
                     if (!SameRoute(_line, f.Line(true)))
@@ -3057,23 +2834,77 @@ namespace MacroTouch
                     if (!f.AddAtLineEnd(x)) return "Não há uma próxima etapa disponível aqui.";
                     return Fits(f);
                 }
-                string why = CannotAddTo(f, target);
+                string why = everywhere && x.Everywhere ? CannotAddGlobal(f) : CannotAddTo(f, target);
                 if (why != null) return why;
-                // "Vale no fluxo todo": in the main's list, with the globals.
+                // One of any stage: in the main's list, with the others like it.
                 if (x.Everywhere) f.Reactions.Add(x);
                 else f.AddBeside(target, x);   // 3.5.6: the line keeps its end
                 return Fits(f);
             }, out said))
             {
-                _selectNode = null;   // the new one's card, as in the main
-                _selectMain = false;
-                Refresh(made.Id);
+                string stay = Teaches(teach) && _options != null ? _options.ReactionId : null;
+                if (stay != null) Refresh(stay);   // the recovery goes on being taught
+                else
+                {
+                    _selectNode = null;   // the new one's card, as in the main
+                    _selectMain = false;
+                    Refresh(made.Id);
+                }
+                if (recordNew && _flow != null && _flow.FindReaction(made.Id) != null) DoRecordForBranch("act", made.Id);
             }
             if (said != null) Tell(said);
         }
 
-        // 3.5: what the Avançado made, saved even when a part of it would pass
-        // a limit: its "Vale no fluxo todo", or its Depois, goes back to what
+        // A reaction's screen taken from the game now: its cut, then what to do
+        // when it appears. The rest is on its card. `recordNew`: its macro is
+        // recorded next. Null: cancelled, or refused (and said).
+        private Reaction CaptureNew(Reaction r, string place, string teach, bool recovery, out bool recordNew)
+        {
+            recordNew = false;
+            bool looks = teach == "start" || teach == "stage";   // only looked at
+            bool choose = teach.Length == 0 && !recovery;
+            List<LibraryEntry> options = null;
+            if (choose && !EditorMacros(out options)) return null;
+            var req = new CaptureRequest
+            {
+                Title = "Nova reação · " + place,
+                Owner = "Nova reação",
+                Purpose = place,
+                What = teach == "start" ? "a tela do começo" : "a tela que ela deve reconhecer",
+                Looker = "a reação",
+                WantClicks = !looks,
+                ChooseAct = choose,
+                OfferRecordNew = choose,
+                Act = "clicks",
+                Macros = options,
+                FlowPath = _flowPath ?? "",
+                MaxClicks = choose ? Flow.MaxClicks : 1
+            };
+            string why = null;
+            var res = CaptureForTests != null ? CaptureForTests(req) : Host.CaptureOver(_flow.Main, req, out why);
+            if (res == null) { if (why != null) Tell(why); return null; }
+            var image = ReactionForm.ImageFrom(res.Frame, res.Cut, out why);
+            if (image == null) { Tell(why); return null; }
+            var made = Clone(r);
+            made.Id = r.Id;
+            made.Images = new List<ReactionImage> { image };
+            made.Act = looks ? "none" : res.Act == "macro" || res.Act == "none" ? res.Act : "clicks";
+            made.Macro = made.Act == "macro" ? res.Macro ?? "" : "";
+            if (res.RecordNew) { made.Act = "macro"; made.Macro = ""; recordNew = true; }
+            made.Clicks = new List<ReactionClick>();
+            if (made.Act == "clicks" && res.Clicks != null)
+            {
+                foreach (var p in res.Clicks) made.Clicks.Add(new ReactionClick { X = p.X, Y = p.Y, DelayAfterMs = 800 });
+                made.ClickRefW = res.Frame.Width;
+                made.ClickRefH = res.Frame.Height;
+            }
+            // The start's screen is only looked at: the flow is back at its first stage.
+            if (teach == "start") { made.Then = "back"; made.BackTo = ""; }
+            return made;
+        }
+
+        // 3.5: what Mais opções made, saved even when a part of it would pass
+        // a limit: its "Vale em qualquer etapa", or its Depois, goes back to what
         // it was (and that is said), never the whole edit. `put` places the
         // reaction in the flow read again; `before`, as it was. `said`: what
         // to tell (null: nothing).
@@ -3098,7 +2929,7 @@ namespace MacroTouch
                 if (t) { x.Then = before.Then; x.BackTo = before.BackTo; x.Next = before.Next == null ? null : Clone(before).Next; }
                 return x;
             };
-            string globalWords = before.Everywhere ? "ela continua valendo no fluxo todo" : "ela não passou a valer no fluxo todo";
+            string globalWords = before.Everywhere ? "ela continua valendo em qualquer etapa" : "ela não passou a valer em qualquer etapa";
             if (global) tries.Add(new KeyValuePair<string, Reaction>(globalWords, back(true, false)));
             if (then) tries.Add(new KeyValuePair<string, Reaction>("o Depois dela ficou como estava", back(false, true)));
             if (global && then) tries.Add(new KeyValuePair<string, Reaction>(globalWords + " e o Depois dela ficou como estava", back(true, true)));
@@ -3124,59 +2955,11 @@ namespace MacroTouch
             return JsonCanon.Same(ser, a, b);   // by value: the text can change its keys' order
         }
 
-        // "Avançado": the reaction's whole editor (where it looks, how alike,
-        // its pictures, switched off). 3.5: its Depois (a branch that leaves
-        // is asked about first) and "Vale no fluxo todo" (a global lives in
-        // the main's list; one no longer global stays there, the main's own).
-        private void DoEditReaction()
-        {
-            var r = CurrentReaction;
-            if (r == null) return;
-            if (_editor != null && _editorId == r.Id) { ChangeWorkspaceLayout(delegate { _detailsOpen = true; _paneTab = 1; _paneTabs.SelectedIndex = TabOf(1); }); return; }
-            if (!ResolveDraft()) return;
-            if (EditReactionForTests != null)
-            {
-                var made = Edit(Clone(r), PlaceOf(r).Number, PlaceOf(r));
-                string note;
-                if (made != null && ApplyReactionEdit(made, r, out note)) { Refresh(r.Id); if (note != null) Tell(note); }
-                return;
-            }
-            string main = _flow.Main;
-            List<LibraryEntry> macros;
-            if (!EditorMacros(out macros)) return;
-            _editorId = r.Id; _editorFlow = _flowPath; _editorBefore = Clone(r);
-            _editor = new ReactionEditor(Host.Theme, Host.Settings, PlaceOf(r).Number, r, macros,
-                delegate(CaptureRequest req, out string why)
-                {
-                    if (string.IsNullOrEmpty(main)) { why = "Escolha o macro principal antes: ele diz em que jogo capturar."; return null; }
-                    return Host.CaptureOver(main, req, out why);
-                },
-                delegate(out string why)
-                {
-                    if (string.IsNullOrEmpty(main)) { why = "Escolha o macro principal antes: ele diz em que jogo olhar."; return null; }
-                    return Host.GameViewOf(main, out why);
-                }, ExtrasFor(PlaceOf(r)));
-            _pane.Controls.Add(_editor);
-            _editor.Accepted += delegate(Reaction made)
-            {
-                if (!Same(_editorFlow, _flowPath)) { Tell("O fluxo mudou. Cancele este rascunho e abra a reação novamente."); return; }
-                string id = _editorId;
-                string note;
-                if (!ApplyReactionEdit(made, _editorBefore, out note)) return;
-                DropEditor();
-                Refresh(id);
-                if (note != null) Tell(note);
-            };
-            _editor.Cancelled += delegate { DropEditor(); ChangeWorkspaceLayout(delegate { }); };
-            Host.Theme.Apply(_editor);
-            ChangeWorkspaceLayout(delegate { _detailsOpen = true; _paneTab = 1; _paneTabs.SelectedIndex = TabOf(1); });
-            _editor.Focus();
-        }
-
         // Commit the same editor in a dialog or in the inspector. Re-read the
         // file at the save boundary: a long-lived draft must not overwrite an
         // edit made by another window. Existing branch-limit checks still apply.
-        private bool ApplyReactionEdit(Reaction made, Reaction before, out string said)
+        // `most`: the flow's limit of recoveries, changed with it (0: as it was).
+        private bool ApplyReactionEdit(Reaction made, Reaction before, int most, out string said)
         {
             said = null;
             string id = before.Id;
@@ -3184,7 +2967,7 @@ namespace MacroTouch
             try { disk = Flow.Load(_flowPath).FindReaction(id); }
             catch (Exception ex) { Tell("Não consegui reler o fluxo: " + ex.Message); return false; }
             if (disk == null || !Same(disk, before))
-            { Tell("Esta reação mudou ou saiu do fluxo. Cancele o rascunho e abra-a novamente; nada foi sobrescrito."); return false; }
+            { Tell("Esta reação mudou ou saiu do fluxo. Cancele o rascunho e abra-a outra vez; nada foi sobrescrito."); return false; }
             made.Id = id;
             // 3.5.16 (S1): an emptied name keeps the one it had (never saved empty).
             if (string.IsNullOrWhiteSpace(made.Name)) made.Name = string.IsNullOrWhiteSpace(before.Name) ? NewReactionName(_flow, "Reação ", PlaceOf(before).Number) : before.Name;
@@ -3192,6 +2975,7 @@ namespace MacroTouch
             {
                 made.Then = disk.Then; made.BackTo = disk.BackTo; made.Next = disk.Next;
             }
+            int mended = 0;
             bool saved = SaveEdit(made, before, delegate(Flow f, Reaction x)
             {
                 var old = f.FindReaction(id);
@@ -3203,59 +2987,34 @@ namespace MacroTouch
                 int i = list.IndexOf(old);
                 if (x.Everywhere && nodeId.Length > 0) { list.RemoveAt(i); f.Reactions.Add(x); }
                 else list[i] = x;
+                // What is after it went back to places no longer on its way.
+                mended = x.Everywhere != before.Everywhere ? f.MendBacks() : 0;
+                if (most > 0) f.MaxRecoveries = most;
                 return Fits(f);
             }, out said);
             if (!saved && said != null) Tell(said);
+            if (saved && mended > 0)
+                said = (said == null ? "" : said + " ") + (mended == 1 ? "Uma reação passou" : mended + " reações passaram") +
+                       " a voltar para a etapa 1: o destino de antes ficou fora do caminho.";
             return saved;
         }
 
-        private void DropEditor(bool refresh = true)
-        {
-            if (_editor == null) return;
-            var old = _editor; _editor = null;
-            _editorId = _editorFlow = null; _editorBefore = null;
-            _pane.Controls.Remove(old); old.Dispose();
-            if (refresh && !IsDisposed && !Disposing) { ShowParts(); Relayout(); }
-        }
-
-        // Folding or changing tabs never discards this draft. Leaving its
-        // item/page is explicit; a refused Apply keeps the editor and the file.
-        private bool ResolveDraft()
-        {
-            if (_editor == null) return true;
-            _editor.CommitEdits();
-            if (!_editor.HasChanges) { DropEditor(); return true; }
-            int answer = Host.Ask(new ChoiceSpec
-            {
-                Context = "Fluxos · Detalhes",
-                Title = "O que fazer com o rascunho?",
-                ObjectName = _editor.Working.Name,
-                ObjectIcon = Icons.Flow,
-                Message = "Os ajustes do Avançado ainda não foram salvos. Recolher o painel mantém o rascunho; sair deste item precisa de uma escolha.",
-                Buttons = new[] { "Aplicar", "Descartar rascunho", "Continuar editando" },
-                Roles = new[] { ButtonRole.Accent, ButtonRole.Neutral, ButtonRole.Neutral }
-            });
-            if (answer == 1) { DropEditor(); return true; }
-            if (answer == 0) { _editor.Apply(); return _editor == null; }
-            return false;
-        }
-
-        // "Capturar no jogo" (a new picture, and the clicks for a reaction
-        // that clicks) or "Mais uma imagem" (one more picture, same answer).
+        // A new picture, taken from the game now (and the clicks, for a reaction
+        // that clicks), or one more picture for the same answer.
         private void DoCaptureLive(bool more)
         {
             var r = CurrentReaction;
             if (r == null || _flow == null) return;
-            if (string.IsNullOrEmpty(_flow.Main)) { Tell("Escolha o macro principal antes: ele diz em que jogo capturar."); return; }
+            if (string.IsNullOrEmpty(_flow.Main)) { Tell("Escolha antes o macro da etapa 1: ele diz em que jogo fotografar."); return; }
             string name = _flow.DisplayNameOf(r);
             int shown = more ? -1 : ShownImage();   // 3.5.2: of several, the one on show is replaced
             List<LibraryEntry> options = null;
             if (!more && !EditorMacros(out options)) return;
             var req = new CaptureRequest
             {
-                Title = (more ? "Mais uma imagem · " : shown >= 0 ? "Trocar a imagem " + (shown + 1) + " · " : "Capturar no jogo · ") + name,
+                Title = (more ? "Mais uma foto · " : shown >= 0 ? "Trocar a foto " + (shown + 1) + " · " : "Trocar a foto · ") + name,
                 Owner = name,
-                Purpose = more ? "mais uma imagem, do jogo" : shown >= 0 ? "a imagem " + (shown + 1) + " de " + r.Images.Count + ", do jogo" : "imagem nova, do jogo",
+                Purpose = more ? "mais uma foto, do jogo" : shown >= 0 ? "a foto " + (shown + 1) + " de " + r.Images.Count + ", do jogo" : "foto nova, do jogo",
                 What = "a tela de " + name,
                 Looker = "a reação",
                 // 3.5.1: the last step is its Ação (clicks, a macro, nothing), as
@@ -3336,153 +3095,161 @@ namespace MacroTouch
             }))
             {
                 Refresh(id);   // first: reading the page again clears the message
-                if (full) Tell(name + " já tem " + Flow.MaxImagesPerReaction + " imagens. Troque uma em Avançado.");
-                else if (more)
-                {
-                    // 3.5.2: said, and the new picture shown (it looked as if nothing happened).
-                    var x = _flow == null ? null : _flow.FindReaction(id);
-                    if (x != null && x.Images.Count > 1)
-                    {
-                        _card.ShowPicture(x.Images.Count - 1);
-                        Notice(name + " agora tem " + x.Images.Count + " imagens: age quando qualquer uma aparecer. Clique na foto para ver cada uma; no Avançado dá para trocar ou remover uma.", true);
-                    }
-                }
-                else if (replacedOne) Notice("A imagem " + (shown + 1) + " de " + name + " foi trocada por uma do jogo, agora. As outras continuam.", true);
+                if (full) Tell(name + " já tem " + Flow.MaxImagesPerReaction + " fotos, o máximo. Troque ou tire uma delas.");
+                else if (more) SayPhotoAdded(id);
+                else if (replacedOne) Notice("A foto " + (shown + 1) + " de " + name + " foi trocada por uma do jogo, agora. As outras continuam.", true);
             }
         }
 
-        // ↑ and ↓: within its own list (the globals among themselves, the
-        // main's own, a branch's); the order is the priority.
-        private void DoMoveReaction(int by)
+        // 3.6: one of several pictures leaves: the one on show.
+        private void DoDropImage()
         {
             var r = CurrentReaction;
-            if (r == null) return;
-            var id = r.Id;
+            int at = _card.PreviewShown;
+            if (r == null || r.Images.Count < 2 || at < 0) return;
+            string name = _flow.DisplayNameOf(r);
+            ChangeCardReaction(r.Id, delegate(Reaction x)
+            {
+                if (x.Images.Count < 2 || at >= x.Images.Count) return;
+                x.Images.RemoveAt(at);
+                if (at == 0) { x.SourceRecording = ""; x.SourceMs = -1; }   // the round's photo was the first one's
+                x.ClearCheck();
+            });
+            var now = _flow == null ? null : _flow.FindReaction(r.Id);
+            if (now != null && now.Images.Count < r.Images.Count)
+                Notice("A foto saiu de " + name + ". " + (now.Images.Count == 1 ? "Agora ela procura só uma." : "As outras continuam."), true);
+        }
+
+        // Within its own list (the globals among themselves, the first stage's
+        // own, another place's); the order is the priority. `by`: the places it
+        // moves (int.MinValue: to the front); `chosen`: the reaction to show
+        // then (null: the stage on show stays).
+        private void MoveReaction(string id, int by, string chosen)
+        {
             if (Change(delegate(Flow f)
             {
                 var x = f.FindReaction(id);
                 string nodeId = x == null ? null : f.NodeOf(id);
                 if (nodeId == null) return;
                 var list = f.ReactionsOf(nodeId);
-                // Its neighbour in its group (the globals and the main's own share a list).
-                int at = list.IndexOf(x), to = -1;
-                for (int i = at + by; i >= 0 && i < list.Count; i += by)
-                    if (nodeId.Length > 0 || list[i].Everywhere == x.Everywhere) { to = i; break; }
-                if (to < 0) return;
-                list[at] = list[to];
-                list[to] = x;
+                // Its neighbour in its group (the globals and the first stage's own share a list).
+                int step = by < 0 ? -1 : 1;
+                do
+                {
+                    int at = list.IndexOf(x), to = -1;
+                    for (int i = at + step; i >= 0 && i < list.Count; i += step)
+                        if (nodeId.Length > 0 || list[i].Everywhere == x.Everywhere) { to = i; break; }
+                    if (to < 0) return;
+                    list[at] = list[to];
+                    list[to] = x;
+                } while (by == int.MinValue);
             }))
-                Refresh(id);
+                Refresh(chosen);
         }
 
         private void DoRemoveReaction()
         {
             var r = CurrentReaction;
             if (r == null) return;
-            int i = CurrentIndex;
-            int inBranch = CountBranch(r.Next);
-            string branch = r.Next == null ? ""
-                          : " e com a ramificação à frente dela (" + NodeName(r.Next) + (inBranch == 0 ? "" : inBranch == 1 ? ", com 1 reação" : ", com " + inBranch + " reações") + ")";
-            // 3.5.2: the reaction as its card shows it (its picture, its name and
-            // where it is), not an icon of a photo.
-            Pixels photo = null;
-            int ms = r.SourceMs;
-            if (_rec != null && r.SourceRecording == _rec.Id && ms >= 0 && _rec.Shots.Count > 0)
-                try { photo = _rec.LoadPixels(_rec.ShotAt(ms)); } catch { photo = null; }
+            string id = r.Id, name = _flow.DisplayNameOf(r), nodeId = _flow.NodeOf(id) ?? "";
+            var after = BranchNames(r.Next, true);
             if (Host.Ask(new ChoiceSpec
                 {
-                    Context = "Fluxos" + (_flow != null && !string.IsNullOrEmpty(_flow.Name) ? " · " + _flow.Name : ""),
-                    Title = "Remover a reação?",
-                    ObjectName = _flow.DisplayNameOf(r),
+                    Context = AskContext,
+                    Title = "Tirar " + name + "?",
+                    ObjectName = name,
                     ObjectIcon = Icons.Photo,
-                    ObjectView = new ReactionSummary(r, photo, ms, _flow.DisplayNameOf(r), PlaceWords(PlaceOf(r))),
-                    Message = "Ela sai deste fluxo, com a imagem dela" + branch + ". **Não tem volta.**",
-                    Buttons = new[] { "Cancelar", "Remover a reação" },
+                    ObjectView = ViewOf(r),
+                    Message = (after.Count == 0 ? "Só ela sai. O resto do fluxo fica igual."
+                             : "Vai junto o que vem depois dela: " + JoinE(after) + ". Os macros continuam na Biblioteca.") + UndoBrings,
+                    Buttons = new[] { "Cancelar", "Tirar a reação" },
                     Roles = new[] { ButtonRole.Neutral, ButtonRole.Danger },
                     ButtonIcons = new[] { "", Icons.Trash }
                 }) != 1) return;
-            var id = r.Id;
-            // Chosen next: its neighbour in its group, or the reaction that
-            // passes to its branch, or the first on the map.
+            // Chosen next: its neighbour in its group, or the stage it was in.
             var group = GroupOf(_flow, r);
             int k = group.IndexOf(r);
             string next = group.Count > 1 ? group[k + 1 < group.Count ? k + 1 : k - 1].Id : null;
-            if (next == null)
-            {
-                var into = _flow.ReactionInto(_flow.NodeOf(id) ?? "");
-                if (into != null) next = into.Id;
-            }
             if (Change(delegate(Flow f)
             {
                 var list = f.ReactionsOf(f.NodeOf(id) ?? "");
                 if (list != null) list.RemoveAll(x => x.Id == id);
             }))
+            {
+                if (next == null && !r.Everywhere)
+                {
+                    if (nodeId.Length > 0) _selectNode = nodeId; else _selectMain = true;
+                    _selectReaction = null;
+                }
                 Refresh(next);
+            }
         }
 
-        // 3.5.5: "Fim da linha" on the card: a copy of the reaction as the line's
-        // next step (it stays where it is), or the reaction itself taken there
-        // (one that is no step). Each is tried on a copy of the flow first: the
-        // question says the step it becomes, or why not.
+        // The reaction as its card shows it (its photo, its name and where it
+        // is), for a question about it.
+        private Control ViewOf(Reaction r)
+        {
+            Pixels photo = null;
+            int ms = r.SourceMs;
+            if (_rec != null && r.SourceRecording == _rec.Id && ms >= 0 && _rec.Shots.Count > 0)
+                try { photo = _rec.LoadPixels(_rec.ShotAt(ms)); } catch { photo = null; }
+            return new ReactionSummary(r, photo, ms, _flow.DisplayNameOf(r), PlaceWords(PlaceOf(r)));
+        }
+
+        // 3.5.5: "Pôr no fim da linha", in the card's ⋯: a copy of the reaction
+        // as the line's next step (it stays where it is), or the reaction itself
+        // taken there (one that opens no way). Each is tried on a copy of the
+        // flow first: the question says what it comes after, or why not.
         private void DoToLineEnd()
         {
             var r = CurrentReaction;
             if (r == null || _flow == null) return;
-            string id = r.Id;
-            int i = CurrentIndex;
+            string id = r.Id, name = _flow.DisplayNameOf(r);
             string copyWhy, moveWhy, copyAfter, moveAfter;
             int copyAt = TryLineEnd(id, false, out copyWhy, out copyAfter), moveAt = TryLineEnd(id, true, out moveWhy, out moveAfter);
-            if (copyAt == 0 && moveAt == 0) { Tell("Não dá para pôr no fim da linha: " + Reason(copyWhy)); return; }
+            if (copyAt == 0 && moveAt == 0) { Tell("Não dá para usar no fim do caminho: " + Reason(copyWhy)); return; }
             // Where it goes, as the line will be (taking it from its place may make the line).
             string after = copyAt > 0 ? copyAfter : moveAfter;
-            var said = new List<string> { after.Length == 0 ? "Ela vira o primeiro passo da linha." : "O fim da linha é depois do " + after + "." };
-            if (copyAt > 0) said.Add("**Copiar** deixa esta onde está e põe uma cópia como passo " + copyAt + ".");
-            if (moveAt > 0) said.Add("**Levar** tira esta daqui e a põe como passo " + moveAt + ".");
-            else said.Add("Levar não dá: " + Reason(moveWhy));
-            if (after.Length > 0) said.Add("O passo novo espera a tela do anterior sair antes de agir.");
+            string said = (after.Length == 0 ? "Ela vira a primeira reação do caminho." : "Ela passa a vir depois de " + after + ": o fluxo espera por ela antes de seguir.") + "\n" +
+                          (copyAt == 0 ? "**Levar** tira esta daqui." : moveAt > 0 ? "**Copiar** deixa esta onde está. **Levar** tira daqui."
+                                       : "**Copiar** deixa esta onde está. Levar não dá: " + Reason(moveWhy));
             var buttons = new List<string> { "Cancelar" };
             var roles = new List<ButtonRole> { ButtonRole.Neutral };
             var icons = new List<string> { "" };
             if (moveAt > 0) { buttons.Add("Levar"); roles.Add(copyAt > 0 ? ButtonRole.Neutral : ButtonRole.Accent); icons.Add(Icons.Right); }
             if (copyAt > 0) { buttons.Add("Copiar"); roles.Add(ButtonRole.Accent); icons.Add(Icons.Copy); }
-            Pixels photo = null;
-            int ms = r.SourceMs;
-            if (_rec != null && r.SourceRecording == _rec.Id && ms >= 0 && _rec.Shots.Count > 0)
-                try { photo = _rec.LoadPixels(_rec.ShotAt(ms)); } catch { photo = null; }
             int c = Host.Ask(new ChoiceSpec
             {
-                Context = "Fluxos" + (!string.IsNullOrEmpty(_flow.Name) ? " · " + _flow.Name : ""),
-                Title = "Pôr no fim da linha?",
-                ObjectName = _flow.DisplayNameOf(r),
+                Context = AskContext,
+                Title = "Usar " + name + " no fim do caminho?",
+                ObjectName = name,
                 ObjectIcon = Icons.Photo,
-                ObjectView = new ReactionSummary(r, photo, ms, _flow.DisplayNameOf(r), PlaceWords(PlaceOf(r))),
-                Message = string.Join(" ", said.ToArray()),
+                ObjectView = ViewOf(r),
+                Message = said,
                 Buttons = buttons.ToArray(),
                 Roles = roles.ToArray(),
                 ButtonIcons = icons.ToArray()
             });
             if (c < 1 || c >= buttons.Count) return;
             bool move = buttons[c] == "Levar";
-            string made = null;
-            int number = 0;
-            string refused;
+            string made = null, refused;
             if (Change(delegate(Flow f)
             {
                 Reaction put;
                 string why = PutAtLineEnd(f, id, move, out put);
-                if (why == null) { made = put.Id; number = f.Line(true).NumberOf(put); }
+                if (why == null) made = put.Id;
                 return why;
             }, out refused))
             {
                 Refresh(made);
-                Notice((move ? "Levada" : "Copiada") + ": agora é o passo " + number + " da linha. Ensaie o fluxo antes de deixá-lo sozinho.", true);
+                Notice((move ? "Levada" : "Copiada") + " para o fim do caminho. Teste o fluxo antes de deixá-lo sozinho.", true);
             }
             else if (refused != null) Tell(refused);
         }
 
         // The step `id` would become at the line's end, on a copy of the flow
-        // (0: it would not; `why`), and the step before it there ("passo 2
-        // (Nome)"; "": it would be the first).
+        // (0: it would not; `why`), and the name of the one before it there
+        // ("": it would be the first).
         private int TryLineEnd(string id, bool move, out string why, out string after)
         {
             var f = _flow.Clone();
@@ -3492,7 +3259,7 @@ namespace MacroTouch
             if (why != null) return 0;
             var line = f.Line(true);
             int n = line.NumberOf(put);
-            if (n > 1) { var before = line.Steps[n - 2]; after = "passo " + (n - 1) + " (" + f.DisplayNameOf(before) + ")"; }
+            if (n > 1) after = f.DisplayNameOf(line.Steps[n - 2]);
             return n;
         }
 
@@ -3534,7 +3301,7 @@ namespace MacroTouch
         // What a reaction still lacks to be watched ("" when nothing).
         internal static string Missing(Reaction r)
         {
-            if (!r.HasImage) return "falta a imagem";
+            if (!r.HasImage) return "falta a foto";
             if (r.Act == "clicks" && (r.Clicks == null || r.Clicks.Count == 0)) return "falta marcar onde clicar";
             if (r.Act == "macro" && string.IsNullOrEmpty(r.Macro)) return "falta escolher o macro";
             return "";
@@ -3543,7 +3310,7 @@ namespace MacroTouch
         // The same, in the few words of the map.
         internal static string MissingShort(Reaction r)
         {
-            if (!r.HasImage) return "falta a imagem";
+            if (!r.HasImage) return "falta a foto";
             if (r.Act == "clicks" && (r.Clicks == null || r.Clicks.Count == 0)) return "falta o clique";
             if (r.Act == "macro" && string.IsNullOrEmpty(r.Macro)) return "falta o macro";
             if (r.Then == "switch" && (r.Next == null || !r.Next.IsReady)) return "falta o destino";
@@ -3558,11 +3325,6 @@ namespace MacroTouch
             return n == 1 ? "1 clique" : n + " cliques";
         }
 
-        internal static string ThenLabel(string then)
-        {
-            return then == "restart" ? "do começo" : then == "stop" ? "para o fluxo" : "continua";
-        }
-
         // ---- layout: the page takes exactly the room it has ------------------------
 
         protected override int Arrange()
@@ -3570,349 +3332,44 @@ namespace MacroTouch
             int w = Inner, x0 = PadX, H = ClientSize.Height;
             if (_flows.Count == 0)
             {
-                // No flow at all: the page's own title and its invitation.
+                // No flow at all: the invitation takes the page.
                 _grip.Visible = false;
-                Header.Bounds = new Rectangle(x0, P(14), w, P(50));
-                Header.Subtitle = FitSubtitle(w - P(8));
-                Header.Invalidate();
-                int ey = Header.Bottom + P(6);
-                _emptyHead.Bounds = new Rectangle(x0, ey + P(8), w, P(26));
-                int bh = Draw.MeasureWrappedHeight(_emptyBody.Text, _emptyBody.Font, w) + P(4);
-                _emptyBody.Bounds = new Rectangle(x0, _emptyHead.Bottom + P(8), w, bh);
-                int nw = Math.Max(P(150), _emptyNew.NaturalWidth), iw = Math.Max(P(170), _emptyImport.NaturalWidth);
-                _emptyNew.Bounds = new Rectangle(x0, _emptyBody.Bottom + P(14), nw, P(36));
-                bool stack = nw + iw + P(8) > w;
-                _emptyImport.Bounds = new Rectangle(stack ? x0 : _emptyNew.Right + P(8), stack ? _emptyNew.Bottom + P(8) : _emptyNew.Top, iw, P(36));
-                int bottom = _listFailed ? _emptyNew.Bottom : _emptyImport.Bottom;
-                if (_msgShown)
-                {
-                    _msg.Bounds = new Rectangle(x0, bottom + P(10), w, Draw.MeasureWrappedHeight(_msg.Text, _msg.Font, w) + P(4));
-                    _msg.ForeColor = _msgGood ? Host.Theme.Success : Host.Theme.Warning;
-                    bottom = _msg.Bottom;
-                }
+                _welcome.Arrange(new Rectangle(x0, P(16), w, Math.Max(P(200), H - P(32))));
+                ArrangeNotice(x0, P(16), w);
                 if (_picker.Visible) { KeepPickerInside(); _picker.BringToFront(); }
-                return Math.Max(H, bottom + P(16));
+                return Math.Max(H, _welcome.Bottom + P(16));
             }
-            int y = P(12);
+            int y = P(14);
             y += ArrangeHeaderRow(x0, y, w) + P(8);
-            if (_msgShown)
+            if (_flow == null)
             {
-                int wayW = _msgMap.Visible ? Math.Max(P(145), _msgMap.NaturalWidth) : 0;
-                int msgW = Math.Max(P(80), w - P(8) - (wayW > 0 ? wayW + P(10) : 0));
-                int mh = Draw.MeasureWrappedHeight(_msg.Text, _msg.Font, msgW) + P(2);
-                _msg.Bounds = new Rectangle(x0 + P(4), y, msgW, mh);
-                _msg.ForeColor = _msgGood ? Host.Theme.Success : Host.Theme.Warning;
-                if (wayW > 0) _msgMap.Bounds = new Rectangle(x0 + w - wayW, y, wayW, P(28));
-                y = Math.Max(_msg.Bottom, wayW > 0 ? _msgMap.Bottom : 0) + P(6);
+                _grip.Visible = false;
+                ArrangeNotice(x0, y, w);
+                if (_picker.Visible) { KeepPickerInside(); _picker.BringToFront(); }
+                return Math.Max(H, (_msgShown ? _msg.Bottom : y) + P(10));
             }
-            if (_flow == null) return Math.Max(H, y + P(10));
-            if (_result.Visible) { _result.Bounds = new Rectangle(x0, y, w, _result.HeightFor(w)); y = _result.Bottom + P(8); }
-            FillPaneHeader();
-            bool open = _flow != null && _detailsOpen;
+            bool open = _detailsOpen;
             _paneBottom = open && w < P(660);
-            int workspaceH = Math.Max(P(220), H - P(10) - y);
-            int paneW = PaneWidth(w);
-            int mapW = w;
-            if (open && !_paneBottom) mapW -= paneW + P(8);
-            int mapH = _paneBottom ? Math.Max(P(MinMapRoom), workspaceH - P(258)) : workspaceH;
-            _map.Bounds = new Rectangle(x0, y, mapW, mapH);
+            int gap = P(10), workspaceH = Math.Max(P(220), H - P(13) - y), paneW = PaneWidth(w);
+            int mapH = _paneBottom ? Math.Max(P(MinMapRoom), workspaceH - P(260)) : workspaceH;
+            _map.Bounds = new Rectangle(x0, y, open && !_paneBottom ? w - paneW - gap : w, mapH);
             _grip.Visible = open && !_paneBottom;
-            if (_grip.Visible) { _grip.Bounds = new Rectangle(_map.Right, y, P(8), workspaceH); _grip.PaneWidth = paneW; _grip.BringToFront(); }
+            if (_grip.Visible) { _grip.Bounds = new Rectangle(_map.Right, y, gap, workspaceH); _grip.PaneWidth = paneW; _grip.BringToFront(); }
             if (open)
             {
-                _pane.Bounds = _paneBottom ? new Rectangle(x0, _map.Bottom + P(8), w, P(250)) : new Rectangle(_map.Right + P(8), y, paneW, workspaceH);
+                _pane.Bounds = _paneBottom ? new Rectangle(x0, _map.Bottom + gap, w, P(250)) : new Rectangle(_map.Right + gap, y, paneW, workspaceH);
                 ArrangePane();
             }
-            ArrangeMapHead();
+            ArrangeMapTools();
+            ArrangeNotice(x0, y, w);
             if (_focusBox != null && _map.Width > 0) { _map.FocusOn(_focusBox, 0.8); _focusBox = null; }
-            _map.CoveredBelow = 0;
             if (_picker.Visible) { KeepPickerInside(); _picker.BringToFront(); }
-            return Math.Max(H, Math.Max(_map.Bottom, open ? _pane.Bottom : 0) + P(10));
-        }
-
-        // 3.5.15: the least the map keeps beside the panel (design pixels);
-        // with the Avançado open, the panel takes room from the map (D6: in
-        // 340 px the editor showed 179 px of 863), down to a strip.
-        internal const int MinMapWidth = 340, MinMapWhileEditing = 196, EditorPaneWidth = 500;
-
-        // The panel's width: as dragged (Settings.FlowPaneWidth), or wide
-        // enough for the editor's two columns while the Avançado is open.
-        private int PaneWidth(int w)
-        {
-            int logical = Host.Settings.FlowPaneWidth, least = MinMapWidth;
-            if (logical <= 0) logical = Settings.FlowPaneDefault;
-            if (_editor != null) { logical = Math.Max(logical, EditorPaneWidth); least = MinMapWhileEditing; }
-            return Math.Max(P(260), Math.Min(P(logical), w - P(8) - P(least)));
-        }
-
-        // How much the header row gave up to fit: 0 nothing; 1 the key beside
-        // Rodar fluxo; 2 "Voltar à prévia" says "Voltar"; 3 Prévia and Ensaiar
-        // keep their icons only (their tooltips and names stay).
-        private int _headStep;
-
-        private string PreviewCaption(bool returning)
-        {
-            if (_headStep >= 3) return "";
-            return returning ? (_headStep >= 2 ? "Voltar" : "Voltar à prévia") : _headStep == 0 ? "Prévia sem cliques" : "Prévia";
-        }
-
-        internal void RefreshFlowShortcut()
-        {
-            if (IsDisposed || Disposing || _flow == null) return;
-            string key = Host.FlowPlayKeyText;
-            _runKey.Text = _keyAction.Text = KeyAction(key);
-            _run.Hint = _run.Enabled && _headStep == 0 ? key ?? "" : "";
-            Relayout();
-        }
-
-        internal string ShortcutBlock
-        {
-            get
-            {
-                if (_listFailed) return "Atualize a lista antes de usar o atalho.";
-                if (_editor != null || _renaming) return "Atalho pausado durante a edição";
-                return "";
-            }
-        }
-
-        private string KeyAction(string key)
-        {
-            if (_flow == null) return "";
-            if (ShortcutBlock.Length > 0) return ShortcutBlock;
-            if (_main == null && !Host.FlowIsRunning(_flowPath)) return "Escolha o macro inicial para rodar";
-            if (string.IsNullOrEmpty(key)) return "Atalho indisponível · confira Teclas";
-            if (Host.FlowIsRunning(_flowPath)) return key + " para o fluxo em execução";
-            return "No jogo, " + key + " inicia " + _flowName;
-        }
-
-        // Its name says the return too (the row may leave it its icon only).
-        private static string PreviewName(bool returning)
-        {
-            return returning ? "Voltar à prévia: retomar a exploração com os dados salvos" : "Prévia guiada do fluxo, sem controlar o jogo";
-        }
-
-        // Rodar fluxo with its key beside the words (when it has the room).
-        private int RunWidth()
-        {
-            string hint = _run.Hint ?? "";
-            return Math.Max(P(132), _run.NaturalWidth + (hint.Length == 0 ? 0 : Draw.MeasureText(hint, Fonts.Small, 0f).Width + P(12)));
-        }
-
-        // 3.5.15: the header in one row: the flow's title (its selector) and
-        // "+" on the left; the history, Prévia, Ensaiar, Rodar fluxo and ⋯ on
-        // the right.
-        private int ArrangeHeaderRow(int x0, int y, int w)
-        {
-            int bh = P(32), gap = P(8), history = P(32) * 2 + P(4) + P(14);
-            bool returning = _previewReturnBookmark != null && Same(_previewReturnPath, _flowPath);
-            string key = _run.Enabled && ShortcutBlock.Length == 0 ? Host.FlowPlayKeyText ?? "" : "";
-            _tips.SetToolTip(_run, _run.Caption + (key.Length == 0 ? "" : " · " + key));
-            for (_headStep = 0; ; _headStep++)
-            {
-                _run.Hint = _headStep >= 1 ? "" : key;
-                _preview.Caption = PreviewCaption(returning);
-                _preview.AccessibleName = PreviewName(returning);
-                _rehearse.Caption = _headStep >= 3 ? "" : "Ensaiar";
-                int need = P(32) + gap + RunWidth() + gap + IconOrNatural(_rehearse) + gap + IconOrNatural(_preview) + history;
-                if (_headStep == 3 || w - need >= TitleNeed()) break;
-            }
-            // Still no room for the title beside them: the actions go to a row of
-            // their own under it (the title keeps the whole width).
-            int needAll = P(32) + gap + RunWidth() + gap + IconOrNatural(_rehearse) + gap + IconOrNatural(_preview) + history;
-            bool twoRows = w - needAll < P(120) + P(36);
-            int ay = twoRows ? y + P(50) : y;
-            _flowMore.Bounds = new Rectangle(x0 + w - P(32), ay, P(32), bh);
-            int runW = RunWidth();
-            _run.Bounds = new Rectangle(_flowMore.Left - gap - runW, ay, runW, bh);
-            int rehW = IconOrNatural(_rehearse);
-            _rehearse.Bounds = new Rectangle(_run.Left - gap - rehW, ay, rehW, bh);
-            int prevW = IconOrNatural(_preview);
-            _preview.Bounds = new Rectangle(_rehearse.Left - gap - prevW, ay, prevW, bh);
-            if (twoRows)
-            {
-                _undoFlow.Bounds = new Rectangle(x0, ay, P(32), bh);
-                _redoFlow.Bounds = new Rectangle(_undoFlow.Right + P(4), ay, P(32), bh);
-            }
-            else
-            {
-                _redoFlow.Bounds = new Rectangle(_preview.Left - P(14) - P(32), y, P(32), bh);
-                _undoFlow.Bounds = new Rectangle(_redoFlow.Left - P(4) - P(32), y, P(32), bh);
-            }
-            int titleEnd = twoRows ? x0 + w : _undoFlow.Left - P(12);
-            int titleRoom = Math.Max(P(60), titleEnd - x0 - P(34));
-            _title.Bounds = new Rectangle(x0, y - P(1), Math.Min(Math.Max(P(60), _title.NaturalWidth), titleRoom), _title.NameHeight);
-            _new.Bounds = new Rectangle(_title.Right + P(4), y, P(28), P(28));
-            // What the flow is, under the row: the whole width (beside the title it
-            // lost its last rehearsal to the actions).
-            int subY = twoRows ? _title.Bottom + P(1) : Math.Max(_title.Bottom + P(1), y + bh);
-            _runKey.Text = _keyAction.Text = KeyAction(key);
-            int keyWidth = Math.Min(w / 2, Draw.MeasureText(_keyAction.Text, _keyAction.Font, 0f).Width + P(8));
-            _keyAction.Bounds = new Rectangle(x0 + w - keyWidth, subY, keyWidth, P(17));
-            _tips.SetToolTip(_keyAction, _keyAction.Text);
-            _titleSub.Text = FitSubtitle(w - keyWidth - P(16));
-            _titleSub.Bounds = new Rectangle(x0 + P(4), subY, Math.Max(P(60), w - keyWidth - P(12)), P(17));
-            if (_renaming) _txtName.Bounds = new Rectangle(x0, y, Math.Max(P(160), Math.Min(P(360), titleRoom)), P(30));
-            return twoRows ? P(50) + bh + P(6) : P(50);
-        }
-
-        // What the title asks beside the actions: its name and "+", at most what a long name may have.
-        private int TitleNeed()
-        {
-            return Math.Min(P(186), _title.NaturalWidth + P(4) + P(28) + P(12));
-        }
-
-        // An icon button's width: its words when it has them, else a square.
-        private int IconOrNatural(IconButton b)
-        {
-            return string.IsNullOrEmpty(b.Caption) ? P(34) : Math.Max(P(76), b.NaturalWidth);
-        }
-
-        // 3.5.15: the panel: its heading (what is selected, its order, the
-        // diagnostic, fold), the tabs, then the body.
-        private void ArrangePane()
-        {
-            int w = _pane.ClientSize.Width, h = _pane.ClientSize.Height, pad = P(10);
-            int top = P(10), right = w - P(6);
-            if (_detailsToggle.Parent == _pane)
-            {
-                _detailsToggle.Bounds = new Rectangle(right - P(30), top, P(30), P(30));
-                right = _detailsToggle.Left - P(2);
-            }
-            _diagnoseFlow.Bounds = new Rectangle(right - P(30), top, P(30), P(30));
-            right = _diagnoseFlow.Left - P(2);
-            if (_orderUp.Visible)
-            {
-                _orderDown.Bounds = new Rectangle(right - P(28), top + P(1), P(28), P(28));
-                _orderUp.Bounds = new Rectangle(_orderDown.Left - P(2) - P(28), top + P(1), P(28), P(28));
-                right = _orderUp.Left - P(6);
-            }
-            _paneIcon.Bounds = new Rectangle(pad + P(2), top + P(6), P(18), P(18));
-            int tx = _paneIcon.Right + P(8), tw = Math.Max(P(40), right - tx);
-            // A long name is never cut: its heading takes more lines (the tabs go down).
-            // A box's title is its way from the main: whole, however deep (3.5.6).
-            _paneTitle.Bounds = new Rectangle(tx, top - P(1), tw, HeadingHeight(_paneTitle, tw, P(20), CurrentNode != null ? 6 : 3));
-            _paneSubtitle.Bounds = new Rectangle(tx, _paneTitle.Bottom, tw, HeadingHeight(_paneSubtitle, tw, P(17), 2));
-            _paneTabs.Bounds = new Rectangle(pad, Math.Max(_paneSubtitle.Bottom, top + P(36)) + P(10), w - pad * 2, P(30));
-            int y = _paneTabs.Bottom + P(8), bodyH = Math.Max(P(40), h - y - P(6));
-            _paneEmpty.Bounds = new Rectangle(pad, y + P(4), w - pad * 2, Math.Min(bodyH, P(70)));
-            if (_editor != null) _editor.Bounds = new Rectangle(P(2), y, w - P(4), bodyH);
-            _detailBody.Bounds = _runBody.Bounds = new Rectangle(P(4), y, w - P(8), bodyH);
-            int contentW = Math.Max(P(100), _detailBody.Width - P(10));
-            if (CurrentNode != null || MainShown)
-            {
-                _nodeCard.Bounds = new Rectangle(0, 0, contentW, _nodeCard.HeightAt(contentW)); _nodeCard.Relayout();
-                ArrangeVisualReference(contentW, _nodeCard.Height);
-            }
-            else
-            {
-                _card.Bounds = new Rectangle(0, 0, contentW, _card.FullHeightAt(contentW)); _card.Relayout();
-                ArrangeVisualReference(contentW, _card.Height);
-            }
-            ArrangeRunBody();
-        }
-
-        // A heading's height: one line when it fits, else its lines (at most `lines`).
-        private int HeadingHeight(TextLabel l, int width, int one, int lines)
-        {
-            bool fits = Draw.MeasureText(l.Text ?? "", l.Font, 0f).Width <= width;
-            l.Wrap = !fits;
-            l.TextAlign = fits ? ContentAlignment.MiddleLeft : ContentAlignment.TopLeft;
-            if (fits) return one;
-            return Math.Min(one * lines, Draw.MeasureWrappedHeight(l.Text, l.Font, width) + P(2));
-        }
-
-        private void ArrangeRunBody()
-        {
-            int w = Math.Max(P(120), _runBody.Width - P(22)), x = P(8), y = P(4), bh = P(30);
-            int th = Draw.MeasureWrappedHeight(_runTarget.Text, _runTarget.Font, w) + P(4);
-            _runTarget.Bounds = new Rectangle(x, y, w, th); y = _runTarget.Bottom + P(10);
-            int kh = Draw.MeasureWrappedHeight(_runKey.Text, _runKey.Font, w) + P(4);
-            _runKey.Bounds = new Rectangle(x, y, w, kh); y = _runKey.Bottom + P(14);
-            _loopCap.Bounds = new Rectangle(x, y, w, P(18)); y = _loopCap.Bottom + P(5);
-            _loop.Bounds = new Rectangle(x, y, Math.Min(w, P(228)), bh); y = _loop.Bottom + P(8);
-            if (_flow != null && _flow.LoopMode == "time") { _minutes.Bounds = new Rectangle(x, y, P(120), bh); _minUnit.Bounds = new Rectangle(_minutes.Right + P(6), y, P(35), bh); y += bh + P(12); }
-            if (_flow != null && _flow.ActiveGuardUsed)
-            {
-                _recoverCap.Bounds = new Rectangle(x, y, w, P(18)); y = _recoverCap.Bottom + P(5);
-                _recoveries.Bounds = new Rectangle(x, y, Math.Min(w, P(170)), bh); y += bh + P(12);
-            }
-            if (_flow != null)
-            {
-                _keysChoice.Bounds = new Rectangle(x, y, w, _keysChoice.PreferredHeightFor(w));
-                y = _keysChoice.Bottom + P(12);
-            }
-            int nh = Draw.MeasureWrappedHeight(_runNote.Text, _runNote.Font, w) + P(4);
-            _runNote.Bounds = new Rectangle(x, y, w, nh); y = _runNote.Bottom + P(14);
-            _paneRecord.Bounds = new Rectangle(x, y, w, bh); y = _paneRecord.Bottom + P(7);
-            if (_rec != null) { _paneOpen.Bounds = new Rectangle(x, y, w, bh); y = _paneOpen.Bottom + P(7); }
-            _runBody.ContentHeight = y + P(5);
-        }
-
-        // 3.5.15: the map's heading: the recording (its chip, or Gravar uma
-        // rodada) and Geral | Completo at its start; ⤢ (and, folded, Detalhes)
-        // at its end; the zoom, painted by the map, before them. A narrow map
-        // keeps the recording's icon and a compact zoom; what still does not
-        // fit gives way (Geral | Completo first, then the recording: both are
-        // in the panel and the ⋯ too), never covering the zoom.
-        private void ArrangeMapHead()
-        {
-            int x = P(8), y = P(2), bh = P(26);
-            bool narrow = _map.Width < P(560);
-            _map.ZoomCompact = narrow;
-            int right = _map.Width - P(6);
-            _mapExpand.Caption = "";
-            _mapExpand.Bounds = new Rectangle(right - P(28), y, P(28), bh);
-            right = _mapExpand.Left - P(6);
-            bool showStagePreview = false;
-            if (_detailsToggle.Parent == _map)
-            {
-                string edit = "Editar " + _detailName;
-                _detailsToggle.Caption = !narrow && Draw.MeasureText(edit, _detailsToggle.CaptionFont, 0f).Width <= P(166) ? edit : "Detalhes";
-                _tips.SetToolTip(_detailsToggle, edit);
-                int tw = Math.Max(P(96), _detailsToggle.NaturalWidth);
-                _detailsToggle.Bounds = new Rectangle(right - tw, y, tw, bh);
-                right = _detailsToggle.Left - P(6);
-                if (_flow != null && right >= _map.ZoomWidth + P(54))
-                {
-                    showStagePreview = true;
-                    _stagePreview.Bounds = new Rectangle(right - P(30), y, P(30), bh);
-                    right = _stagePreview.Left - P(6);
-                }
-            }
-            _stagePreview.Visible = showStagePreview;
-            _map.HeadRight = Math.Max(0, _map.Width - P(4) - right);
-            int zoomLeft = right - _map.ZoomWidth - P(8);
-            IconButton lead = _flow == null ? null : _rec != null ? _recButton : _record;
-            if (lead != null)
-            {
-                string clock = _rec != null ? MainForm.TakeClock(_rec.DurationMs) : "";
-                lead.Caption = narrow ? "" : _rec != null ? "Gravação " + clock : "Gravar uma rodada";
-                _tips.SetToolTip(lead, _rec != null ? "Gravação de " + clock + DayText(_rec) + ": abrir, ou gravar outra rodada"
-                                                    : "Gravar uma rodada: as fotos dela viram as imagens das reações");
-                int lw = narrow ? P(30) : Math.Max(P(110), lead.NaturalWidth);
-                lead.Bounds = new Rectangle(x, y, lw, bh);
-                lead.Visible = lead.Right <= zoomLeft;
-                if (lead.Visible) x = lead.Right + P(6);
-            }
-            _mapMode.Bounds = new Rectangle(x, y, _mapMode.Width, bh);
-            _mapMode.Visible = _flow != null && _mapMode.Right <= zoomLeft;
-            int startRight = _mapMode.Visible ? _mapMode.Right : x > P(8) ? x - P(6) : 0;
-            int reserve = startRight > 0 ? startRight - P(8) : 0;
-            if (_map.HeadReserve != reserve) _map.HeadReserve = reserve;
-            foreach (Control c in new Control[] { _record, _recButton, _mapMode, _mapExpand, _detailsToggle }) c.BringToFront();
-            _map.Invalidate();
-        }
-
-        // The width a button asks in its own font (WidthForIconAndCaption
-        // measures a bigger one): the icon, its gap and the whole caption.
-        private static int Natural(IconButton b)
-        {
-            return b.NaturalWidth;
+            return Math.Max(H, Math.Max(_map.Bottom, open ? _pane.Bottom : 0) + P(13));
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { DropEditor(false); _images.Clear(); _photos.Clear(); _tips.Dispose(); if (_moreMenu != null) _moreMenu.Dispose(); }
+            if (disposing) { DropOptions(); _twins.Dispose(); _images.Clear(); _photos.Clear(); _tips.Dispose(); if (_moreMenu != null) _moreMenu.Dispose(); }
             base.Dispose(disposing);
         }
     }

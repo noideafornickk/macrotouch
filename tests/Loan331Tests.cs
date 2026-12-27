@@ -48,7 +48,7 @@ namespace MacroTouch.Tests
                     InvokeForm(form, "SyncPageWait", new Type[0]);
                     Assert(page.WaitingNow, "a página não esperou o BlueStacks");
                     Assert(!page.Enabled, "esperando o BlueStacks, a página continuou aceitando cliques");
-                    StringContains(PageField<TextLabel>(page, "_msg").Text, "Esperando o BlueStacks", "a página não disse que espera o BlueStacks");
+                    StringContains(page.MessageText, "Esperando o BlueStacks", "a página não disse que espera o BlueStacks");
 
                     // Refused after the answer: the page is back and says why; the keys go.
                     probes[0] = 0;
@@ -56,7 +56,7 @@ namespace MacroTouch.Tests
                     InvokeForm(form, "RefusePlay", new[] { Slot(form, 0).GetType(), typeof(bool), typeof(string), typeof(string) },
                                Slot(form, 0), true, "BlueStacks fechado", "Abra o BlueStacks e tente de novo.");
                     Assert(!page.WaitingNow && page.Enabled, "recusada a gravação, a página continuou esperando");
-                    StringContains(PageField<TextLabel>(page, "_msg").Text, "BlueStacks fechado", "a recusa não foi dita na página");
+                    StringContains(page.MessageText, "BlueStacks fechado", "a recusa não foi dita na página");
                     Assert(!keys.IsOn(HotkeyManager.IdPlay) && !keys.IsOn(HotkeyManager.IdRecord),
                            "recusada depois da resposta do BlueStacks, as teclas continuaram presas na página");
 
@@ -296,7 +296,7 @@ namespace MacroTouch.Tests
                     GoTo(form, "fluxos");
                     ClickControl(FlowRunControl3511<IconButton>(page, "_paneRecord"));
                     var take = ActiveTake(form);
-                    Assert(take != null, "a gravação não começou: " + PageField<TextLabel>(page, "_msg").Text);
+                    Assert(take != null, "a gravação não começou: " + page.MessageText);
                     Assert(!form.Visible && !Native.IsWindowVisible(form.Handle), "a janela ficou à vista durante a gravação (a prova não valeria)");
                     Assert(asked.Contains(true), "a gravação não tirou a janela dos prints (a prova não valeria)");
                     var rec = TakeRecorder(take);
@@ -347,8 +347,8 @@ namespace MacroTouch.Tests
                 {
                     using (var bar = new TakeBar(theme, rig.S, name, wide))
                     {
-                        bar.SetState("Gravando · 12:34", "240 fotos · 37 MB · o Principal com um nome comprido joga; você só olha",
-                                     "A faixa cobre 3 cliques do Principal: arraste-a pela barra de cima para fora do jogo (um clique nela para a gravação).",
+                        bar.SetState("Fotografando · 12:34", "240 fotos · 37 MB · o Principal com um nome comprido joga; você só olha",
+                                     "A faixa cobre 3 cliques do Principal: arraste-a pela barra de cima para fora do jogo (um clique nela para a rodada).",
                                      true, true, true);
                         bar.SetProgress(0.6);
                         bar.Show();

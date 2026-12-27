@@ -49,11 +49,11 @@ namespace MacroTouch.Tests
             Assert(s.GuidedChoose(ok.Id) && s.GuidedCanAdvance, "perdeu a alternativa compatível");
             Assert(s.GuidedChoose(old.Id) && !s.GuidedAdvance() && s.GuidedUnavailable.Contains("proporção"),
                 "a prévia avançou por uma imagem que o motor descarta");
-            Assert(s.GuidedChoose(mixed.Id) && s.GuidedCanAdvance && s.GuidedTriggerText.Contains("Imagem 1 ignorada"),
+            Assert(s.GuidedChoose(mixed.Id) && s.GuidedCanAdvance && s.GuidedTriggerText.Contains("Foto 1 ignorada"),
                 "o recorte incompatível bloqueou a alternativa ou ficou sem aviso");
             Equal(1, s.DisplayImage(s.ReactionOf(mixed.Id)), "o cartão ainda usa o recorte descartado");
             using (var form = new FlowPreviewForm(Theme.Preset("Escuro"), null, s))
-                StringContains(form.HintText, "Imagem 1 ignorada", "a alternativa descartada não ficou visível");
+                StringContains(form.HintText, "Foto 1 ignorada", "a alternativa descartada não ficou visível");
             var unknown = new FlowPreviewSession(f, delegate
             {
                 return new Macro { Target = "emulator", Resolution = "", Steps = new List<Step> { new Step { X = 10, Y = 25 } } };
@@ -95,7 +95,7 @@ namespace MacroTouch.Tests
             s = new FlowPreviewSession(f, PreviewResolver);
             s.OpenSelection("", general.Id);
             using (var form = new FlowPreviewForm(Theme.Preset("Escuro"), null, s))
-                Assert(s.ReactionId == general.Id && !s.GuidedCanAdvance && form.HintText.Contains("suspensa"),
+                Assert(s.ReactionId == general.Id && !s.GuidedCanAdvance && form.HintText.Contains("não é olhada na primeira etapa"),
                     "sem etapa disponível, a prévia trocou a reação ou ocultou a suspensão");
             f.Reactions.Remove(general);
             f.MainSkipGlobals.Clear();
@@ -393,7 +393,9 @@ namespace MacroTouch.Tests
                 {
                     // Nested names do not themselves start with FlowPreview.
                     var top = type; while (top.DeclaringType != null) top = top.DeclaringType;
-                    if (top.Namespace != "MacroTouch" || !top.Name.StartsWith("FlowPreview", StringComparison.Ordinal)) continue;
+                    // 3.6: nor do the panel's parts of the preview on the map.
+                    bool panel = top == typeof(WalkCard) || top == typeof(WalkScreen) || top == typeof(LinesView);
+                    if (!panel && (top.Namespace != "MacroTouch" || !top.Name.StartsWith("FlowPreview", StringComparison.Ordinal))) continue;
                 }
                 var methods = new List<MethodBase>();
                 methods.AddRange(type.GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly));

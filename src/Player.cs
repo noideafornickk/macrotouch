@@ -2016,8 +2016,7 @@ namespace MacroTouch
         }
 
         private string TimeReason(Settings s) { return "Concluído: " + s.MaxMinutes + " min"; }
-        // 3.5.15 (D3): "Concluído: 1 ciclo" (it said "1 ciclo(s)").
-        internal static string CyclesDoneText(int n) { return "Concluído: " + (n == 1 ? "1 ciclo" : n + " ciclos"); }
+        internal static string CyclesDoneText(int n) { return "Concluído: " + (n == 1 ? "1 volta" : n + " voltas"); }
 
         private string CancelReason(Settings s) { return !_stop && DeadlineReached ? TimeReason(s) : "Parado"; }
 

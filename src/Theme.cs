@@ -29,6 +29,59 @@ namespace MacroTouch
         public Color TextSecondary { get { return Blend(Text, Muted, 0.35); } }
         public Color Ghost { get { return IsDark ? Lighten(Surface, 0.08) : Darken(Surface, 0.06); } }
 
+        // 3.6: the accent as a fill, moved away from the words on it until
+        // they read (4.5:1 and a little over). The accent itself stays for
+        // lines, rings and icons.
+        public Color AccentFill { get { return Cached(ref _fill, Accent, AccentText, 4.8); } }
+        public Color AccentFillHover { get { return Luminance(AccentText) > 0.5 ? Darken(AccentFill, 0.13) : Lighten(AccentFill, 0.13); } }
+        // The accent as words on a card.
+        public Color AccentInk { get { return Cached(ref _ink, Accent, Surface, IsDark ? 6.8 : 4.8); } }
+        public Color DangerFill { get { return Cached(ref _danger, Danger, Color.White, 4.8); } }
+        public Color DangerInk { get { return Cached(ref _dangerInk, Danger, Surface, 5.4); } }
+        public Color WarningInk { get { return Cached(ref _warningInk, Warning, Surface, 5.4); } }
+        public Color SuccessInk { get { return Cached(ref _successInk, Success, Surface, 5.4); } }
+        // A button at rest, the option chosen in a set, the item picked, a box.
+        public Color Raised { get { return IsDark ? Lighten(Surface, 0.035) : Surface; } }
+        public Color RaisedBorder { get { return IsDark ? Lighten(Border, 0.03) : Darken(Border, 0.04); } }
+        public Color Selected { get { return IsDark ? Blend(Lighten(Surface, 0.10), Accent, 0.09) : Blend(Darken(Surface, 0.09), Accent, 0.09); } }
+        public Color Picked { get { return Blend(Surface, Accent, IsDark ? 0.10 : 0.09); } }
+        public Color Box { get { return IsDark ? Lighten(Surface, 0.05) : Surface; } }
+
+        private struct Pair { public int A, B; public bool Has; public Color Value; }
+        private Pair _fill, _ink, _danger, _dangerInk, _warningInk, _successInk;
+
+        private static Color Cached(ref Pair p, Color c, Color other, double want)
+        {
+            int a = c.ToArgb(), b = other.ToArgb();
+            if (!p.Has || p.A != a || p.B != b) p = new Pair { A = a, B = b, Has = true, Value = Apart(c, other, want) };
+            return p.Value;
+        }
+
+        // WCAG's contrast between two opaque colours (1 to 21).
+        public static double Contrast(Color a, Color b)
+        {
+            double x = Relative(a), y = Relative(b);
+            return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
+        }
+
+        private static double Relative(Color c) { return 0.2126 * Channel(c.R) + 0.7152 * Channel(c.G) + 0.0722 * Channel(c.B); }
+        private static double Channel(int v) { double c = v / 255.0; return c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4); }
+
+        // `c` moved away from `other`, a little at a time, until they contrast
+        // enough (or no further is possible).
+        internal static Color Apart(Color c, Color other, double want)
+        {
+            bool lighter = Relative(other) < 0.18;
+            for (int i = 0; i < 60 && Contrast(c, other) < want; i++) c = lighter ? Lighten(c, 0.025) : Darken(c, 0.025);
+            return c;
+        }
+
+        // Words on a fill of any colour: white or near-black, the one that reads best.
+        public static Color On(Color back)
+        {
+            var dark = Color.FromArgb(14, 24, 22);
+            return Contrast(Color.White, back) >= Contrast(dark, back) ? Color.White : dark;
+        }
 
         public static readonly string[] PresetNames = { "Escuro", "Claro", "Meia-noite", "Grafite" };
 

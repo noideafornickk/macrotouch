@@ -21,6 +21,7 @@ namespace MacroTouch
         public string AppProcess = "";
         public string AppExe = "";
         public int Reactions;
+        public int Stages;               // 3.6: the macros it goes through, the first included
         public int Checked;
         public int Bad;
         public int MissingImages;
@@ -36,7 +37,7 @@ namespace MacroTouch
         {
             if (Broken) return "arquivo ilegível";
             var sb = new StringBuilder();
-            sb.Append(string.IsNullOrEmpty(Main) ? "sem macro principal" : (MainMissing ? MainName + " (sumiu)" : MainName));
+            sb.Append(string.IsNullOrEmpty(Main) ? "sem o primeiro macro" : (MainMissing ? MainName + " (sumiu)" : MainName));
             sb.Append(" · ").Append(Reactions).Append(Reactions == 1 ? " reação" : " reações");
             return sb.ToString();
         }
@@ -102,6 +103,7 @@ namespace MacroTouch
                 e.Recording = f.Recording;
                 e.Macros = f.MacroNames();
                 e.Reactions = f.AllReactions().Count;
+                e.Stages = new FlowPlaces(f, "").Stages;
                 e.Checked = f.CheckedCount;
                 e.Bad = f.BadCount;
                 e.MissingImages = f.MissingImages;
@@ -195,7 +197,7 @@ namespace MacroTouch
                         Path = f.Path, Name = f.Name, IsFlow = true, InTrash = trash,
                         Broken = f.Broken, FlowReady = f.Usable, FlowMain = MacroPath(f.Main) ?? "",
                         FlowMacros = new List<string>(f.Macros),
-                        Reactions = f.Reactions, Target = f.Target ?? "", AppName = f.AppName ?? "",
+                        Reactions = f.Reactions, Stages = f.Stages, Target = f.Target ?? "", AppName = f.AppName ?? "",
                         AppProcess = f.AppProcess ?? "", AppExe = f.AppExe ?? "", Saved = f.Saved
                     });
                 }
@@ -646,7 +648,7 @@ namespace MacroTouch
             }
             imageSummary = "Recortes para reconhecimento: " + crops + ". Fotos de referência: " + references + "." +
                 (cameras == 0 ? "" : " Perfis de câmera com imagens: " + cameras + ".") +
-                " Gravações e resultados de ensaio ficam neste PC.";
+                " As fotos da rodada e os resultados dos testes ficam neste PC.";
             var bundle = new Dictionary<string, object>
             {
                 { "MacroTouchFluxo", 1 },
@@ -664,7 +666,7 @@ namespace MacroTouch
             public int MacrosSame;
             public List<string> Renamed = new List<string>();   // "old → new"
             // 3.3.5: the parts whose macro did not come usable in the file,
-            // as said to the person ("principal: **Farm** (não veio no
+            // as said to the person ("primeiro macro: **Farm** (não veio no
             // arquivo)"). Those parts came in empty.
             public List<string> Missing = new List<string>();
             public bool MainMissing;
@@ -776,7 +778,7 @@ namespace MacroTouch
             {
                 flow.Main = "";
                 result.MainMissing = true;
-                result.Missing.Add("principal: **" + Shown(rawMain) + "** (" + WhyMissing(rawMain, unusable) + ")");
+                result.Missing.Add("primeiro macro: **" + Shown(rawMain) + "** (" + WhyMissing(rawMain, unusable) + ")");
             }
             EmptyMissing(flow, flow.Reactions, rawFlow == null ? null : rawFlow.Reactions, Flow.MaxReactions, incomingMacros, unusable, result);
             // What a rehearsal vouched for was on the sender's computer.

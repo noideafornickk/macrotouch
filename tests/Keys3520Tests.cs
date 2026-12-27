@@ -23,13 +23,13 @@ namespace MacroTouch.Tests
         {
             Run("3.5.20 Teclado: a borda verde fica 0,45 s depois de soltar e some aos poucos até 0,85 s; tecla repetida não perde a borda; nenhuma tecla tem borda sem aperto", TestKeysTrail3520);
             Run("3.5.20 Teclado: o desenho pinta a borda verde só em volta da tecla solta e do lado do mouse clicado, e nada depois de 0,85 s", TestKeysTrailPaint3520);
-            Run("3.5.20 Teclado: fluxo mostra desde o começo (também no ensaio e na rodada em que ele joga) pela chave dos fluxos; macro pela sua; autoclique nunca", TestKeysWhen3520);
-            Run("3.5.20 Teclado: com fluxo numa vaga e macro na outra, só a vaga com a chave ligada acende teclas e mouse; na rodada em que você joga, as teclas do motor não trocam o modo", TestKeysPerSlot3520);
-            Run("3.5.20 Controle: Como rodar tem Teclado na tela com a chave do tipo da vaga, que vale na hora (rodando também); some no autoclique; o link abre a Janela no teclado", TestKeysControle3520);
+            Run("3.5.20 Teclado: fluxo mostra desde o começo (também no teste e na rodada em que ele joga) pela chave dos fluxos; macro pela sua; autoclique nunca", TestKeysWhen3520);
+            Run("3.5.20 Teclado: com fluxo num lado e macro no outro, só o lado com a chave ligada acende teclas e mouse; na rodada em que você joga, as teclas do motor não trocam o modo", TestKeysPerSlot3520);
+            Run("3.5.20 Controle: Como rodar tem Teclas e cliques sobre o jogo, com a chave do que está no lado (macro ou fluxo), que vale na hora (rodando também); some no autoclique; o link abre a Janela no teclado", TestKeysControle3520);
             Run("3.5.20 Janela: três chaves (gravar, fluxo, macro); Ao rodar um macro vem desligada e é salva; settings antigo sem ela fica desligado", TestKeysJanela3520);
-            Run("3.5.20 Página Fluxos: Como rodar tem a chave dos fluxos (a mesma da Janela) e o link para a Janela no teclado", TestKeysFluxos3520);
-            Run("3.5.20 Janela: a prévia da pílula tem as medidas, as teclas, as linhas e os botões da pílula de verdade (uma vaga, duas vagas, fluxo com a linha)", TestStripPreview3520);
-            Run("3.5.20 Janela, mesma classe: a faixa ao lado do teclado na prévia tem o tamanho da faixa gravando de verdade (mais alta com a 2ª vaga)", TestKeysPreviewStrip3520);
+            Run("3.5.20 Página Fluxos: os Ajustes têm a chave dos fluxos (a mesma da Janela) e o caminho para a Janela no teclado", TestKeysFluxos3520);
+            Run("3.5.20 Janela: a prévia da pílula tem as medidas, as teclas, as linhas e os botões da pílula de verdade (um lado, dois lados, fluxo com a linha)", TestStripPreview3520);
+            Run("3.5.20 Janela, mesma classe: a faixa ao lado do teclado na prévia tem o tamanho da faixa gravando de verdade (mais alta com dois lados)", TestKeysPreviewStrip3520);
             if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MT_KEYS_3520_QA")))
                 Run("3.5.20 QA: fotos do teclado (borda quadro a quadro), do Como rodar e da prévia da pílula", TestKeysPictures3520);
         }
@@ -456,13 +456,13 @@ namespace MacroTouch.Tests
                     var keys = FormField<KvBlock>(form, "kvKeys");
                     var tip = FormField<Control>(form, "tipRun");
                     Func<string> mode = delegate { return FormField<string>(form, "_keysOverlayMode"); };
-                    Assert(OwnVisibleState(choice) && OwnVisibleState(cap) && choice.Visible, "o Teclado na tela não apareceu no Como rodar do macro");
-                    Equal("TECLADO NA TELA", cap.Text, "o título da seção");
-                    Equal("Mostrar teclado e mouse ao rodar macros", choice.Title, "a chave do macro");
+                    Assert(OwnVisibleState(choice) && OwnVisibleState(cap) && choice.Visible, "a chave do teclado não apareceu no Como rodar do macro");
+                    Equal("Teclas e cliques sobre o jogo", cap.Text, "o título da seção");
+                    Equal("Mostrar ao rodar um macro", choice.Title, "a chave do macro");
                     StringContains(choice.Note, "Vale para todos os macros", "a nota da chave do macro");
                     Assert(!choice.Switch.Checked, "a chave dos macros veio ligada");
                     Assert(cap.Top >= keys.Bottom && choice.Top > cap.Bottom && tip.Top >= choice.Bottom,
-                           "o Teclado na tela não ficou entre Teclas desta vaga e a nota: teclas " + keys.Bounds + ", título " + cap.Bounds + ", bloco " + choice.Bounds + ", nota " + tip.Bounds);
+                           "a chave do teclado não ficou entre a tecla dele e a nota: tecla " + keys.Bounds + ", título " + cap.Bounds + ", bloco " + choice.Bounds + ", nota " + tip.Bounds);
                     Equal(null, choice.CutReport(), "o bloco do teclado ficou cortado");
                     Assert(choice.Link.Bottom <= choice.Height && choice.Switch.Right <= choice.Width, "o link ou a chave saíram do bloco");
                     // It is the Janela page's choice: saved, and right away while a macro runs.
@@ -483,8 +483,8 @@ namespace MacroTouch.Tests
                     AsFlow3520(Slot(form, 0), ClientMacro("Principal3520", 3));
                     InvokeForm(form, "RefreshAll", new Type[0]);
                     PumpFor(30);
-                    Equal("Mostrar teclado e mouse ao rodar fluxos", choice.Title, "a chave com um fluxo na vaga");
-                    Assert(choice.Switch.Checked == settings.KeysOverlayPlay && settings.KeysOverlayPlay, "a chave do fluxo não mostrou Ao rodar ou ensaiar um fluxo");
+                    Equal("Mostrar ao rodar ou testar um fluxo", choice.Title, "a chave com um fluxo no lado");
+                    Assert(choice.Switch.Checked == settings.KeysOverlayPlay && settings.KeysOverlayPlay, "a chave do fluxo não mostrou Ao rodar ou testar um fluxo");
                     choice.Switch.Checked = false;
                     Assert(!settings.KeysOverlayPlay && !Settings.Load().KeysOverlayPlay, "desligar com um fluxo na vaga não desligou a chave dos fluxos");
                     Assert(!settings.KeysOverlayMacro, "a chave do fluxo mexeu na dos macros");
@@ -493,11 +493,11 @@ namespace MacroTouch.Tests
                     NotFlow3520(Slot(form, 0), new Macro { Kind = "autoclick", Target = "desktop", Name = "Auto3520" });
                     InvokeForm(form, "RefreshAll", new Type[0]);
                     PumpFor(30);
-                    Assert(!OwnVisibleState(choice) && !OwnVisibleState(cap), "o Teclado na tela ficou no autoclique");
+                    Assert(!OwnVisibleState(choice) && !OwnVisibleState(cap), "a chave do teclado ficou no autoclique");
                     // Back to the macro: the link leads to the Janela page, at its keyboard.
                     InvokeForm(form, "LoadIntoSelected", new[] { typeof(string) }, macroPath);
                     PumpFor(30);
-                    Assert(OwnVisibleState(choice), "o Teclado na tela não voltou com o macro");
+                    Assert(OwnVisibleState(choice), "a chave do teclado não voltou com o macro");
                     ClickControl3520(choice.Link);
                     PumpFor(60);
                     AssertAtKeyboard3520(form, "tamanho e lugar em Janela (Controle)");
@@ -530,7 +530,7 @@ namespace MacroTouch.Tests
                     var card = PageField<RowCard>(page, "_keysCard");
                     var titles = new List<string>();
                     foreach (var r in card.Rows) titles.Add(r.Title.Text);
-                    Equal("Ao gravar|Ao rodar ou ensaiar um fluxo|Ao rodar um macro", string.Join("|", titles.GetRange(0, 3).ToArray()), "as três chaves do teclado na Janela");
+                    Equal("Ao gravar|Ao rodar ou testar um fluxo|Ao rodar um macro", string.Join("|", titles.GetRange(0, 3).ToArray()), "as três chaves do teclado na Janela");
                     StringContains(card.Rows[2].Desc.Text, "mesmo num macro só de cliques", "a chave dos macros não diz que acende os cliques");
                     var macro = PageField<ToggleSwitch>(page, "_keysMacro");
                     Assert(!macro.Checked && !settings.KeysOverlayMacro, "Ao rodar um macro veio ligada");
@@ -570,27 +570,28 @@ namespace MacroTouch.Tests
                 Assert(settings0.Save(), "não consegui preparar as configurações do teste");
                 WithFlowsPage35(delegate(MainForm form, FlowsPage page)
                 {
-                    var tabs = PageField<object>(page, "_paneTabs");
-                    tabs.GetType().GetProperty("SelectedIndex").SetValue(tabs, FlowsPage.TabOf(0), null);
+                    ShowPaneTab3515(page, 0);
                     PumpFor(60);
                     var settings = FormField<Settings>(form, "_settings");
-                    var choice = PageField<KeysOverlayChoice>(page, "_keysChoice");
-                    var note = PageField<Control>(page, "_runNote");
+                    var line = PageField<SettingLine>(page, "_keysLine");
+                    var keysOn = PageField<ToggleSwitch>(page, "_keysOn");
+                    var photos = PageField<Control>(page, "_photosCap");
                     var loop = PageField<Control>(page, "_loop");
-                    Assert(OwnVisibleState(choice) && choice.Visible, "o Como rodar do fluxo não mostrou a chave do teclado");
-                    Equal("Mostrar teclado e mouse ao rodar fluxos", choice.Title, "a chave da página Fluxos");
-                    StringContains(choice.Note, "ensaio", "a chave não diz que vale no ensaio");
-                    Assert(choice.Switch.Checked && settings.KeysOverlayPlay, "a chave dos fluxos não veio ligada");
-                    Assert(choice.Top >= loop.Bottom && note.Top >= choice.Bottom, "a chave não ficou entre Repetir e a nota: " + loop.Bounds + " / " + choice.Bounds + " / " + note.Bounds);
-                    Equal(null, choice.CutReport(), "o bloco do teclado ficou cortado na página Fluxos");
-                    choice.Switch.Checked = false;
+                    Assert(OwnVisibleState(line) && line.Visible && keysOn.Visible, "os Ajustes do fluxo não mostraram a chave do teclado");
+                    Equal("Mostrar teclas e cliques sobre o jogo", line.Caption, "a chave da página Fluxos");
+                    StringContains(line.Hint, "testar", "a chave não diz que vale no teste");
+                    Assert(keysOn.Checked && settings.KeysOverlayPlay, "a chave dos fluxos não veio ligada");
+                    Assert(line.Top >= loop.Bottom && photos.Top >= line.Bottom, "a chave não ficou entre Até quando e as fotos: " + loop.Bounds + " / " + line.Bounds + " / " + photos.Bounds);
+                    Equal(null, line.CutReport(), "a linha do teclado ficou cortada na página Fluxos");
+                    keysOn.Checked = false;
                     Assert(!settings.KeysOverlayPlay && !Settings.Load().KeysOverlayPlay, "desligar na página Fluxos não desligou (ou não salvou) a chave dos fluxos");
                     Assert(!settings.KeysOverlayMacro, "a chave dos fluxos mexeu na dos macros");
-                    choice.Switch.Checked = true;
+                    keysOn.Checked = true;
                     Assert(settings.KeysOverlayPlay, "religar na página Fluxos não religou");
-                    ClickControl3520(choice.Link);
+                    Assert(line.Way.Visible && line.ClientRectangle.Contains(line.Way.Bounds), "o caminho para a Janela ficou fora da linha: " + line.Way.Bounds + " em " + line.Size);
+                    ClickControl3520(line.Way);
                     PumpFor(60);
-                    AssertAtKeyboard3520(form, "tamanho e lugar em Janela (Fluxos)");
+                    AssertAtKeyboard3520(form, "Tamanho e lugar (Fluxos)");
                     Assert(PageField<ToggleSwitch>(PageOf(form, "janela"), "_keysPlay").Checked, "a Janela não mostrou a mesma chave dos fluxos");
                 });
             }

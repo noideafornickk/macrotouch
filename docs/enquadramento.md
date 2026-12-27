@@ -2,6 +2,8 @@
 
 Implementação e critérios de evolução, atualizados em 09/11/2026 para o MacroTouch 3.5.26 em validação local, sem commit.
 
+**Nomes na 3.6.0.** A interface mudou; o comportamento descrito aqui é o mesmo. **Mostrar guia antes de rodar** virou **Preparar antes de rodar**; **Preparar macro**, **Preparar já**; Imagem / Passos / Ambos, **Foto / Passos / Ambos**; **Guardar/Trocar foto**, **Foto do jogo**; **Escolher na gravação**, **Escolher nas fotos da gravação**; **Ao rodar > Gravações**, **Ao rodar > Fotos de rodadas**. As seções abaixo mantêm os nomes da versão que descrevem.
+
 ## Corte implementado
 
 Retomar o enquadramento em etapas: referência visual para reencontrar a vista, medição dos pontos importantes e, depois, correção automática de pequenos desvios. Para cliques de colocação no chão, comparar também a alternativa de adaptar os pontos à imagem atual. A prioridade continua sendo preparar a câmera antes do macro; não corrigir continuamente movimentos que o próprio macro pretende fazer.

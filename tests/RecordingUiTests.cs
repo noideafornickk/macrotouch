@@ -10,7 +10,7 @@ using MacroTouch.Ui;
 
 namespace MacroTouch.Tests
 {
-    // 3.3: "Gravar uma rodada" from the flow's page, through a real run.
+    // 3.3: "Fotografar uma rodada" from the flow's page, through a real run.
     internal static partial class RegressionTests
     {
         private static object ActiveTake(MainForm form) { return FormField<object>(form, "_activeTake"); }
@@ -158,7 +158,7 @@ namespace MacroTouch.Tests
                     // The other slot running: refused, and said.
                     SetRunning(form, 1, true);
                     Assert(!host.RecordRound(flowPath, out why), "gravar com a outra vaga rodando não foi recusado");
-                    StringContains(why, "outra vaga", "a recusa não disse que a outra vaga roda");
+                    StringContains(why, "Há outro macro rodando", "a recusa não disse que a outra vaga roda");
                     SetRunning(form, 1, false);
 
                     // Asked who plays; the question says the old recording is
@@ -167,14 +167,14 @@ namespace MacroTouch.Tests
                     // in front would pass for the game).
                     front = game.Handle;
                     bool started = false;
-                    var question = Answering("O Principal joga", delegate { started = host.RecordRound(flowPath, out why, "ramo-antigo"); });
+                    var question = Answering("O macro joga", delegate { started = host.RecordRound(flowPath, out why, "ramo-antigo"); });
                     Assert(question != null, "Gravar uma rodada não perguntou quem joga");
                     string asked = string.Join(" | ", question);
-                    StringContains(asked, "QUEM JOGA?", "a folha não disse o que pergunta");
-                    StringContains(asked, "Gravar uma rodada · Fluxo gravado", "a folha não disse de qual fluxo é");
+                    StringContains(asked, "Fluxo gravado: quem joga enquanto ele tira as fotos?", "a folha não disse o que pergunta");
+                    StringContains(asked, "Fotografar uma rodada · Fluxo gravado", "a folha não disse de qual fluxo é");
                     StringContains(asked, "Até 1 foto por segundo", "a folha não disse quantas fotos tira");
-                    StringContains(asked, "Até 20 minutos", "a folha não disse até quando grava");
-                    StringContains(asked, "toma o lugar dela", "a folha não disse que a gravação de antes é trocada");
+                    StringContains(asked, "por até 20 minutos", "a folha não disse até quando grava");
+                    StringContains(asked, "As novas tomam o lugar delas quando você terminar; se a rodada parar sozinha, as de antes ficam.", "a folha não disse que a gravação de antes é trocada");
                     Assert(started, "a gravação não começou: " + why);
                     var take = ActiveTake(form);
                     Assert(take != null, "o Rodar da vaga não abriu a gravação: " + status.Text + " · " + info.Text);
@@ -198,7 +198,7 @@ namespace MacroTouch.Tests
                            "a gravação não tirou fotos: " + bar.Head + " · " + bar.Status + " · " + status.Text + " · " + info.Text);
                     view.Show("aviso", sticker, new Point(300, 150));
                     Assert(PumpUntil(delegate { return rec.Now().Shots >= 4; }, 8000), "a gravação parou de tirar fotos: " + bar.Head + " · " + bar.Status);
-                    StringContains(bar.Head, "Gravando · 0:0", "a faixa não disse que grava");
+                    StringContains(bar.Head, "Fotografando · 0:0", "a faixa não disse que grava");
                     StringContains(bar.Detail, " fotos · ", "a faixa não disse quantas fotos e quanto ocupam");
                     StringContains(bar.Detail, "o Principal joga; você só olha", "a faixa não disse quem joga");
                     Equal(s.RecordKey.Display(), bar.StopHint, "o Parar da faixa não mostrou a tecla que para");
@@ -261,8 +261,8 @@ namespace MacroTouch.Tests
                     Assert(ImageFind.ScoreAt(last, new Point(300, 150), sticker) >= ImageFind.DefaultMinScore, "o que apareceu no jogo não está na última foto");
                     Assert(form.Visible, "o app não voltou depois da gravação");
                     Assert(bar.IsDisposed, "a faixa ficou aberta");
-                    Equal("Gravação pronta", status.Text, "a manchete depois da gravação");
-                    Equal("Gravação · Fluxo gravado", Joined(viewed), "a janela da gravação não abriu sozinha no fim (ou abriu outra)");
+                    Equal("Fotos da rodada prontas", status.Text, "a manchete depois da gravação");
+                    Equal("Fotos da rodada · Fluxo gravado", Joined(viewed), "a janela da gravação não abriu sozinha no fim (ou abriu outra)");
                     Equal("ramo-antigo", openedTarget, "a rodada perdeu a caixa solicitada antes de reabrir");
                     StringContains(info.Text, " fotos · ", "a linha de baixo não disse o que foi gravado");
                     slotIsBack();
@@ -291,14 +291,14 @@ namespace MacroTouch.Tests
                            "a olhada com a outra janela na frente não aconteceu, ou o fluxo não pausou: " + bar.Head + " · " + bar.Status);
                     PumpFor(600);
                     Equal(0, rec.Now().Shots, "com outra janela na frente, a gravação guardou fotos");
-                    StringContains(bar.Status, "A gravação espera, sem fotos", "a faixa não disse que a gravação espera o jogo");
+                    StringContains(bar.Status, "As fotos esperam", "a faixa não disse que a gravação espera o jogo");
                     StringContains(bar.Status, "Outra janela", "a faixa não disse por que pausou");
                     string recFolder = rec.Folder;
                     CallHidden(take, "Stop");
-                    Assert(PumpUntil(delegate { return ActiveTake(form) == null && status.Text == "Nada foi gravado"; }, 10000),
+                    Assert(PumpUntil(delegate { return ActiveTake(form) == null && status.Text == "Nenhuma foto guardada"; }, 10000),
                            "parar sem fotos não disse que nada foi gravado: " + status.Text + " · " + info.Text);
                     StringContains(info.Text, "jogo na frente", "a linha de baixo não disse por que nada foi gravado");
-                    StringContains(info.Text, "A gravação de antes continua no fluxo", "a linha de baixo não disse que a de antes ficou");
+                    StringContains(info.Text, "As fotos de antes continuam no fluxo", "a linha de baixo não disse que a de antes ficou");
                     Equal(made.Id, FlowRecording(flowPath), "uma gravação vazia trocou a do fluxo");
                     Assert(RoundRecordings.Exists(made.Id), "uma gravação vazia apagou a do fluxo");
                     Assert(!Directory.Exists(recFolder), "a gravação vazia deixou a pasta");
@@ -313,7 +313,7 @@ namespace MacroTouch.Tests
                     view.BeforeGrab = delegate { grab++; view.Show("pisca", sticker, new Point(40 + (grab % 20) * 10, 40)); };
                     RoundRecorder.MaxBytes = 1;
                     front = game.Handle;
-                    Answering("O Principal joga", delegate { started = host.RecordRound(flowPath, out why); });
+                    Answering("O macro joga", delegate { started = host.RecordRound(flowPath, out why); });
                     Assert(started, "a gravação do limite não começou: " + why);
                     Assert(PumpUntil(delegate { return ActiveTake(form) == null && FlowRecording(flowPath) != made.Id; }, 10000),
                            "o limite não parou a gravação: " + status.Text + " · " + info.Text);
@@ -333,7 +333,7 @@ namespace MacroTouch.Tests
                     int looks = 0;
                     view.BeforeGrab = delegate { if (Interlocked.Increment(ref looks) == 2) front = otherHandle; };
                     front = game.Handle;
-                    Answering("O Principal joga", delegate { started = host.RecordRound(flowPath, out why); });
+                    Answering("O macro joga", delegate { started = host.RecordRound(flowPath, out why); });
                     Assert(started, "a gravação do relógio não começou: " + why);
                     Assert(PumpUntil(delegate { return ActiveTake(form) == null && FlowRecording(flowPath) != limited.Id; }, 8000),
                            "com o jogo fora da frente, o relógio da faixa não parou a gravação no limite: " + status.Text + " · " + info.Text);
@@ -349,10 +349,10 @@ namespace MacroTouch.Tests
                     // Too little disk: it does not start, says why, and the app stays.
                     RoundRecorder.FreeSpaceForTests = delegate { return 100L * 1024 * 1024; };
                     front = game.Handle;
-                    Answering("O Principal joga", delegate { started = host.RecordRound(flowPath, out why); });
+                    Answering("O macro joga", delegate { started = host.RecordRound(flowPath, out why); });
                     RoundRecorder.FreeSpaceForTests = null;
                     Assert(ActiveTake(form) == null && FormField<object>(form, "_pendingTake") == null, "com o disco quase cheio, a gravação começou ou ficou pendente");
-                    Equal("A gravação não começou", status.Text, "a manchete da recusa do disco");
+                    Equal("As fotos não começaram", status.Text, "a manchete da recusa do disco");
                     StringContains(info.Text, "livres no disco", "a recusa do disco não disse o espaço");
                     Assert(form.Visible, "a recusa do disco escondeu o app");
                     Equal(limited.Id, FlowRecording(flowPath), "a recusa do disco mexeu na gravação do fluxo");
@@ -389,7 +389,7 @@ namespace MacroTouch.Tests
                     // The app closing during a take (the Task Manager, say):
                     // what was recorded is kept, with the flow.
                     front = game.Handle;
-                    Answering("O Principal joga", delegate { started = host.RecordRound(flowPath, out why); });
+                    Answering("O macro joga", delegate { started = host.RecordRound(flowPath, out why); });
                     take = ActiveTake(form);
                     Assert(take != null, "a última gravação não começou: " + status.Text + " · " + info.Text);
                     rec = TakeRecorder(take);

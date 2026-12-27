@@ -63,7 +63,7 @@ namespace MacroTouch.Tests
 
         // --- Detalhes' file actions ---------------------------------------------
 
-        // Remover proteção works on the file. A change still only in memory
+        // Tirar a proteção works on the file. A change still only in memory
         // (its save failed) is saved first, or the action waits and says so;
         // it never reloads the slot from the old file over the change.
         private static void TestUnbindSavesPendingChange()
@@ -84,14 +84,14 @@ namespace MacroTouch.Tests
 
                     using (HoldFile(path))
                     {
-                        var asked = Answering("Remover proteção", delegate { InvokeForm(form, "UnbindSelected", new Type[0]); });
+                        var asked = Answering("Tirar a proteção", delegate { InvokeForm(form, "UnbindSelected", new Type[0]); });
                         Assert(asked == null, "com a alteração sem salvar a proteção foi oferecida: " + (asked == null ? "" : string.Join(" | ", asked)));
                         Equal("Alteração ainda não salva", status.Text, "a espera não disse por quê");
                         Equal(6, SlotMacro(form, 0).Steps.Count, "a alteração em memória se perdeu");
                     }
                     Equal("jogo-de-teste.exe", Macro.Load(path).AppProcess, "o arquivo foi mexido enquanto esperava");
 
-                    var asked2 = Answering("Remover proteção", delegate { InvokeForm(form, "UnbindSelected", new Type[0]); });
+                    var asked2 = Answering("Tirar a proteção", delegate { InvokeForm(form, "UnbindSelected", new Type[0]); });
                     Assert(asked2 != null, "a proteção saiu sem perguntar");
                     var disk = Macro.Load(path);
                     Equal("", disk.AppProcess, "o arquivo continuou protegido");
@@ -163,7 +163,7 @@ namespace MacroTouch.Tests
             }
         }
 
-        // Salvar cópia: not with a macro running (the name would be typed
+        // Duplicar: not with a macro running (the name would be typed
         // with the other slot's keys live), and when it rescues a change the
         // original file refused, the card and the slot line name the copy.
         private static void TestSaveCopyRules()
@@ -185,15 +185,15 @@ namespace MacroTouch.Tests
                     SetRunning(form, 0, true);
                     try
                     {
-                        var asked = Answering("Salvar a cópia", delegate { InvokeForm(form, "SaveCopy", new Type[0]); });
-                        Assert(asked == null, "Salvar cópia pediu o nome com um macro rodando");
-                        Equal("Pare os macros antes", status.Text, "a recusa do Salvar cópia não disse por quê");
+                        var asked = Answering("Duplicar", delegate { InvokeForm(form, "SaveCopy", new Type[0]); });
+                        Assert(asked == null, "Duplicar pediu o nome com um macro rodando");
+                        Equal("Pare os macros antes", status.Text, "a recusa do Duplicar não disse por quê");
                     }
                     finally { SetRunning(form, 0, false); }
 
                     AddStepInMemory(form, 1);
                     using (HoldFile(pc))
-                        Answering("Salvar a cópia", delegate { InvokeForm(form, "SaveCopy", new Type[0]); });
+                        Answering("Duplicar", delegate { InvokeForm(form, "SaveCopy", new Type[0]); });
                     Equal("Alteração preservada", status.Text, "a cópia não resgatou a alteração");
                     Assert(!string.Equals(SelectedPath(form), pc, StringComparison.OrdinalIgnoreCase), "a vaga continuou no arquivo preso");
                     StringContains(FormField<TextLabel>(form, "lblTitle").Text, "cópia", "o cartão não mostra a cópia que está na vaga");
@@ -249,8 +249,9 @@ namespace MacroTouch.Tests
         }
 
         // A take recorded into an empty slot turns on what an automation in
-        // the slot allows: Salvar cópia and Exportar in Detalhes, and Remover
-        // in the header. They were worked out before the take and stayed off.
+        // the slot allows: Duplicar and Exportar in Detalhes, and with them
+        // Tirar daqui in the ⋯ of the card. They were worked out before the
+        // take and stayed off.
         private static void TestTakeIntoEmptySlotRefreshes()
         {
             ResetFormState();
@@ -266,7 +267,7 @@ namespace MacroTouch.Tests
                     Equal("", SelectedPath(form), "a vaga não começou vazia");
                     var copy = FormField<Control>(form, "btnSaveCopy");
                     var export = FormField<Control>(form, "btnExport");
-                    var clear = FormField<Control>(form, "btnClearSlot");
+                    var more = FormField<Control>(form, "btnSlotMore");
                     Assert(!copy.Enabled && !export.Enabled, "vazia, a vaga já tinha as ações de arquivo (a sonda não provaria nada)");
 
                     InvokeForm(form, "StartRecording", new Type[0]);
@@ -279,10 +280,16 @@ namespace MacroTouch.Tests
                         captures.Add(NewCapture(captureType, 500 + 60 * i, 400, 500 + 60 * i, 400, 100 + 800 * i, 160 + 800 * i));
                     Answering("Depois", delegate { InvokeForm(form, "StopRecording", new Type[0]); });   // the name question: keep it
                     Assert(SelectedPath(form).Length > 0, "a gravação não entrou na vaga");
-                    Assert(copy.Enabled, "Salvar cópia ficou desligado depois da gravação");
+                    Assert(copy.Enabled, "Duplicar ficou desligado depois da gravação");
                     Assert(export.Enabled, "Exportar ficou desligado depois da gravação");
-                    Assert(OwnVisibleState(clear) && clear.Enabled, "o Remover do cabeçalho não apareceu depois da gravação");
                     if (FormField<bool>(form, "_compact")) InvokeForm(form, "ExitCompact", new Type[0]);
+                    Assert(more.Visible && more.Enabled, "o cartão ficou sem o ⋯ depois da gravação");
+                    ClickControl(more);
+                    var menu = FormField<ContextMenuStrip>(form, "_fullMenu");
+                    string items = MenuText3515(menu) + " |";
+                    menu.Close();
+                    foreach (var name in new[] { "copy=Duplicar |", "export=Exportar… |", "clear=Tirar daqui |" })
+                        StringContains(items, name, "depois da gravação, o ⋯ do cartão não tem ligado");
                     form.Hide();
                 }
             }

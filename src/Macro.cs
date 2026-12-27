@@ -927,7 +927,7 @@ namespace MacroTouch
             get { return _sourcePath != null && _sourcePath.EndsWith(".recovery.bak", StringComparison.OrdinalIgnoreCase); }
         }
 
-        internal const string RecoveryHint = "Abri o backup do macro. Use Salvar cópia para editar ou rodar sem alterar o backup.";
+        internal const string RecoveryHint = "Abri o backup do macro. Use Duplicar para editar ou rodar sem alterar o backup.";
 
         internal bool MatchesFile(string path, bool retry = true)
         {

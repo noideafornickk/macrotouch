@@ -226,7 +226,7 @@ namespace MacroTouch.Tests
                         Equal("Diagnóstico", button.Caption, "caption ativo não acompanha a execução");
                         CheckLayout(button, "tile diagnóstico " + scale);
                         Assert(button.Parent.ClientRectangle.Contains(button.Bounds), "tile saiu do cartão");
-                        Assert(!button.Bounds.IntersectsWith(FormField<Control>(form, "btnRecord").Bounds), "tile diagnóstico cobriu Ensaiar");
+                        Assert(!button.Bounds.IntersectsWith(FormField<Control>(form, "btnRecord").Bounds), "tile diagnóstico cobriu Testar");
                         SetSlot358(Slot(form, 0), "Running", false);
                         InvokeForm(form, "UpdateRunControls", new Type[0]);
                         Equal("Ver no mapa", button.Caption, "caption parado não voltou ao mapa");

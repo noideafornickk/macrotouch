@@ -352,7 +352,7 @@ namespace MacroTouch.Ui
 
         private int SoonWidth()
         {
-            return Draw.MeasureText("EM BREVE", Fonts.Tiny, 0.6f).Width + S(12);
+            return Draw.MeasureText("em breve", Fonts.Tiny, 0f).Width + S(12);
         }
 
         // --- mouse --------------------------------------------------------
@@ -631,10 +631,10 @@ namespace MacroTouch.Ui
                     using (var p = new Pen(T.Border)) g.DrawLine(p, lx, cy, r.Right - S(10), cy);
                     if (names && en.Label.Length > 0)
                     {
-                        string lab = en.Label.ToUpperInvariant();
-                        int lw = Draw.MeasureText(lab, Fonts.Tiny, 0.76f).Width;
+                        string lab = en.Label;
+                        int lw = Draw.MeasureText(lab, Fonts.Chip, 0f).Width;
                         using (var b = new SolidBrush(T.TitleBar)) g.FillRectangle(b, lx - S(1), r.Y, lw + S(9), r.Height);
-                        Draw.Text(g, lab, Fonts.Tiny, T.Muted, new Rectangle(lx, r.Y, lw + S(4), r.Height), ContentAlignment.MiddleLeft, 0.76f, false);
+                        Draw.Text(g, lab, Fonts.Chip, T.Muted, new Rectangle(lx, r.Y, lw + S(4), r.Height), ContentAlignment.MiddleLeft);
                     }
                     continue;
                 }
@@ -663,7 +663,7 @@ namespace MacroTouch.Ui
                         int sw = SoonWidth(), sh = S(18);
                         var sb = new Rectangle(r.Right - S(8) - sw, r.Y + (r.Height - sh) / 2, sw, sh);
                         Draw.StrokeRounded(g, sb, sh / 2, Color.FromArgb(110, T.Warning), 1f);
-                        Draw.Text(g, "EM BREVE", Fonts.Tiny, T.Warning, sb, ContentAlignment.MiddleCenter, 0.6f, false);
+                        Draw.Text(g, "em breve", Fonts.Tiny, T.WarningInk, sb, ContentAlignment.MiddleCenter);
                         right = sb.X - S(6);
                     }
                     Draw.Text(g, en.Text, on ? Fonts.NavBold : Fonts.Nav, col, new Rectangle(tx, r.Y, Math.Max(4, right - tx), r.Height), ContentAlignment.MiddleLeft);

@@ -160,6 +160,7 @@ namespace MacroTouch.Ui
                     Role = role,
                     Icon = spec.ButtonIcons != null && i < spec.ButtonIcons.Length ? spec.ButtonIcons[i] ?? "" : "",
                     CaptionFont = Fonts.Control,
+                    Middle = true,
                     Location = new Point(x, y),
                     Size = new Size(widths[i], Px(34))
                 };

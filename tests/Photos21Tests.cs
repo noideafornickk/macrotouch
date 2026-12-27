@@ -124,11 +124,11 @@ namespace MacroTouch.Tests
             var specs = new Dictionary<string, ChoiceSpec>
             {
                 { "pergunta-lixeira", new ChoiceSpec { Context = "Fluxos", Title = "Mandar para a Lixeira?", ObjectName = "Enel-Portal com eventos", ObjectIcon = Icons.Flow,
-                    Message = "Ele sai da lista de fluxos e vai para a pasta **Fluxos\\Lixeira**: para trazer de volta, é só tirá-lo de lá. Os macros que ele usa continuam na Biblioteca.",
+                    Message = "Só o fluxo sai. Os macros e as fotos dele continuam guardados. Na Lixeira ele não é apagado de vez: dá para restaurar, em Biblioteca.",
                     Buttons = new[] { "Cancelar", "Mandar para a Lixeira" }, Roles = new[] { ButtonRole.Neutral, ButtonRole.Danger }, ButtonIcons = new[] { "", Icons.Trash } } },
-                { "pergunta-copia", new ChoiceSpec { Context = "Controle", Title = "Salvar uma cópia do fluxo?", ObjectName = "Novo fluxo", ObjectIcon = Icons.Flow,
-                    Message = "A cópia fica na página **Fluxos** com o nome abaixo e usa os mesmos macros. O que está na vaga continua igual.",
-                    Buttons = new[] { "Cancelar", "Salvar a cópia" }, Roles = new[] { ButtonRole.Ghost, ButtonRole.Accent }, ButtonIcons = new[] { "", Icons.Copy },
+                { "pergunta-copia", new ChoiceSpec { Context = "Controle", Title = "Duplicar este fluxo?", ObjectName = "Novo fluxo", ObjectIcon = Icons.Flow,
+                    Message = "A cópia fica em **Fluxos**, com o nome abaixo, e usa os mesmos macros. Este continua igual.",
+                    Buttons = new[] { "Cancelar", "Duplicar" }, Roles = new[] { ButtonRole.Ghost, ButtonRole.Accent }, ButtonIcons = new[] { "", Icons.Copy },
                     Icon = Icons.Copy, TextValue = "Novo fluxo cópia", Placeholder = "Nome da cópia" } },
             };
             foreach (var kv in specs)

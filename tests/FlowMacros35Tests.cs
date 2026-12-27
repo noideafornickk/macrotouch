@@ -20,8 +20,8 @@ namespace MacroTouch.Tests
             Run("Gravação pendente preserva mudança no mesmo destino e aceita outro ramo", TestPendingRecordingBinding);
             Run("Ensaio distingue comandos novos no mesmo arquivo de mudanças auxiliares", TestRehearsedMacroContents);
             Run("3.5 gravar um novo: a vaga emprestada volta como estava; ligado ao nó; recusado de outro jogo; Voltar ao fluxo não muda nada", TestRecordForFlow35);
-            Run("3.5 gravar um novo: pelo Passa para (cria o nó) e pelo Rodar um macro da reação; a pergunta do nome sugere fluxo e reação", TestRecordForParts35);
-            Run("3.5 gravar um novo: o tipo da outra vaga recusa antes; o nome é só da gravação dela; Ensaiar, Trocar e o X durante a espera; página que não abre", TestRecordForFlowSlots35);
+            Run("3.5 gravar um novo: pelo Avança (cria a etapa) e pelo Rodar macro da reação; a pergunta do nome sugere fluxo e reação", TestRecordForParts35);
+            Run("3.5 gravar um novo: o tipo do outro lado recusa antes; o nome é só da gravação dela; Testar, Trocar e o X durante a espera; página que não abre", TestRecordForFlowSlots35);
             Run("3.5 gravar um novo: o fluxo renomeado ou mandado para a Lixeira durante a espera", TestRecordForFlowMoved35);
             Run("3.5 renomear: sem reler o arquivo renomeado, a vaga fica no nome novo (o autoclique com o nome do jogo)", TestRenameKeepsSlot35);
             Run("3.5 editar passos: no arquivo do macro do nó; usado noutro lugar, pergunta (cópia só para este nó, ou nos dois)", TestEditFlowMacro35);
@@ -147,7 +147,7 @@ namespace MacroTouch.Tests
                     GoTo(form, "fluxos");
                     var map = PageField<FlowMap>(page, "_map");
                     var nodeCard = PageField<NodeCard>(page, "_nodeCard");
-                    ClickMap(map, map.CenterOfNode(luta));
+                    WorkspaceSelectBox3510(page, luta);
                     Assert(OwnVisibleState(nodeCard), "o cartão do nó não abriu");
 
                     // Gravar um novo: the Controle, saying what it is for.
@@ -155,8 +155,8 @@ namespace MacroTouch.Tests
                     Assert(OnPage35(form, "controle"), "Gravar um novo não levou ao Controle");
                     Assert(form.FlowRecordActive, "a gravação para o fluxo não começou");
                     Equal("Macro novo para o fluxo", FormField<TextLabel>(form, "lblStatus").Text, "o alto do Controle não disse para que é o macro");
-                    StringContains(FormField<TextLabel>(form, "lblInfo").Text, "Macro novo para o fluxo Farm do boss, para onde a reação \"Tela do chefão\" passa. Aperte Gravar (",
-                                   "a linha de informação não disse para onde vai o macro novo");
+                    StringContains(FormField<TextLabel>(form, "lblInfo").Text, "Aperte Gravar (", "a linha de informação não disse como gravar");
+                    Equal("Para Farm do boss | Vai rodar na etapa 2, depois de Tela do chefão.", ForFlow352(form), "o cartão não disse para onde vai o macro novo");
                     var back = FormField<IconButton>(form, "btnBackToFlow");
                     Assert(OwnVisibleState(back), "o Controle não ofereceu Voltar ao fluxo");
                     Equal("", SlotString(Slot(form, 0), "Path"), "a vaga não ficou com um macro vazio para gravar");
@@ -174,7 +174,7 @@ namespace MacroTouch.Tests
                     Assert(OwnVisibleState(nodeCard) && map.SelectedNode == luta, "a página não voltou no mesmo nó");
                     Assert(Equal35(before, File.ReadAllBytes(path)), "desistir mudou o fluxo");
                     Equal(outro, SlotString(Slot(form, 0), "Path"), "desistir não devolveu o macro da vaga");
-                    StringContains(PageField<TextLabel>(page, "_msg").Text, "Nada mudou no fluxo", "a página não disse que nada mudou");
+                    StringContains(page.MessageText, "Nada mudou no fluxo", "a página não disse que nada mudou");
 
                     // A take from another program (no game's window): refused, said,
                     // the take kept in the Biblioteca, the slot back.
@@ -188,7 +188,7 @@ namespace MacroTouch.Tests
                     string made = MacroLibrary.PathFor("Farm do boss - Tela do chefão");
                     Assert(File.Exists(made), "a gravação não ficou na Biblioteca com o nome sugerido");
                     Equal("Luta do boss.json", Flow.Load(path).Reactions[1].Next.Macro, "um macro de outro jogo foi ligado ao nó");
-                    StringContains(PageField<TextLabel>(page, "_msg").Text, "ficou na Biblioteca, mas não foi ligado ao fluxo: o Farm do boss - Tela do chefão não foi gravado no mesmo jogo",
+                    StringContains(page.MessageText, "ficou na Biblioteca, mas não foi ligado ao fluxo: o Farm do boss - Tela do chefão não foi gravado neste jogo",
                                    "a página não disse por que o macro não foi ligado");
                     Equal(outro, SlotString(Slot(form, 0), "Path"), "depois da gravação, a vaga não voltou ao que tinha");
                     File.Delete(made);
@@ -203,7 +203,7 @@ namespace MacroTouch.Tests
                     Assert(!form.FlowRecordActive, "com o nome trocado, a gravação para o fluxo ficou esperando");
                     Assert(OnPage35(form, "fluxos"), "com o nome trocado, o app não voltou à página Fluxos");
                     Assert(File.Exists(MacroLibrary.PathFor("Luta nova")), "o nome novo não ficou na Biblioteca");
-                    StringContains(PageField<TextLabel>(page, "_msg").Text, "Luta nova ficou na Biblioteca, mas não foi ligado ao fluxo: o Luta nova não foi gravado no mesmo jogo",
+                    StringContains(page.MessageText, "Luta nova ficou na Biblioteca, mas não foi ligado ao fluxo: o Luta nova não foi gravado neste jogo",
                                    "a página não falou do macro pelo nome novo");
                     Equal(outro, SlotString(Slot(form, 0), "Path"), "com o nome trocado, a vaga não voltou ao que tinha");
                     Equal(outro, FormField<Settings>(form, "_settings").Slot1Path, "com o nome trocado, a vaga devolvida não foi guardada");
@@ -240,7 +240,7 @@ namespace MacroTouch.Tests
                     InvokeForm(form, "LoadIntoSelected", new[] { typeof(string) }, outro);
                     File.Delete(kept);
                     GoTo(form, "fluxos");
-                    ClickMap(map, map.CenterOfNode(luta));
+                    WorkspaceSelectBox3510(page, luta);
 
                     // Saved, the settings not written: it still goes to the flow.
                     var blocked = typeof(Settings).GetProperty("WriteBlocked").GetSetMethod(true);
@@ -252,7 +252,7 @@ namespace MacroTouch.Tests
                     form.Opacity = 0;
                     Assert(!form.FlowRecordActive, "salvo o macro, sem o settings.json, a gravação para o fluxo ficou esperando");
                     Assert(OnPage35(form, "fluxos"), "salvo o macro, sem o settings.json, o app não voltou à página Fluxos");
-                    StringContains(PageField<TextLabel>(page, "_msg").Text, "Farm do boss - Tela do chefão ficou na Biblioteca, mas não foi ligado ao fluxo",
+                    StringContains(page.MessageText, "Farm do boss - Tela do chefão ficou na Biblioteca, mas não foi ligado ao fluxo",
                                    "salvo o macro, sem o settings.json, a página não disse o que houve com ele");
                     Equal(outro, SlotString(Slot(form, 0), "Path"), "salvo o macro, sem o settings.json, a vaga não voltou");
                     File.Delete(made);
@@ -270,12 +270,12 @@ namespace MacroTouch.Tests
                     finally { MainForm.AfterRenameForTests = null; FileRetry.Attempts = attemptsKept; if (heldFile != null) heldFile.Dispose(); }
                     form.Opacity = 0;
                     Assert(heldFile != null, "o nome novo não passou pelo arquivo preso");
-                    StringContains(PageField<TextLabel>(page, "_msg").Text, "Luta presa ficou na Biblioteca, mas não foi ligado ao fluxo",
+                    StringContains(page.MessageText, "Luta presa ficou na Biblioteca, mas não foi ligado ao fluxo",
                                    "com o arquivo novo preso, a página falou de outro nome (o arquivo antigo, que sumiu)");
                     File.Delete(MacroLibrary.PathFor("Luta presa"));
 
                     // An exception right after the take is saved: the wait does
-                    // not stay stuck "finishing" (Voltar ao fluxo hidden, Ensaiar refused).
+                    // not stay stuck "finishing" (Voltar ao fluxo hidden, Testar refused).
                     ChooseNode3515(nodeCard, "more", "record");
                     Record(form, 2);
                     MainForm.TakeSavedForTests = delegate { throw new InvalidOperationException("exceção de teste"); };
@@ -292,7 +292,7 @@ namespace MacroTouch.Tests
                     InvokeForm(form, "LoadIntoSelected", new[] { typeof(string) }, outro);
                     if (!string.IsNullOrEmpty(stuck) && File.Exists(stuck)) File.Delete(stuck);
                     GoTo(form, "fluxos");
-                    ClickMap(map, map.CenterOfNode(luta));
+                    WorkspaceSelectBox3510(page, luta);
 
                     // A take of the game: tied to the branch, said, the slot back.
                     ChooseNode3515(nodeCard, "more", "record");
@@ -301,10 +301,10 @@ namespace MacroTouch.Tests
                     var f = Flow.Load(path);
                     Equal("Farm do boss - Tela do chefão.json", f.Reactions[1].Next.Macro, "o macro novo não foi ligado ao nó");
                     Equal(2, f.Reactions[1].Next.Reactions.Count, "ligar o macro novo mexeu nas reações do nó");
-                    StringContains(PageField<TextLabel>(page, "_msg").Text, "Farm do boss - Tela do chefão gravado e ligado a esta ramificação. Ele também fica na Biblioteca.",
+                    StringContains(page.MessageText, "Farm do boss - Tela do chefão gravado e ligado a esta etapa. Ele também fica na Biblioteca.",
                                    "a página não disse que o macro novo foi ligado");
                     Assert(PageField<Control>(page, "_msg").Visible, "o aviso do macro ligado ficou escondido");
-                    Equal("Enel-Portal › Farm do boss - Tela do chefão", PaneTitle3515(nodeCard), "o cartão do nó não mostrou o macro novo");
+                    Equal("Farm do boss - Tela do chefão", PaneTitle3515(nodeCard), "o cartão do nó não mostrou o macro novo");
                     Equal(outro, SlotString(Slot(form, 0), "Path"), "depois de ligado, a vaga não voltou ao que tinha");
                     Equal(outro, FormField<Settings>(form, "_settings").Slot1Path, "a vaga devolvida não foi guardada");
                     CheckPage35(form, page, "Fluxos depois do macro novo ligado");
@@ -403,7 +403,7 @@ namespace MacroTouch.Tests
                     InvokeForm(form, "LoadIntoSelected", new[] { typeof(string) }, emu);
                     Equal(emu, SlotString(Slot(form, 1), "Path"), "o macro do emulador não entrou na 2ª vaga");
                     Assert(!host.RecordForFlow(target, out why), "o fluxo do PC começou a gravar na vaga do emulador");
-                    Equal("A 1ª vaga já controla o mouse, e este fluxo é da tela do PC. Selecione a 1ª vaga no Controle e tente de novo.", why, "a recusa não disse o que fazer");
+                    Equal("O lado 1 já usa o mouse, e este fluxo é da tela do PC. Escolha o lado 1 no Controle e tente de novo.", why, "a recusa não disse o que fazer");
                     Assert(!form.FlowRecordActive, "a recusa deixou uma espera aberta");
                     Equal(emu, SlotString(Slot(form, 1), "Path"), "a recusa mexeu na 2ª vaga");
 
@@ -423,12 +423,12 @@ namespace MacroTouch.Tests
                     Assert(!(bool)InvokeForm(form, "CanSelectMode", new[] { typeof(int), typeof(int), typeof(string).MakeByRefType() }, mode),
                            "a 2ª vaga pôde passar para a tela do PC com a 1ª esperando o macro do PC");
 
-                    // Ensaiar and Gravar uma rodada while it waits: refused before
+                    // Testar and Fotografar uma rodada while it waits: refused before
                     // their question, nothing lent.
-                    Assert(!host.Rehearse(path, out why), "o ensaio começou com um macro novo esperando a vaga");
-                    Equal("Há um macro novo esperando a gravação no Controle: grave-o, ou volte ao fluxo por lá.", why, "o ensaio não disse por que não");
-                    Assert(!host.RecordRound(path, out why), "a gravação da rodada começou com um macro novo esperando a vaga");
-                    Equal("Há um macro novo esperando a gravação no Controle: grave-o, ou volte ao fluxo por lá.", why, "a gravação da rodada não disse por que não");
+                    Assert(!host.Rehearse(path, out why), "o teste começou com um macro novo esperando a vaga");
+                    Equal("Há um macro novo esperando a gravação no Controle: grave-o, ou volte ao fluxo por lá.", why, "o teste não disse por que não");
+                    Assert(!host.RecordRound(path, out why), "as fotos da rodada começaram com um macro novo esperando a vaga");
+                    Equal("Há um macro novo esperando a gravação no Controle: grave-o, ou volte ao fluxo por lá.", why, "as fotos da rodada não disseram por que não");
                     var lend = new object[] { path, null };
                     Assert(!(bool)InvokeForm(form, "LendSelectedSlot", new[] { typeof(string), typeof(string).MakeByRefType() }, lend), "a vaga foi emprestada com um macro novo esperando nela");
                     Assert(form.FlowRecordActive && FormField<object>(form, "_loan") == null, "as recusas mexeram na espera ou emprestaram a vaga");
@@ -464,7 +464,7 @@ namespace MacroTouch.Tests
                     Assert(!form.FlowRecordActive, "o X da 2ª vaga não terminou a espera");
                     Assert((bool)Slot(form, 1).GetType().GetField("Used").GetValue(Slot(form, 1)), "o X tirou a 2ª vaga que tinha um macro");
                     Equal(emu, SlotString(Slot(form, 1), "Path"), "o X não devolveu o macro da 2ª vaga");
-                    Equal("Nada mudou no fluxo, e a 2ª vaga voltou ao que tinha.", FormField<TextLabel>(form, "lblInfo").Text, "o X não disse o que houve");
+                    Equal("Nada mudou no fluxo, e o lado 2 voltou ao que tinha.", FormField<TextLabel>(form, "lblInfo").Text, "o X não disse o que houve");
 
                     // The other slot's empty macro turns away from the waiting
                     // one's device, and its list is of the other kind.
@@ -497,7 +497,7 @@ namespace MacroTouch.Tests
                     InvokeForm(form, "SelectSlot", new[] { typeof(int) }, 0);
                     InvokeForm(form, "BackToFlow", new Type[0]);
                     Equal("", SlotString(Slot(form, 0), "Path"), "o emulador voltou à 1ª vaga ao lado de outro emulador");
-                    StringContains(PageField<TextLabel>(page, "_msg").Text, "\"Emu\" não voltou à 1ª vaga: Só uma vaga pode controlar o emulador",
+                    StringContains(page.MessageText, "\"Emu\" não voltou para o Controle: Só um dos dois pode usar o emulador. O outro precisa ser da tela do PC. Ele continua na Biblioteca.",
                                    "a página não disse por que a 1ª vaga ficou vazia");
                 });
             }
@@ -526,15 +526,18 @@ namespace MacroTouch.Tests
                     Assert((bool)InvokeForm(form, "LoadFlowIntoSelected", new[] { typeof(string), typeof(string).MakeByRefType() }, args), "o fluxo não entrou na vaga: " + args[1]);
                     var target = new FlowRecordTarget { FlowPath = path, FlowName = "Farm do boss", Part = "node", NodeId = luta, What = "Tela do chefão", Desktop = true };
                     Assert(host.RecordForFlow(target, out why), "a gravação para o fluxo não começou: " + why);
-                    // Renamed on the page meanwhile.
+                    // Renamed on another page meanwhile: the Controle says the new name.
+                    StringContains(ForFlow352(form), "Para Farm do boss | ", "o Controle não disse para que fluxo é o macro");
+                    GoTo(form, "biblioteca");
                     string renamed = FlowLibrary.Rename(path, "Farm renomeado");
                     host.FlowMoved(path, renamed);
+                    GoTo(form, "controle");
                     Assert(form.FlowRecordActive, "renomear o fluxo terminou a espera");
-                    StringContains(FormField<TextLabel>(form, "lblInfo").Text, "Macro novo para o fluxo Farm renomeado, ", "o Controle continuou com o nome velho do fluxo");
+                    Equal("Para Farm renomeado | Vai rodar na etapa 2, depois de Tela do chefão.", ForFlow352(form), "o Controle continuou com o nome velho do fluxo");
                     SaveTakeAsGame35(form, 3);
                     InvokeForm(form, "FinishFlowRecord", new Type[0]);
                     Equal("Farm do boss - Tela do chefão.json", Flow.Load(renamed).Reactions[1].Next.Macro, "o macro novo não foi ligado ao fluxo renomeado");
-                    StringContains(PageField<TextLabel>(page, "_msg").Text, "Farm do boss - Tela do chefão gravado e ligado a esta ramificação", "a página não disse que ligou no fluxo renomeado");
+                    StringContains(page.MessageText, "Farm do boss - Tela do chefão gravado e ligado a esta etapa", "a página não disse que ligou no fluxo renomeado");
                     Equal("Farm renomeado", PageField<string>(page, "_flowName"), "a página não abriu no fluxo renomeado");
                     Assert(SamePath35(renamed, SlotString(Slot(form, 0), "FlowPath")), "a vaga não voltou com o fluxo renomeado");
 
@@ -557,7 +560,7 @@ namespace MacroTouch.Tests
                     host.FlowMoved(renamed, null);
                     Assert(!form.FlowRecordActive, "com o fluxo na Lixeira, a espera continuou");
                     Equal(outroNovo, SlotString(Slot(form, 0), "Path"), "com o fluxo na Lixeira, a vaga não voltou ao que tinha");
-                    Equal("O fluxo Farm renomeado foi para a Lixeira: o macro novo não será gravado para ele, e a vaga voltou ao que tinha.",
+                    Equal("O fluxo Farm renomeado foi para a Lixeira: o macro novo não será gravado para ele, e o Controle voltou ao que tinha.",
                           FormField<TextLabel>(form, "lblInfo").Text, "o Controle continuou dizendo que o macro novo espera");
                 });
             }
@@ -625,10 +628,10 @@ namespace MacroTouch.Tests
                     var card = PageField<ReactionCard>(page, "_card");
                     var picker = PageField<MacroPicker>(page, "_picker");
                     var map = PageField<FlowMap>(page, "_map");
-                    // Passa para outro macro → Gravar um macro novo: the node is made when it is saved.
+                    // Avança → Gravar um macro novo: the stage is made when it is saved.
                     Equal("Boss", PaneTitle3515(card), "a página não abriu na Boss");
-                    ChooseInBox35(card.ThenControl, card.ThenValues.IndexOf("switch"));
-                    Assert(picker.Visible, "a lista de Passa para não abriu");
+                    ChooseThen36(card, "switch");
+                    Assert(picker.Visible, "a lista de Avança não abriu");
                     Key(picker, Keys.Home, false);
                     Equal("novo", picker.KeyboardItem, "no alto da lista não está Gravar um macro novo");
                     Key(picker, Keys.Enter, false);
@@ -641,26 +644,29 @@ namespace MacroTouch.Tests
                            "o macro novo não virou o nó para onde a Boss passa");
                     Assert(OnPage35(form, "fluxos"), "o app não voltou à página Fluxos");
                     Equal(f.Reactions[0].Next.Id, map.SelectedNode, "a página não abriu no nó novo");
-                    StringContains(PageField<TextLabel>(page, "_msg").Text, "Farm - Boss gravado e ligado a esta ramificação", "a página não disse que o nó novo foi feito");
+                    StringContains(page.MessageText, "Farm - Boss gravado e ligado a esta etapa", "a página não disse que o nó novo foi feito");
 
-                    // Rodar um macro → Gravar um novo, on the reaction's card.
-                    ClickMap(map, map.CenterOfRow(1));
+                    // Rodar macro → Gravar um macro novo, on the reaction's card.
+                    WorkspaceSelectReaction3510(page, f.Reactions[1].Id);
                     Equal("Bau", PaneTitle3515(page), "o clique não escolheu a Bau");
-                    // 3.5.15: under the card's ⋯ while it runs a macro.
-                    Assert(OpenCardMenu3515(card, "more").Items["recordmacro"] != null, "com Rodar macro, o ⋯ do cartão não ofereceu Gravar um macro novo");
-                    card.MenuShown.Close();
-                    Assert(!PageField<IconButton>(card, "_editMacro").Enabled, "sem macro escolhido, Editar passos ficou valendo");
+                    // 3.6: on the action's own line, the list of the macros, that one on top.
+                    Equal("Falta escolher o macro", card.ActMacroCaption, "com Rodar macro, o cartão não disse o que falta");
+                    Assert(!OwnVisibleState(card.ActLine.Second), "sem macro escolhido, Editar passos ficou valendo");
                     CheckPage35(form, page, "Fluxos com Rodar um macro e os botões dele");
-                    ChooseCard3515(card, "more", "recordmacro");
+                    ClickControl(card.ActLine.First); PumpFor(20);
+                    Assert(picker.Visible, "com Rodar macro, a linha da ação não abriu a lista de macros");
+                    Key(picker, Keys.Home, false);
+                    Equal("novo", picker.KeyboardItem, "a lista da ação não ofereceu Gravar um macro novo no alto");
+                    Key(picker, Keys.Enter, false);
                     Assert(OnPage35(form, "controle") && form.FlowRecordActive, "Gravar um novo da reação não levou à gravação");
-                    StringContains(FormField<TextLabel>(form, "lblInfo").Text, "que a reação \"Bau\" roda", "a linha não disse que é o macro que a reação roda");
+                    Equal("Para Farm | Vai rodar quando aparecer Bau.", ForFlow352(form), "o cartão não disse que é o macro que a reação roda");
                     SaveTakeAsGame35(form, 2);
                     InvokeForm(form, "FinishFlowRecord", new Type[0]);
                     f = Flow.Load(path);
                     Assert(f.Reactions[1].Act == "macro" && f.Reactions[1].Macro == "Farm - Bau.json", "o macro novo não virou o que a Bau roda");
                     Equal("Bau", PaneTitle3515(page), "a página não voltou na Bau");
-                    StringContains(PageField<TextLabel>(page, "_msg").Text, "Farm - Bau gravado e ligado a esta reação", "a página não disse que o macro da reação foi ligado");
-                    Assert(PageField<IconButton>(card, "_editMacro").Enabled, "com o macro escolhido, Editar passos continuou desligado");
+                    StringContains(page.MessageText, "Farm - Bau gravado e ligado a esta reação", "a página não disse que o macro da reação foi ligado");
+                    Assert(OwnVisibleState(card.ActLine.Second) && card.ActLine.Second.Enabled, "com o macro escolhido, Editar passos continuou desligado");
                 });
             }
             finally { FreshFlows(); DeleteMacros("Farm PC", "Farm - Boss", "Farm - Bau"); }
@@ -726,7 +732,7 @@ namespace MacroTouch.Tests
                 {
                     var map = PageField<FlowMap>(page, "_map");
                     var nodeCard = PageField<NodeCard>(page, "_nodeCard");
-                    ClickMap(map, map.CenterOfNode(luta));
+                    WorkspaceSelectBox3510(page, luta);
                     var edit = PageField<IconButton>(nodeCard, "_edit");
                     Assert(edit.Enabled, "Editar passos não valia num nó com macro");
                     // Used only here: saved, no question.
@@ -735,7 +741,7 @@ namespace MacroTouch.Tests
                                       delegate(EditorForm ed) { SetFirstDelayAndSave35(ed, 1234); });
                     Assert(asked == null, "um macro usado só por este nó perguntou antes de salvar");
                     Equal(1234, Macro.Load(lutaPath).Steps[0].DelayAfterMs, "os passos não foram salvos no arquivo do macro");
-                    StringContains(PageField<TextLabel>(page, "_msg").Text, "Passos do Luta do boss salvos", "a página não disse que os passos foram salvos");
+                    StringContains(page.MessageText, "Passos do Luta do boss salvos", "a página não disse que os passos foram salvos");
                     Assert(OwnVisibleState(nodeCard) && map.SelectedNode == luta, "depois do editor, a página não ficou no nó");
 
                     // Used by another flow too: asked; a copy moves only this node.
@@ -750,14 +756,14 @@ namespace MacroTouch.Tests
                                       delegate(EditorForm ed) { SetFirstDelayAndSave35(ed, 2345); });
                     Assert(asked != null, "um macro usado noutro fluxo salvou sem perguntar");
                     StringContains(string.Join(" ", asked), "O Luta do boss também é usado no fluxo \"Outro fluxo\"", "a pergunta não disse onde mais ele é usado");
-                    StringContains(string.Join(" ", asked), "só esta ramificação passa a usá-la", "a pergunta não disse que a cópia é só deste nó");
+                    StringContains(string.Join(" ", asked), "só esta etapa passa a usá-la", "a pergunta não disse que a cópia é só deste nó");
                     Assert(Equal35(lutaBefore, File.ReadAllBytes(lutaPath)), "Salvar como cópia mexeu no macro que o outro fluxo usa");
                     var f = Flow.Load(path);
                     string copyFile = f.Reactions[1].Next.Macro;
                     Assert(copyFile != "Luta do boss.json" && File.Exists(Path.Combine(MacroLibrary.Dir, copyFile)), "o nó não passou para a cópia");
                     Equal(2345, Macro.Load(Path.Combine(MacroLibrary.Dir, copyFile)).Steps[0].DelayAfterMs, "a cópia não tem os passos novos");
                     Equal("Luta do boss.json", Flow.Load(otherPath).Reactions[0].Macro, "a cópia mexeu no outro fluxo");
-                    StringContains(PageField<TextLabel>(page, "_msg").Text, "e só esta ramificação passou a usá-la", "a página não disse que a cópia é só deste nó");
+                    StringContains(page.MessageText, "e só esta etapa passou a usá-la", "a página não disse que a cópia é só deste nó");
 
                     // A copy for a part no longer in the flow: nothing written,
                     // and said. A flow that cannot be written: the copy made is said.
@@ -767,7 +773,7 @@ namespace MacroTouch.Tests
                     var gone = new object[] { lutaPath, src, src.Steps, path, "nao-existe", null, true, false };
                     string said = null;
                     Answering("Salvar como cópia", delegate { said = (string)InvokeForm(form, "SaveFlowMacroSteps", saveTypes, gone); });
-                    Equal("Os passos não foram salvos: a ramificação não está mais no fluxo.", said, "a cópia para uma parte que sumiu não disse o que houve");
+                    Equal("Os passos não foram salvos: a etapa não está mais no fluxo.", said, "a cópia para uma parte que sumiu não disse o que houve");
                     Assert(!(bool)gone[6], "a cópia para uma parte que sumiu disse que deu certo");
                     Equal(filesBefore, Directory.GetFiles(MacroLibrary.Dir, "*.json").Length, "uma cópia órfã foi escrita na Biblioteca");
                     // The node still exists but it now uses the copy. An old
@@ -788,7 +794,7 @@ namespace MacroTouch.Tests
                     try { Answering("Salvar como cópia", delegate { said = (string)InvokeForm(form, "SaveFlowMacroSteps", saveTypes, stuck); }); }
                     finally { File.SetAttributes(path, FileAttributes.Normal); }
                     StringContains(said, "A nova versão foi salva como \"Luta do boss", "com o fluxo sem gravar, a cópia feita não foi dita");
-                    StringContains(said, "na Biblioteca, mas esta ramificação não passou a usá-la", "com o fluxo sem gravar, não disse que a ramificação ficou como estava");
+                    StringContains(said, "na Biblioteca, mas esta etapa não passou a usá-la", "com o fluxo sem gravar, não disse que a etapa ficou como estava");
                     Assert(!(bool)stuck[6] && (bool)stuck[7], "com o fluxo sem gravar, não distinguiu a cópia salva da troca que falhou");
                     Equal(copyFile, Flow.Load(path).Reactions[1].Next.Macro, "com o fluxo sem gravar, o nó mudou");
                     var made = new List<string>(Directory.GetFiles(MacroLibrary.Dir, "*.json"));
@@ -808,14 +814,14 @@ namespace MacroTouch.Tests
                     GoTo(form, "fluxos");
                     var card = PageField<ReactionCard>(page, "_card");
                     if (!PageField<bool>(page, "_detailsOpen")) ClickControl(PageField<IconButton>(page, "_detailsToggle"));
-                    var editAct = PageField<IconButton>(card, "_editMacro");
+                    var editAct = card.ActLine.Second;
                     Assert(OwnVisibleState(editAct) && editAct.Enabled, "a reação que roda um macro não ofereceu Editar passos");
                     DriveEditorFrom35(delegate { asked = Answering("Salvar nos dois", delegate { ClickControl(editAct); }); },
                                       delegate(EditorForm ed) { SetFirstDelayAndSave35(ed, 3456); });
                     Assert(asked != null, "o macro da reação, usado noutro fluxo, salvou sem perguntar");
                     Equal(3456, Macro.Load(lutaPath).Steps[0].DelayAfterMs, "Salvar nos dois não gravou no macro compartilhado");
                     Equal("Luta do boss.json", Flow.Load(path).Reactions[2].Macro, "Salvar nos dois trocou o macro da reação");
-                    StringContains(PageField<TextLabel>(page, "_msg").Text, "todos que o usam ficam com a nova versão", "a página não disse que todos ficaram com a nova versão");
+                    StringContains(page.MessageText, "todos que o usam ficam com a nova versão", "a página não disse que todos ficaram com a nova versão");
 
                     DriveEditorFrom35(delegate { Answering("Salvar nos dois", delegate { ClickControl(editAct); }); },
                                       delegate(EditorForm ed)

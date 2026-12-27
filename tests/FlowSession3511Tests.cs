@@ -10,17 +10,17 @@ namespace MacroTouch.Tests
     {
         private static void RunFlowSession3511Tests()
         {
-            Run("revisão global: botão da pílula repete o fluxo exibido com uma vaga", TestDisplayedFlowReplay);
-            Run("revisão global: voltar do ensaio abre o mapa fora da pílula", TestReturnFromCompactRehearsal);
+            Run("revisão global: botão da pílula repete o fluxo exibido com um lado só", TestDisplayedFlowReplay);
+            Run("revisão global: voltar do teste no jogo abre o mapa fora da pílula", TestReturnFromCompactRehearsal);
             Run("3.5.11 sessao: fluxo roda sem trocar escolha ou persistencia do Controle", TestFlowChoicePreserved3511);
             Run("3.5.11 sessao: atalho contextual inicia fluxo e para mesmo em outra pagina", TestFlowContextKey3511);
             Run("3.5.11 sessao: PC usa canal existente e deixa emulador independente", TestFlowChannels3511);
             Run("3.5.11 sessao: espera ADB cancelada devolve referencia e rejeita resposta tardia", TestFlowProbeCancel3511);
             Run("3.5.11 sessao: resposta ADB consumida sem inicio devolve Controle sem atingir outra sessao", TestFlowProbeConsumed3511);
-            Run("3.5.11 sessao: ensaio e gravacao de rodada preservam Controle", TestFlowStudies3511);
+            Run("3.5.11 sessao: teste no jogo e fotos da rodada preservam Controle", TestFlowStudies3511);
             Run("3.5.11 sessao: PreparedFlow recusa caminho externo na persistencia", TestPreparedFlowSanitized3511);
             Run("3.5.11 sessao: Biblioteca renomeia e exclui fluxo preparado sem contexto obsoleto", TestPreparedFlowMoves3511);
-            Run("3.5.11 sessao: inicio interrompido limpa Rodar Ensaiar e Gravar rodada", TestFlowStartRollback3511);
+            Run("3.5.11 sessao: inicio interrompido limpa Rodar Testar e Fotografar rodada", TestFlowStartRollback3511);
             Run("3.5.11 sessao: capturas antigas nao atingem fluxo ou Controle devolvido", TestFlowCaptureGeneration3511);
             Run("3.5.11 shell: paginas cabem na area util a 100 125 150 sem mudar Controle", TestFlowShellWidth3511);
         }

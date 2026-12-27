@@ -93,6 +93,16 @@ namespace MacroTouch
         string SlotPath(int index);        // "" when that slot is empty or unused
         void UseFromLibrary(string path);
         void LibraryMoved(string from, string to, Macro saved = null);   // to == null: sent to Lixeira
+        // 3.6: something new from the Biblioteca ("macro", "auto" or "flow"),
+        // each on the page that makes it.
+        void MakeNew(string what);
+        // 3.6: an auto-clicker on the Controle, its interval ready to change.
+        void ChangePace(string path);
+        // 3.6: the step editor on a macro's file, in no slot. False with
+        // `why`: it could not open; what was saved is said on the page.
+        bool EditLibraryMacro(string path, out string why);
+        // 3.6: Fluxos, on that flow's preview from the start.
+        void PreviewFlow(string flowPath);
         // Ajuda: macros (and settings) copied from an older copy of the app.
         void BringFromOtherVersion();
         // Fluxos.
@@ -106,7 +116,7 @@ namespace MacroTouch
         bool UseFlow(string flowPath, out string why);
         // Asks who plays and starts an independent session on an existing
         // execution channel; the Controle choice stays intact.
-        bool Rehearse(string flowPath, out string why);
+        bool Rehearse(string flowPath, out string why, bool? how = null);
         // Records a round in an independent session, without replacing a
         // Controle choice. False with `why` when it could not start.
         // A null target is a generic recording. An empty one explicitly

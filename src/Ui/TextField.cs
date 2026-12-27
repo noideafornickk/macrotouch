@@ -299,7 +299,7 @@ namespace MacroTouch.Ui
                                                    new Rectangle(10, 1, Width - 20, Height - 2));
                 if (selected.Width > 0)
                 {
-                    using (var b = new SolidBrush(T.Accent)) g.FillRectangle(b, selected);
+                    using (var b = new SolidBrush(T.AccentFill)) g.FillRectangle(b, selected);
                     var state = g.Save();
                     try
                     {

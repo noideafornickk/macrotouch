@@ -7,35 +7,16 @@ namespace MacroTouch
 {
     internal partial class FlowsPage
     {
-        private readonly IconButton _visualReference = new IconButton {
-            Icon = Icons.Photo, Caption = "Enquadramento...", CaptionFont = Fonts.Control,
-            AccessibleName = "Referência visual desta parte do fluxo, sem executar o jogo" };
-        private readonly TextLabel _visualReferenceNote = new TextLabel {
-            Text = "Imagem, passos ou ambos sobre o jogo, para preparar esta parte do fluxo.",
-            Font = Fonts.Small, Secondary = true, Wrap = true, TextAlign = ContentAlignment.TopLeft };
-
-        private void InitializeVisualReference()
+        // The guide of what is chosen on the map (null: none, or nothing chosen).
+        private VisualReference ReferenceNow
         {
-            _detailBody.Content.Controls.Add(_visualReference);
-            _detailBody.Content.Controls.Add(_visualReferenceNote);
-            _visualReference.Click += delegate { EditFlowVisualReference(); };
-        }
-
-        private void ArrangeVisualReference(int width, int top)
-        {
-            bool selected = _flow != null && (MainShown || CurrentNode != null || CurrentReaction != null);
-            var reference = !selected ? null : MainShown ? _flow.MainReference : CurrentNode != null ? CurrentNode.VisualReference : CurrentReaction.VisualReference;
-            bool supported = selected && (MainForm.SupportsVisualReference(_main) || reference != null);
-            _visualReference.Visible = _visualReferenceNote.Visible = supported;
-            _visualReference.Enabled = supported && Host is IVisualReferenceHost && !Host.FlowIsRunning(_flowPath);
-            if (!supported) { _detailBody.ContentHeight = top; return; }
-            _visualReference.Caption = MainForm.SupportsVisualReference(_main) ? "Ver no jogo..." : "Ver referência...";
-            _visualReference.AccessibleName = _visualReference.Caption;
-            int pad = P(12), inner = Math.Max(P(40), width - pad * 2);
-            _visualReference.Bounds = new Rectangle(pad, top + P(10), inner, P(34));
-            _visualReferenceNote.Bounds = new Rectangle(pad, _visualReference.Bottom + P(6), inner,
-                Draw.MeasureWrappedHeight(_visualReferenceNote.Text, _visualReferenceNote.Font, inner) + P(4));
-            _detailBody.ContentHeight = _visualReferenceNote.Bottom + P(12);
+            get
+            {
+                if (_flow == null) return null;
+                if (MainShown) return _flow.MainReference;
+                if (CurrentNode != null) return CurrentNode.VisualReference;
+                return CurrentReaction == null ? null : CurrentReaction.VisualReference;
+            }
         }
 
         private void EditFlowVisualReference()
@@ -82,7 +63,7 @@ namespace MacroTouch
                 else if (nodeId != null) ChooseNode(nodeId);
                 Notice("Referência salva só aqui. Os passos e os outros fluxos continuam iguais.", true);
             }
-            catch (Exception ex) { Tell("Não consegui abrir ou salvar o enquadramento: " + ex.Message); }
+            catch (Exception ex) { Tell("Não consegui abrir ou salvar a foto: " + ex.Message); }
         }
 
         // The guide must describe the selected occurrence's actions. The main

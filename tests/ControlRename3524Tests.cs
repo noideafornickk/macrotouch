@@ -11,7 +11,7 @@ namespace MacroTouch.Tests
     {
         private static void RegisterControlRename3524Tests()
         {
-            Run("3.5.24 renomear no Controle: lápis atualiza arquivo, referências do fluxo, vaga e recentes", TestControlRenameSuccess3524);
+            Run("3.5.24 renomear no Controle: Renomear atualiza arquivo, referências do fluxo, vaga e recentes", TestControlRenameSuccess3524);
             Run("3.5.24 renomear no Controle: lápis da segunda vaga renomeia apenas seu macro", TestControlRenameOtherSlot3524);
             Run("3.5.24 renomear no Controle: cancelar e nome vazio preservam arquivo e vaga", TestControlRenameCancel3524);
             Run("3.5.24 renomear no Controle: vazio, fluxo, gravação, execução e diálogo não permitem renomear", TestControlRenameGuards3524);
@@ -22,8 +22,15 @@ namespace MacroTouch.Tests
 
         private static string RenameStem3524() { return "control-rename-3524-" + Guid.NewGuid().ToString("N"); }
 
+        // 3.6: with one macro there are no lines (and no pencil): Renomear is in the card's ⋯.
         private static void ClickRename3524(MainForm form, int index)
         {
+            if (!OwnVisibleState(FormField<Control>(form, "cardSlots")))
+            {
+                ClickControl(FormField<IconButton>(form, "btnSlotMore"));
+                ChooseInMenu3515(FormField<ContextMenuStrip>(form, "_fullMenu"), "rename", "o ⋯ do cartão");
+                return;
+            }
             var row = FormField<SlotRow>(form, index == 0 ? "slotRow0" : "slotRow1");
             IconButton pencil = null;
             foreach (Control child in Tree(row))
@@ -60,7 +67,7 @@ namespace MacroTouch.Tests
                     slot.GetType().GetField("Before").SetValue(slot, original);
                     slot.GetType().GetField("LastPc").SetValue(slot, original);
                     var seen = AnsweringTyped35("Renomear", stem + "-novo", delegate { ClickRename3524(form, 0); });
-                    Assert(seen != null, "lápis não abriu a pergunta com campo de nome");
+                    Assert(seen != null, "Renomear não abriu a pergunta com campo de nome");
                     Assert(!File.Exists(original) && File.Exists(renamed), "a renomeação não moveu o arquivo");
                     Equal(JsonCanon.OfText(ReferenceMacroSerializer(), content.ToJson()), JsonCanon.OfText(ReferenceMacroSerializer(), Macro.Load(renamed).ToJson()),
                         "renomear mudou passos, foto ou outra configuração do macro");
@@ -261,9 +268,9 @@ namespace MacroTouch.Tests
                     Assert(AnsweringTyped35("Cancelar", stem, delegate { InvokeForm(form, "OpenEditor", new Type[0]); }) != null,
                            "Passos não ofereceu uma cópia segura");
                     Assert(AnsweringTyped35("Cancelar", stem, delegate { InvokeForm(form, "BeginRecordFlow", new Type[0]); }) != null,
-                           "Regravar tentou ocupar o caminho original sem oferecer uma cópia");
+                           "Gravar de novo tentou ocupar o caminho original sem oferecer uma cópia");
                     Assert(!File.Exists(original) && SlotMacro(form, 0).IsRecovered, "cancelar alterou a vaga ou criou o original");
-                    AnsweringTyped35("Salvar a cópia", stem, delegate { InvokeForm(form, "SaveCopy", new Type[0]); });
+                    AnsweringTyped35("Duplicar", stem, delegate { InvokeForm(form, "SaveCopy", new Type[0]); });
                     copy = SelectedPath(form);
                     Assert(!SamePath35(copy, original) && !File.Exists(original), "a cópia ocupou o caminho do arquivo ausente");
                     Assert(!SlotMacro(form, 0).IsRecovered && SlotMacro(form, 0).MatchesFile(copy), "a vaga continuou vinculada ao backup");

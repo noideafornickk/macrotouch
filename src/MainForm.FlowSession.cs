@@ -46,7 +46,7 @@ namespace MacroTouch
             index = FlowChannelFor(probe.Macro);
             if (index < 0 || _slots[index].Running)
             {
-                why = "Pare a automação que usa este destino antes de rodar o fluxo.";
+                why = "Pare o que está rodando antes de rodar o fluxo.";
                 return false;
             }
             if (!CanUseInSlot(index, probe.Macro, probe.Path, out why)) return false;
@@ -134,7 +134,7 @@ namespace MacroTouch
             SyncPageWait();
             SetStatus("O fluxo não começou", _theme.Warning);
             lblInfo.Text = error.Message;
-            BackToFlowPage(path, _flowStartFailure, "");
+            BackToFlowPage(path, "", _flowStartFailure, "");
         }
 
         private void ReturnFlowSession(bool force)
@@ -206,7 +206,7 @@ namespace MacroTouch
                 slot.RefusedDetail = why;
                 UpdateCompact();
             }
-            else if (OnPage && RunningCount == 0) BackToFlowPage(path, why, "");
+            else if (OnPage && RunningCount == 0) BackToFlowPage(path, "", why, "");
             else { SetStatus("Fluxo indisponível", _theme.Warning); lblInfo.Text = why; }
         }
 
@@ -324,6 +324,15 @@ namespace MacroTouch
         private bool FlowTakesPlayKey(int id)
         {
             int flow = DisplayedFlowChannel;
+            // 3.6: the preview is on the page, with no window of its own over
+            // it: no key starts anything behind it, in either slot, nor a
+            // recording. (What runs is stopped before this, by any of them.)
+            if (_page == "fluxos" && pageFlows.Previewing && flow < 0 && RunningCount == 0)
+            {
+                var key = id == HotkeyManager.IdPlay ? _settings.PlayKey : id == HotkeyManager.IdPlay2 ? _settings.PlayKey2 : _settings.RecordKey;
+                pageFlows.Notice(pageFlows.PreviewKeyWords(key != null && key.IsBound ? key.Display() : ""), false);
+                return true;
+            }
             if (id == HotkeyManager.IdPlay2 && flow == 1) return true;
             if (id != HotkeyManager.IdPlay) return false;
             if (flow >= 0) { TogglePlay(flow); return true; }

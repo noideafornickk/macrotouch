@@ -24,7 +24,7 @@ namespace MacroTouch
         {
             get
             {
-                return "Na gravação, também reconhece a tela de “" + OtherName + "” (nota " + Score + "; mínimo " + Min + "). " +
+                return "Nas fotos da rodada, também reconhece a tela de “" + OtherName + "” (nota " + Score + "; mínimo " + Min + "). " +
                        (Above ? "Olhada antes, age lá no lugar dela." : "“" + OtherName + "” é olhada antes e age lá.");
             }
         }

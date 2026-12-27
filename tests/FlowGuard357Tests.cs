@@ -30,7 +30,7 @@ namespace MacroTouch.Tests
             Run("3.5.7 cena muda durante pergunta: não confirma retorno antigo", TestFlowGuardQuestionChangedScene);
             Run("3.5.7 captura pré-clique lenta não ultrapassa prazo da recuperação", TestFlowGuardSlowPreclick);
             Run("3.5.7 recuperação recusa imagem de clique fora do lugar ensinado", TestFlowGuardDisplacedClick);
-            Run("3.5.7 recuperação: editor e Limites cabem em 100, 125 e 150 por cento", TestFlowGuardLayout);
+            Run("3.5.7 recuperação: editor, Ajustes e painel cabem em 100, 125 e 150 por cento", TestFlowGuardLayout);
         }
 
         private static FlowRun GuardRun(FlowTraceInput input, Pixels stuck, FlowRunNode recovery)
@@ -336,7 +336,7 @@ namespace MacroTouch.Tests
                 var mark = PageField<TextLabel>(form, "_mark");
                 Assert(mark.Text.Contains("conferida"), "o ensaio inicial não apareceu");
                 PageField<Stepper>(form, "_recoverLimit").Value = 3;
-                Assert(mark.Text.Contains("mudou desde o ensaio"), "alterar o limite deixou a marca antiga visível");
+                Assert(mark.Text.Contains("mudou desde o teste"), "alterar o limite deixou a marca antiga visível");
             }
         }
 
@@ -706,26 +706,41 @@ namespace MacroTouch.Tests
                                 page.EnterPage();
                                 PumpFor(30);
                                 Assert(PageField<Flow>(page, "_flow").ActiveGuardUsed, "a página não abriu o fluxo protegido a " + at);
-                                var body = OpenFlowRunPane3511(page); // Configurar, managed OnClick only
+                                var body = OpenFlowRunPane3511(page); // Ajustes, by the page itself
                                 var recoveries = PageField<Stepper>(page, "_recoveries");
-                                var caption = PageField<TextLabel>(page, "_recoverCap");
+                                var line = PageField<SettingLine>(page, "_recoveriesLine");   // 3.6: its title and its field
                                 var minutes = PageField<Stepper>(page, "_minutes");
                                 var pane = PageField<Card>(page, "_pane");
-                                Assert(recoveries.Visible && caption.Visible && minutes.Visible,
-                                    "a prova não abriu as três linhas de Como rodar a " + at);
+                                Assert(recoveries.Visible && line.Visible && minutes.Visible,
+                                    "a prova não abriu o tempo e a recuperação dos Ajustes a " + at);
                                 Equal("5 vezes", recoveries.ShownText, "não exibiu o orçamento máximo a " + at);
-                                CheckLayout(pane, "Como rodar com recuperação e tempo a " + at);
-                                Assert(body.Content.ClientRectangle.Contains(recoveries.Bounds) && body.Content.ClientRectangle.Contains(caption.Bounds),
-                                    "o orçamento ficou fora do conteúdo rolável de Como rodar a " + at);
+                                CheckLayout(pane, "Ajustes com recuperação e tempo a " + at);
+                                Assert(line.Caption.Length > 0 && ReferenceEquals(line, recoveries.Parent) && line.ClientRectangle.Contains(recoveries.Bounds),
+                                    "o orçamento se separou do título dele a " + at);
+                                Assert(body.Content.ClientRectangle.Contains(line.Bounds),
+                                    "o orçamento ficou fora do conteúdo rolável dos Ajustes a " + at);
                                 RevealFlowControl3511(minutes);
                                 RevealFlowControl3511(recoveries);
-                                var onBody = body.RectangleToClient(caption.RectangleToScreen(caption.ClientRectangle));
-                                Assert(body.ClientRectangle.Contains(onBody), "o título do orçamento não acompanha o campo visível a " + at);
+                                RevealFlowControl3511(line);
+                                var onBody = body.RectangleToClient(recoveries.RectangleToScreen(recoveries.ClientRectangle));
+                                Assert(body.ClientRectangle.Contains(onBody), "o campo do orçamento não acompanha o título visível a " + at);
                                 // At 150% on a short host the approved workspace
                                 // may scroll externally. Require its final action
                                 // to be reachable as well, not the entire pane
                                 // simultaneously visible above the fold.
                                 FlowRunControl3511<IconButton>(page, "_paneRecord");
+                                // 3.6: the same limits where the app sets them now,
+                                // the recovery's page in the reaction's panel.
+                                ShowPaneTab3515(page, 1);
+                                CallHidden(page, "OpenOptions", true);
+                                PumpFor(20);
+                                var options = OptionsNow36(page);
+                                Assert(options != null && options.Visible && options.Recovery, "Recuperar se travar não abriu no painel a " + at);
+                                Equal("120 min, 30 min, 5 vezes", options.MinutesControl.ShownText + ", " + options.LimitControl.ShownText + ", " + options.TimesControl.ShownText,
+                                    "o painel não exibiu os limites máximos a " + at);
+                                CheckLayout(options, "Recuperar se travar com limites máximos a " + at);
+                                RevealFlowControl3511(options.MinutesControl);
+                                RevealFlowControl3511(options.TimesControl);
                                 page.LeavePage();
                                 host.W.Hide();
                             }

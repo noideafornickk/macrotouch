@@ -94,6 +94,8 @@ namespace MacroTouch.Tests
         private static void TestRailByKeyboard()
         {
             ResetFormState();
+            MacroLibrary.Ensure();
+            string pc = MacroLibrary.Save(StepsMacro("Trilho teclado", "desktop"), "trilho-teclado");
             try
             {
                 using (var form = new MainForm())
@@ -101,8 +103,9 @@ namespace MacroTouch.Tests
                     form.Opacity = 0;
                     form.Show();
                     PumpFor(150);
+                    InvokeForm(form, "LoadIntoSelected", new[] { typeof(string) }, pc);   // Trocar is not on the first page
                     var rail = FormField<RailBar>(form, "rail");
-                    var play = FormField<Control>(form, "btnSwap");   // enabled with the slot empty (Rodar is not)
+                    var play = FormField<Control>(form, "btnSwap");
                     var settings = FormField<Settings>(form, "_settings");
                     bool inside = false;
                     rail.PointerInside = delegate { return inside; };
@@ -182,7 +185,11 @@ namespace MacroTouch.Tests
                     form.Hide();
                 }
             }
-            finally { ResetFormState(); }
+            finally
+            {
+                if (File.Exists(pc)) File.Delete(pc);
+                ResetFormState();
+            }
         }
 
         // Trocar opens the list with the keyboard in it. ↓/↑, Home/End and
@@ -352,8 +359,8 @@ namespace MacroTouch.Tests
                     var row0 = FormField<SlotRow>(form, "slotRow0");
                     var row1 = FormField<SlotRow>(form, "slotRow1");
                     var picker = FormField<MacroPicker>(form, "picker");
-                    Assert(row0.Visible && row1.Visible, "as duas vagas não estão na tela");
-                    Assert(row0.TabStop && row1.TabStop, "as linhas das vagas não são alcançadas pelo Tab");
+                    Assert(row0.Visible && row1.Visible, "os dois lados não estão na tela");
+                    Assert(row0.TabStop && row1.TabStop, "as linhas dos lados não são alcançadas pelo Tab");
                     picker.Close();
 
                     row0.Focus();
@@ -409,6 +416,8 @@ namespace MacroTouch.Tests
         private static void TestFocusFollowsThePage()
         {
             ResetFormState();
+            MacroLibrary.Ensure();
+            string pc = MacroLibrary.Save(StepsMacro("Foco teclado", "desktop"), "foco-teclado");
             try
             {
                 using (var form = new MainForm())
@@ -417,7 +426,8 @@ namespace MacroTouch.Tests
                     form.Opacity = 0;
                     form.Show();
                     PumpFor(150);
-                    var play = FormField<Control>(form, "btnSwap");   // enabled with the slot empty (Rodar is not)
+                    InvokeForm(form, "LoadIntoSelected", new[] { typeof(string) }, pc);   // Trocar is not on the first page
+                    var play = FormField<Control>(form, "btnSwap");
                     var pnlMain = FormField<Control>(form, "pnlMain");
                     var rail = FormField<RailBar>(form, "rail");
 
@@ -475,7 +485,11 @@ namespace MacroTouch.Tests
                     form.Hide();
                 }
             }
-            finally { ResetFormState(); }
+            finally
+            {
+                if (File.Exists(pc)) File.Delete(pc);
+                ResetFormState();
+            }
         }
 
         // Nothing takes the keyboard away with it when it goes (3.1). A part
@@ -555,13 +569,16 @@ namespace MacroTouch.Tests
             }
 
             // The strip: the keyboard goes into it, and back to where it was.
+            MacroLibrary.Ensure();
+            string pc = MacroLibrary.Save(StepsMacro("Faixa teclado", "desktop"), "faixa-teclado");
             using (var form = new MainForm())
             using (var other = Elsewhere())
             {
                 form.Opacity = 0;
                 form.Show();
                 PumpFor(150);
-                var swap = FormField<Control>(form, "btnSwap");   // enabled with the slot empty (Rodar is not)
+                InvokeForm(form, "LoadIntoSelected", new[] { typeof(string) }, pc);   // Trocar is not on the first page
+                var swap = FormField<Control>(form, "btnSwap");
                 var strip = FormField<Control>(form, "pnlCompact");
                 var none = new Type[0];
                 var settings = FormField<Settings>(form, "_settings");
@@ -600,6 +617,7 @@ namespace MacroTouch.Tests
                     other.Hide();
                     form.Opacity = 0;
                     form.Hide();
+                    if (File.Exists(pc)) File.Delete(pc);
                 }
             }
 

@@ -27,14 +27,33 @@ namespace MacroTouch
             for (int depth = 0; !string.IsNullOrEmpty(nodeId) && depth <= Flow.MaxDepth; depth++)
             {
                 var entry = flow.ReactionInto(nodeId);
-                if (entry == null || entry.Then != "switch") return "A configuração anterior não entra nesta ramificação.";
-                if (entry.Off || entry.StallAfterMinutes < 0) return "Esta etapa fica em uma ramificação desativada. O fluxo não chega até aqui.";
-                if (!entry.IsReady) return "O fluxo não chega até aqui porque o gatilho anterior está incompleto.";
-                if (entry.Next == null || !entry.Next.IsReady) return "Falta escolher o macro desta ramificação. O fluxo não pode iniciar.";
+                if (entry == null || entry.Then != "switch") return "Nada no fluxo leva a esta etapa.";
+                if (entry.Off || entry.StallAfterMinutes < 0) return "A reação que leva a esta etapa está desligada. O fluxo não chega até aqui.";
+                if (!entry.IsReady) return "A reação que leva a esta etapa está incompleta. O fluxo não chega até aqui.";
+                if (entry.Next == null || !entry.Next.IsReady) return "Falta escolher o macro desta etapa. O fluxo não começa sem ele.";
                 if (entry.Everywhere && flow.MainSkipGlobals != null && flow.MainSkipGlobals.Contains(entry.Id) &&
                     PathToGlobal(flow, entry, null) == null)
-                    return "A reação geral que abre esta etapa está suspensa em todas as etapas acessíveis.";
+                    return "A reação que leva a esta etapa está desligada em todas as etapas onde poderia agir.";
                 nodeId = flow.NodeOf(entry.Id);
+            }
+            return null;
+        }
+
+        // 3.6: why the flow never gets to a place, its own macro apart (null:
+        // it does).
+        internal static string Unreached(Flow flow, string nodeId)
+        {
+            string at = nodeId ?? "";
+            for (int depth = 0; flow != null && at.Length > 0 && depth <= Flow.MaxDepth; depth++)
+            {
+                var via = flow.ReactionInto(at);
+                if (via == null) break;
+                string name = flow.DisplayNameOf(via);
+                if (FlowWords.IsOff(via)) return "O fluxo não chega aqui: " + name + " está desligada.";
+                if (!via.IsReady) return "O fluxo não chega aqui: " + name + " está incompleta.";
+                if (at != nodeId && (via.Next == null || !via.Next.IsReady)) return "O fluxo não chega aqui: falta o macro da etapa de antes.";
+                if (via.Everywhere && PathToGlobal(flow, via, null) == null) return "O fluxo não chega aqui: nenhuma etapa olha " + name + ".";
+                at = flow.NodeOf(via.Id) ?? "";
             }
             return null;
         }
@@ -131,7 +150,7 @@ namespace MacroTouch
                 if (Leaves(r)) exits.Add(name);
             }
             var parts = new List<string>();
-            if (general.Count > 0) parts.Add(names ? "Do fluxo todo · " + string.Join(", ", general) : general.Count + (general.Count == 1 ? " geral" : " gerais"));
+            if (general.Count > 0) parts.Add(names ? "Em qualquer etapa · " + string.Join(", ", general) : general.Count + (general.Count == 1 ? " geral" : " gerais"));
             if (local.Count > 0) parts.Add(names ? "Desta etapa · " + string.Join(", ", local) : local.Count + (local.Count == 1 ? " local" : " locais"));
             if (rescue.Count > 0) parts.Add(names ? "Recuperação · " + string.Join(", ", rescue) : "Recuperação · " + rescue.Count);
             if (pending > 0) parts.Add(pending + (pending == 1 ? " incompleta" : " incompletas"));

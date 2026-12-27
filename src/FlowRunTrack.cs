@@ -1,11 +1,10 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
 
 namespace MacroTouch
 {
-    // 3.5.8: a flow's run as the person follows it. The strip says what the
-    // run is doing ("Esperando o passo 2"), and the Fluxos page, once it
+    // 3.5.8: a flow's run as the person follows it. The strip says where the
+    // run is ("Etapa 2 · Colocar unidades"), and the Fluxos page, once it
     // stops, where it stopped and what each reaction did. Fed with the
     // player's events on the window's thread; the steps are the flow's line
     // (Flow.Line) as it was when the run started.
@@ -18,7 +17,7 @@ namespace MacroTouch
         private readonly List<string> _lineBoxes = new List<string>();
         private readonly List<string> _lineSteps = new List<string>();
         private readonly Dictionary<string, int> _stepOf = new Dictionary<string, int>();      // reaction id -> its step's number
-        private readonly Dictionary<string, int> _boxStep = new Dictionary<string, int>();     // box id -> the number of the step leaving it
+
         private readonly Dictionary<string, string> _boxName = new Dictionary<string, string>();
         private readonly Dictionary<string, bool> _boxOnce = new Dictionary<string, bool>();
         private readonly Dictionary<string, bool> _boxWatch = new Dictionary<string, bool>();
@@ -33,9 +32,7 @@ namespace MacroTouch
         // until this TickCount (0: it does not).
         private int _arriveUntil;
         // The last one that acted, and when (TickCount).
-        private string _actedId = "", _actedName = "", _actedSays = "";
-        private int _actedStep;
-        private bool _actedGlobal;
+        private string _actedName = "", _actedSays = "";
         private int _actedAt;
         private bool _acted;
         private readonly Dictionary<int, string> _pending = new Dictionary<int, string>();
@@ -43,16 +40,23 @@ namespace MacroTouch
         // acted, and how many times each one acted.
         public readonly List<string> StepsDone = new List<string>();
         public readonly Dictionary<string, int> Counts = new Dictionary<string, int>();
-        private readonly Dictionary<string, string> _names = new Dictionary<string, string>();
 
-        // How long "Passo 1 apareceu" stays on the strip (the tests shorten it).
+        // 3.6: the places as the map numbers and names them, and the screens
+        // looked for in each one (by its id: counted once).
+        private readonly FlowPlaces _places;
+        private readonly Flow _flow;
+        private readonly Dictionary<string, int> _screens = new Dictionary<string, int>();
+
+        // How long "Vitória apareceu" stays on the strip (the tests shorten it).
         internal static int ActedShowMs = 3000;
 
         public FlowRunTrack(Flow flow, string flowPath, string mainName, int maxRecoveries)
         {
             FlowPath = flowPath ?? "";
             FlowName = flow == null || string.IsNullOrEmpty(flow.Name) ? "Fluxo" : flow.Name;
-            MainName = string.IsNullOrEmpty(mainName) ? "principal" : mainName;
+            MainName = string.IsNullOrEmpty(mainName) ? "primeiro macro" : mainName;
+            _places = new FlowPlaces(flow, MainName);
+            _flow = flow;
             _mainOnce = flow != null && flow.MainOnce;
             _maxRecoveries = maxRecoveries;
             Box = "";
@@ -69,7 +73,7 @@ namespace MacroTouch
                 _lineBoxes.Add(at);
                 _lineSteps.Add(step.Id);
                 _stepOf[step.Id] = i + 1;
-                if (!_boxStep.ContainsKey(at)) _boxStep[at] = i + 1;
+
                 if (step.Then != "switch" || step.Next == null) break;
                 at = step.Next.Id;
                 if (!_boxName.ContainsKey(at)) Learn(step.Next);
@@ -95,8 +99,7 @@ namespace MacroTouch
         private string NameOfBox(string id) { string n; return _boxName.TryGetValue(id ?? "", out n) ? n : ""; }
         private bool OnceBox(string id) { bool b; return _boxOnce.TryGetValue(id ?? "", out b) && b; }
         private bool WatchBox(string id) { bool b; return _boxWatch.TryGetValue(id ?? "", out b) && b; }
-        // The step that leaves this box (0: none, off the line).
-        public int StepOfBox(string id) { int n; return _boxStep.TryGetValue(id ?? "", out n) ? n : 0; }
+
         public int StepOf(string reactionId) { int n; return _stepOf.TryGetValue(reactionId ?? "", out n) ? n : 0; }
 
         // ---- the player's events ----
@@ -146,86 +149,77 @@ namespace MacroTouch
             _pending.Remove(r.Index);
             Started = true;
             string id = r.Id ?? "";
-            _names[id] = r.Name ?? "";
+
             int c;
             Counts[id] = Counts.TryGetValue(id, out c) ? c + 1 : 1;
             int step = StepOf(id);
             if (step > 0 && !StepsDone.Contains(id)) StepsDone.Add(id);
             _acted = true;
-            _actedId = id;
+
             _actedName = r.Name ?? "";
-            _actedStep = step;
-            _actedGlobal = r.Everywhere;
             _actedAt = now;
             _actedSays = Says(r);
         }
 
-        // What it did and what came after, in the words of the strip:
-        // "1 clique, passa para o posicionamento 1".
+        // What it did and where the flow goes, in the words of the map:
+        // "clicou; vai para a etapa 2".
         private string Says(FlowRunReaction r)
         {
             string act = r.DoSay ?? "";
             if (act == "nada") act = "";
-            else if (act == "clicar em 1 ponto") act = "1 clique";
-            else if (act.StartsWith("clicar em ", StringComparison.Ordinal) && act.EndsWith(" pontos", StringComparison.Ordinal))
-                act = act.Substring(10, act.Length - 17) + " cliques";
-            else if (act.StartsWith("rodar ", StringComparison.Ordinal)) act = "roda o " + act.Substring(6);
-            string then;
-            if (r.Then == "switch" && r.Next != null) then = r.Next.Watch ? "passa para uma espera" : "passa para o " + r.Next.Name;
-            else if (r.Then == "back") then = "volta ao " + (r.BackTo != null ? (r.BackTo.Watch ? "espera" : r.BackTo.Name) : MainName);
-            else if (r.Then == "restart") then = "recomeça o " + NameOfBox(Box);
-            else if (r.Then == "stop") then = "o fluxo para";
-            else if (r.Everywhere) then = "o que rodava segue";
-            else if (r.InWatch) then = "continua esperando";
-            else then = "o " + NameOfBox(Box) + " segue";
-            return act.Length > 0 ? act + ", " + then : then;
+            else if (act == "clicar em 1 ponto") act = "clicou";
+            else if (act.StartsWith("clicar em ", StringComparison.Ordinal)) act = "clicou em " + act.Substring(10);
+            else if (act.StartsWith("rodar ", StringComparison.Ordinal)) act = "rodou " + act.Substring(6);
+            string then, to = r.Then == "switch" ? _places.NumberOf(r.Next == null ? "" : r.Next.Id) : _places.NumberOf(r.BackTo == null ? "" : r.BackTo.Id);
+            if (r.Then == "switch" && r.Next != null)
+                then = r.Next.Watch ? "espera a próxima tela" : "vai para " + (to.Length > 0 ? "a etapa " + to : r.Next.Name);
+            else if (r.Then == "back")
+                then = r.BackTo != null && r.BackTo.Watch ? "volta a esperar" : "volta à etapa " + (to.Length > 0 ? to : "1");
+            else if (r.Then == "restart") then = r.InWatch ? "recomeça a esperar" : "recomeça a etapa";
+            else if (r.Then == "stop") then = "o fluxo termina";
+            else if (r.Everywhere) then = "segue de onde estava";
+            else then = r.InWatch ? "continua esperando" : "fica na etapa";
+            return act.Length > 0 ? act + "; " + then : then;
+        }
+
+        // How many screens it looks for where it is, as the Controle counts them.
+        private int Screens()
+        {
+            string key = Box + (InRecovery ? "|r" : "");
+            int n;
+            if (!_screens.TryGetValue(key, out n)) _screens[key] = n = FlowScope.In(_flow, Box, InRecovery).FindAll(FlowScope.Ready).Count;
+            return n;
         }
 
         // ---- the strip's line ----
 
-        // Where it is, in a few words ("esperando o passo 3", "no portal 2").
-        private string Where()
+        // 3.6: where it is, as the map names it, then what it does there
+        // ("Etapa 2 · Colocar unidades", "terminou; olha 4 telas"); for a
+        // moment, the screen that appeared. (A countdown and a pause are the
+        // same for a macro: StripWords.)
+        public FlowLineText Line(int now)
         {
-            int step = StepOfBox(Box);
-            if (Top == -2) return step > 0 ? "esperando o passo " + step : "esperando uma reação";
-            return "no " + NameOfBox(Box);
-        }
-
-        // `countdown`: it has not started (the player's words for it);
-        // `pause`: why it is paused (null: it is not).
-        public FlowLineText Line(string countdown, string pause, int now)
-        {
-            if (!Started && countdown != null)
-                return new FlowLineText("clock", countdown.TrimEnd('.'), "pelo " + MainName);
-            if (pause != null)
-                return new FlowLineText("pause", "Pausado", pause.Length > 0 ? pause + " · estava " + Where() : "estava " + Where());
             string pending;
             if (Top >= 0 && _pending.TryGetValue(Top, out pending))
-                return new FlowLineText("eye", "Detectei " + pending, "resposta em andamento");
+                return new FlowLineText("eye", pending + " apareceu", "respondendo");
             if (InRecovery)
-                return new FlowLineText("redo", "Recuperando", _maxRecoveries > 0 ? "tentativa " + Recoveries + " de " + _maxRecoveries : "a espera ensinada");
-            // 3.5.9: its "espera ao chegar", before its macro (over what acted: it is past).
+                return new FlowLineText("redo", "Recuperando", _maxRecoveries > 0 ? "tentativa " + Recoveries + " de " + _maxRecoveries : "procura a saída que você ensinou");
+            // 3.5.9: its wait on arriving, before its macro (over what acted: it is past).
             if (Top == -1 && _arriveUntil != 0 && unchecked(_arriveUntil - now) > 0)
-                return new FlowLineText("clock", "Esperando " + Seconds(unchecked(_arriveUntil - now)), "depois roda o " + NameOfBox(Box));
+                return new FlowLineText("clock", TitleOf(Box), "começa em " + Seconds(unchecked(_arriveUntil - now)));
             if (_acted && (Top >= 0 || unchecked(now - _actedAt) < ActedShowMs))
-                return new FlowLineText(_actedStep > 0 ? "ok" : "bolt", ActedHead(), _actedSays);
-            int s = StepOfBox(Box);
-            string box = NameOfBox(Box);
-            if (Top == -1)
-            {
-                bool once = OnceBox(Box);
-                string rest = s > 0 ? (once ? "depois espera o passo " + s : "repete até o passo " + s)
-                                    : (once ? "depois espera uma reação" : "repete até uma reação");
-                return new FlowLineText("play", "Rodando o " + box, rest);
-            }
-            return new FlowLineText("eye", s > 0 ? "Esperando o passo " + s : "Esperando uma reação",
-                                    WatchBox(Box) ? "nada roda aqui" : "o " + box + " terminou");
+                return new FlowLineText("ok", _actedName + " apareceu", _actedSays);
+            int n = Screens();
+            string looks = n == 0 ? "" : n == 1 ? "olha 1 tela" : "olha " + n + " telas";
+            if (WatchBox(Box)) return new FlowLineText("eye", "Esperando uma tela", looks);
+            if (Top == -2) return new FlowLineText("eye", TitleOf(Box), "terminou" + (n > 0 ? "; " + looks : ""));
+            bool once = OnceBox(Box);
+            return new FlowLineText(n > 0 ? "eye" : "play", TitleOf(Box), once ? "roda uma vez" + (n > 0 ? " e " + looks : "") : n > 0 ? looks : "repete");
         }
 
-        private string ActedHead()
+        private string TitleOf(string id)
         {
-            if (_actedStep > 0) return "Passo " + _actedStep + " apareceu";
-            return _actedName + (_actedGlobal ? " (todo o fluxo)" : " (extra)") + " apareceu";
+            return _places.Of(id) == null ? NameOfBox(id) : _places.Title(id);
         }
 
         // ---- how it ended ----
@@ -237,113 +231,68 @@ namespace MacroTouch
             var r = new FlowRunResult { FlowPath = FlowPath, FlowName = FlowName, Elapsed = elapsed, StopBox = Box };
             reason = reason ?? "";
             string stopName = reason.StartsWith("Fluxo parado: ", StringComparison.Ordinal) ? reason.Substring(14) : null;
-            bool byReaction = stopName != null && _acted && _actedName == stopName;
+            if (!_acted || _actedName != stopName) stopName = null;
             bool timeUp = reason.StartsWith("Concluído", StringComparison.Ordinal);
-            int s = StepOfBox(Box);
-            if (byReaction)
-                r.Title = "A reação " + stopName + " parou o fluxo";
-            else if (byUser || timeUp)
-            {
-                if (timeUp) r.Title = reason;
-                else if (!Started) r.Title = "Parou antes de começar";
-                else if (InRecovery) r.Title = "Parou recuperando";
-                else if (Top == -2) r.Title = s > 0 ? "Parou esperando o passo " + s : "Parou esperando uma reação";
-                else if (Top == -1) r.Title = "Parou rodando o " + NameOfBox(Box);
-                else
-                {
-                    string pending;
-                    r.Title = "Parou enquanto a " + (_pending.TryGetValue(Top, out pending) ? pending : _actedName) + " agia";
-                }
-            }
-            else
-            {
-                r.Title = reason.Length > 0 ? reason : "O fluxo parou";
-                r.Problem = true;
-            }
-            var parts = new List<string>();
-            parts.Add("Rodou " + Clock(elapsed));
-            parts.Add(DoneWords());
-            string extras = ExtraWords();
-            if (extras.Length > 0) parts.Add(extras);
-            if (byUser && !byReaction && !timeUp) parts.Add("você parou");
-            else if (r.Problem)
-            {
-                if (Started) parts.Add("estava " + Where());
-                if (!string.IsNullOrEmpty(detail)) parts.Add(detail.TrimEnd('.'));
-            }
-            r.Detail = string.Join(" · ", parts.ToArray());
-            // The way along the line: the boxes passed, the one it stopped
-            // in, and the step it waited for there.
+            r.Problem = stopName == null && !byUser && !timeUp;
+            // The screen it waited for there, on the flow's own line.
             int at = _lineBoxes.IndexOf(Box);
-            if (at >= 0 && Started)
-            {
-                for (int i = 0; i < at; i++)
-                {
-                    r.Crumbs.Add(new FlowCrumb(BoxLabel(_lineBoxes[i]), "done"));
-                    r.Crumbs.Add(new FlowCrumb("Passo " + (i + 1), "done"));
-                }
-                r.Crumbs.Add(new FlowCrumb(BoxLabel(Box), "stop"));
-                if (at < _lineSteps.Count)
-                {
-                    r.Crumbs.Add(new FlowCrumb("Passo " + (at + 1), "next"));
-                    r.NextStepId = _lineSteps[at];
-                }
-            }
-            else if (Started) r.Crumbs.Add(new FlowCrumb(BoxLabel(Box), "stop"));
-            else
-            {
-                r.Crumbs.Add(new FlowCrumb(MainName, "stop"));
-                if (_lineSteps.Count > 0) { r.Crumbs.Add(new FlowCrumb("Passo 1", "next")); r.NextStepId = _lineSteps[0]; }
-            }
+            if (at >= 0 && at < _lineSteps.Count) r.NextStepId = _lineSteps[at];
             r.DoneIds.AddRange(StepsDone);
             foreach (var kv in Counts) r.Counts[kv.Key] = kv.Value;
-            r.LineBold = r.Title;
-            r.LineRest = r.Problem ? (Started ? "estava " + Where() : "antes de começar") : "rodou " + Clock(elapsed);
+            SayEnd(r, reason, detail, stopName, timeUp);
             return r;
         }
 
-        private string BoxLabel(string id)
+        // 3.6: the end in a sentence, for the line under the flow's title
+        // ("Você parou em Colocar unidades, após 12 min 24 s."), the same for a
+        // narrow one, and for the strip, whose row has the time already.
+        private void SayEnd(FlowRunResult r, string reason, string detail, string stopName, bool timeUp)
         {
-            return WatchBox(id) ? "espera" : NameOfBox(id);
-        }
-
-        private string DoneWords()
-        {
-            var nums = new List<int>();
-            foreach (var id in StepsDone) { int n = StepOf(id); if (n > 0 && !nums.Contains(n)) nums.Add(n); }
-            nums.Sort();
-            if (nums.Count == 0) return "nenhum passo feito";
-            if (nums.Count == 1) return "passo " + nums[0] + " feito";
-            var words = new List<string>();
-            foreach (var n in nums) words.Add(n.ToString());
-            return "passos " + JoinE(words) + " feitos";
-        }
-
-        private string ExtraWords()
-        {
-            var extras = new List<string>();
-            foreach (var kv in Counts)
-                if (StepOf(kv.Key) == 0)
-                {
-                    string name;
-                    _names.TryGetValue(kv.Key, out name);
-                    extras.Add("a " + (string.IsNullOrEmpty(name) ? "reação" : name) + " agiu " + (kv.Value == 1 ? "1 vez" : kv.Value + " vezes"));
-                }
-            if (extras.Count == 0) return "";
-            if (extras.Count > 2) return extras.Count + " reações extras agiram";
-            return JoinE(extras);
-        }
-
-        private static string JoinE(List<string> words)
-        {
-            if (words.Count == 1) return words[0];
-            var sb = new StringBuilder();
-            for (int i = 0; i < words.Count; i++)
+            var place = _places.Of(Box);
+            string at = InRecovery ? "durante a recuperação" : place != null && place.Watch ? "na " + _places.Short(Box) : "em " + (place == null ? NameOfBox(Box) : _places.NameOf(Box));
+            string spent = Spent(r.Elapsed), numbers = Counts.Count > 0 ? " Os números contam as respostas." : "";
+            if (r.Problem)
             {
-                if (i > 0) sb.Append(i == words.Count - 1 ? " e " : ", ");
-                sb.Append(words[i]);
+                string why = StripWords.Cause(reason);
+                why = why.Length == 0 ? "" : char.ToUpper(why[0]) + why.Substring(1) + ".";
+                string more = string.IsNullOrEmpty(detail) ? "" : " " + detail.TrimEnd('.') + ".";
+                r.Said = ((Started ? "O fluxo parou sozinho " + at + ", após " + spent + "." : "O fluxo parou antes de começar.") + " " + why + more).Trim();
+                r.SaidBriefly = "Parou sozinho" + (why.Length == 0 ? "." : ": " + char.ToLower(why[0]) + why.Substring(1));
+                r.LineBold = why.Length == 0 ? "O fluxo parou sozinho" : why.TrimEnd('.');
+                r.LineRest = Started ? "parou " + at : "antes de começar";
             }
-            return sb.ToString();
+            else if (stopName != null)
+            {
+                r.Said = stopName + " terminou o fluxo, após " + spent + "." + numbers;
+                r.SaidBriefly = stopName + " terminou o fluxo · " + spent;
+                r.LineBold = stopName + " terminou o fluxo";
+            }
+            else if (timeUp)
+            {
+                r.Said = "O tempo acabou " + at + ", após " + spent + "." + numbers;
+                r.SaidBriefly = "O tempo acabou · " + spent;
+                r.LineBold = "O tempo acabou";
+                r.LineRest = at;
+            }
+            else if (!Started)
+            {
+                r.Said = r.SaidBriefly = "Você parou antes de começar.";
+                r.LineBold = "Você parou antes de começar";
+            }
+            else
+            {
+                r.Said = "Você parou " + at + ", após " + spent + "." + numbers;
+                r.SaidBriefly = "Você parou " + at + " · " + spent;
+                r.LineBold = "Você parou " + at;
+            }
+        }
+
+        // "24 s", "12 min 24 s", "1 h 5 min".
+        internal static string Spent(TimeSpan t)
+        {
+            int s = Math.Max(0, (int)t.TotalSeconds), m = s / 60, h = m / 60;
+            if (h > 0) return h + " h" + (m % 60 > 0 ? " " + m % 60 + " min" : "");
+            return m > 0 ? m + " min" + (s % 60 > 0 ? " " + s % 60 + " s" : "") : s + " s";
         }
 
         // "3 s", "1,5 s" (what is left, rounded up to the half second).
@@ -352,16 +301,10 @@ namespace MacroTouch
             int halves = Math.Max(1, (ms + 499) / 500);
             return halves % 2 == 0 ? (halves / 2) + " s" : (halves / 2) + ",5 s";
         }
-
-        internal static string Clock(TimeSpan t)
-        {
-            if (t.TotalHours >= 1) return string.Format("{0}:{1:00}:{2:00}", (int)t.TotalHours, t.Minutes, t.Seconds);
-            return string.Format("{0:00}:{1:00}", t.Minutes, t.Seconds);
-        }
     }
 
-    // What the strip's line says: an icon ("play", "eye", "ok", "bolt",
-    // "clock", "pause", "redo", "stop", "alert"), the words in bold and the rest.
+    // What the strip's line says: an icon ("play", "eye", "ok", "clock",
+    // "redo", "info", "cursor", "alert"), the words in bold and the rest.
     internal sealed class FlowLineText
     {
         public readonly string Kind, Bold, Rest;
@@ -380,27 +323,19 @@ namespace MacroTouch
         public override string ToString() { return Rest.Length > 0 ? Bold + " · " + Rest : Bold; }
     }
 
-    // A box or a step along the line, and what became of it ("done", "stop", "next").
-    internal sealed class FlowCrumb
-    {
-        public readonly string Label, State;
-        public FlowCrumb(string label, string state) { Label = label ?? ""; State = state ?? ""; }
-    }
-
     // A flow's run that stopped: said on the Fluxos page (and on the strip),
     // marked on its map until the person closes it or runs the flow again.
     internal sealed class FlowRunResult
     {
         public string FlowPath = "", FlowName = "";
-        public string Title = "", Detail = "";
         public bool Problem;
         public TimeSpan Elapsed;
-        public readonly List<FlowCrumb> Crumbs = new List<FlowCrumb>();
         public string StopBox = "";            // the box it stopped in ("" the main)
         public string NextStepId = "";         // the step it waited for there ("": none)
         public readonly List<string> DoneIds = new List<string>();   // the steps that acted
         public readonly Dictionary<string, int> Counts = new Dictionary<string, int>();
-        public string LineBold = "", LineRest = "";
+        public string Said = "", SaidBriefly = "";   // 3.6: the end in a sentence (and a short one)
+        public string LineBold = "", LineRest = "";  // and on the strip's line
 
         public int CountOf(string id) { int n; return Counts.TryGetValue(id ?? "", out n) ? n : 0; }
     }

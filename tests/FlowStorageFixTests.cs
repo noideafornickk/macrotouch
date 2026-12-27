@@ -128,7 +128,7 @@ namespace MacroTouch.Tests
                     if (mainMissing)
                     {
                         Equal("", got.Main, "o principal que faltou apontou para um macro daqui");
-                        StringContains(res.Missing[0], "principal", "o aviso não disse que era o principal");
+                        StringContains(res.Missing[0], "primeiro macro: ", "o aviso não disse que era o principal");
                         Equal(2, Macro.Load(FlowLibrary.MacroPath(got.Reactions[0].Macro)).Steps.Count, "a resposta que veio não entrou");
                     }
                     else

@@ -22,18 +22,18 @@ namespace MacroTouch
         internal readonly FlowPreviewSession Session;
         internal string EditReactionId { get; private set; }
         internal string AddReactionNodeId { get; private set; }   // "Nova reação aqui", at the end of a way
-        internal Action<string, string> InspectRequested;
+        internal Action<string, string> InspectRequested = null;
         private readonly PhotoFunc _photoOf;
 
         private readonly TextLabel _title = new TextLabel { Font = Fonts.Heading, Ellipsis = true };
         private readonly SimBadge _sim = new SimBadge();
         private readonly IconButton _diagnose = new IconButton { Icon = Icons.Info, Caption = "Diagnóstico", Role = ButtonRole.Ghost, CaptionFont = Fonts.Control };
         private readonly TextLabel _notice = new TextLabel { Font = Fonts.Small, Wrap = true, Secondary = true, TextAlign = ContentAlignment.TopLeft };
-        private readonly TextLabel _trailCap = new TextLabel { Text = "CAMINHO", Font = Fonts.Eyebrow, Muted = true };
+        private readonly TextLabel _trailCap = new TextLabel { Text = "Caminho", Font = Fonts.Eyebrow, Muted = true };
         private readonly List<TrailChip> _chips = new List<TrailChip>();
 
         private readonly Card _nowCard = new Card();
-        private readonly TextLabel _nowCap = new TextLabel { Text = "AGORA", Font = Fonts.Eyebrow, Muted = true };
+        private readonly TextLabel _nowCap = new TextLabel { Text = "Agora", Font = Fonts.Eyebrow, Muted = true };
         private readonly TextLabel _nowName = new TextLabel { Font = Fonts.Heading, Wrap = true, TextAlign = ContentAlignment.TopLeft };
         private readonly TextLabel _nowKind = new TextLabel { Font = Fonts.Small, Muted = true, Wrap = true, TextAlign = ContentAlignment.TopLeft };
         private readonly BadgeRow _nowBadges = new BadgeRow();
@@ -198,7 +198,7 @@ namespace MacroTouch
                 int at = i;
                 var chip = new TrailChip { Words = trail[i].Name, Current = i == trail.Count - 1, Lead = i > 0 };
                 chip.ApplyTheme(T);
-                chip.AccessibleName = (chip.Current ? "Caixa atual: " : "Voltar a ") + trail[i].Name;
+                chip.AccessibleName = (chip.Current ? "Etapa atual: " : "Voltar a ") + trail[i].Name;
                 _tips.SetToolTip(chip, i == 0 ? "Começo do fluxo" : "Chegou aqui por " + trail[i].Via);
                 if (!chip.Current) chip.Click += delegate { GoBack(at); };
                 Controls.Add(chip);
@@ -991,7 +991,7 @@ namespace MacroTouch
                 PaintShot(g, shot);
                 int y = shot.Bottom + S(6);
                 var nameColor = CanAct ? T.Text : T.Muted;
-                Draw.Text(g, Words + (Global && RecoveryMinutes == 0 ? " · fluxo todo" : ""), Fonts.Control, nameColor, new Rectangle(pad, y, shotW, S(20)), ContentAlignment.MiddleLeft);
+                Draw.Text(g, Words + (Global && RecoveryMinutes == 0 ? " · em qualquer etapa" : ""), Fonts.Control, nameColor, new Rectangle(pad, y, shotW, S(20)), ContentAlignment.MiddleLeft);
                 y += S(22);
                 // What it does → where it leads.
                 int x = pad, ic = S(13);
@@ -1076,7 +1076,7 @@ namespace MacroTouch
                     int x = dest.Left + (int)Math.Round(p.X * (double)dest.Width / ShotSize.Width);
                     int y = dest.Top + (int)Math.Round(p.Y * (double)dest.Height / ShotSize.Height);
                     var cr = new Rectangle(x - d / 2, y - d / 2, d, d);
-                    using (var fill = new SolidBrush(T.Accent)) g.FillEllipse(fill, cr);
+                    using (var fill = new SolidBrush(T.AccentFill)) g.FillEllipse(fill, cr);
                     using (var ring = new Pen(Color.White, Math.Max(1.5f, S(2)))) g.DrawEllipse(ring, cr);
                 }
             }
@@ -1128,12 +1128,12 @@ namespace MacroTouch
 
             private void Eyebrow(Graphics g, string text, Rectangle r)
             {
-                Draw.Text(g, text, Fonts.Eyebrow, T.Muted, new Rectangle(r.Left, 0, r.Width, S(16)), ContentAlignment.MiddleLeft, 0.6f, false);
+                Draw.Text(g, text, Fonts.Eyebrow, T.Muted, new Rectangle(r.Left, 0, r.Width, S(16)), ContentAlignment.MiddleLeft);
             }
 
             private void PaintWhen(Graphics g, Rectangle r)
             {
-                Eyebrow(g, "QUANDO", r);
+                Eyebrow(g, "Quando", r);
                 int y = S(20), x = r.Left;
                 if (_close != null)
                 {
@@ -1159,7 +1159,7 @@ namespace MacroTouch
 
             private void PaintDo(Graphics g, Rectangle r)
             {
-                Eyebrow(g, "FAZER", r);
+                Eyebrow(g, "Fazer", r);
                 int y = S(22);
                 string verb = _act == "macro" ? "Roda" : _act == "none" ? "Só olha" : "Clica";
                 string icon = _act == "macro" ? Icons.Play : _act == "none" ? Icons.Eye : Icons.Cursor;
@@ -1182,7 +1182,7 @@ namespace MacroTouch
 
             private void PaintAfter(Graphics g, Rectangle r)
             {
-                Eyebrow(g, "DEPOIS", r);
+                Eyebrow(g, "Depois", r);
                 int y = S(22);
                 if (_after.Kind == "go")
                 {

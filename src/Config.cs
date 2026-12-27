@@ -285,6 +285,8 @@ namespace MacroTouch
         public bool ReferenceOnRecord { get; set; }
         public bool KeysOverlayPlay { get; set; }
         public bool KeysOverlayMacro { get; set; }
+        // 3.6: what "Preparar antes de rodar" shows over the game: "photo" | "steps" | "both".
+        public string GuideShows { get; set; }
         public int KeysOverlaySize { get; set; }        // 60..160 (%)
         public string KeysOverlayPos { get; set; }      // six presets, or "stay" (manual placement)
         public int KeysOverlayX { get; set; }           // 0..10000 of free horizontal work area
@@ -297,7 +299,8 @@ namespace MacroTouch
         // reaction's card ("completo"); the details panel's width, as dragged
         // (design pixels).
         public bool FlowsWide { get; set; }
-        public string FlowMapMode { get; set; }         // "geral" | "completo"
+        public string FlowMapMode { get; set; }         // "geral" | "completo" (3.5's; kept as it was)
+        public bool FlowMapClassic { get; set; }        // 3.6: the flow's map lying down, as in 3.5
         public int FlowPaneWidth { get; set; }          // 300..560
         internal const int FlowPaneMin = 300, FlowPaneMax = 560, FlowPaneDefault = 340;
 
@@ -379,6 +382,7 @@ namespace MacroTouch
             ReferenceOnRecord = false;
             KeysOverlayPlay = true;
             KeysOverlayMacro = false;
+            GuideShows = "both";
             KeysOverlaySize = 100;
             KeysOverlayPos = "bl";
             KeysOverlayX = 0;
@@ -564,16 +568,16 @@ namespace MacroTouch
         private void ResolveStoredPaths()
         {
             LastMacroPath = FromStoredLegacyPath(LastMacroPath, "macro antigo");
-            Slot1Path = FromStoredLibraryPath(Slot1Path, "1ª vaga");
-            Slot2Path = FromStoredLibraryPath(Slot2Path, "2ª vaga");
-            Slot1Before = FromStoredLibraryPath(Slot1Before, "macro anterior da 1ª vaga");
-            Slot2Before = FromStoredLibraryPath(Slot2Before, "macro anterior da 2ª vaga");
-            Slot1Auto = FromStoredLibraryPath(Slot1Auto, "autoclique da 1ª vaga");
-            Slot2Auto = FromStoredLibraryPath(Slot2Auto, "autoclique da 2ª vaga");
-            Slot1Emu = FromStoredLibraryPath(Slot1Emu, "macro do emulador da 1ª vaga");
-            Slot2Emu = FromStoredLibraryPath(Slot2Emu, "macro do emulador da 2ª vaga");
-            Slot1Pc = FromStoredLibraryPath(Slot1Pc, "macro da tela da 1ª vaga");
-            Slot2Pc = FromStoredLibraryPath(Slot2Pc, "macro da tela da 2ª vaga");
+            Slot1Path = FromStoredLibraryPath(Slot1Path, "lado 1 do Controle");
+            Slot2Path = FromStoredLibraryPath(Slot2Path, "lado 2 do Controle");
+            Slot1Before = FromStoredLibraryPath(Slot1Before, "macro anterior do lado 1");
+            Slot2Before = FromStoredLibraryPath(Slot2Before, "macro anterior do lado 2");
+            Slot1Auto = FromStoredLibraryPath(Slot1Auto, "autoclique do lado 1");
+            Slot2Auto = FromStoredLibraryPath(Slot2Auto, "autoclique do lado 2");
+            Slot1Emu = FromStoredLibraryPath(Slot1Emu, "macro do emulador do lado 1");
+            Slot2Emu = FromStoredLibraryPath(Slot2Emu, "macro do emulador do lado 2");
+            Slot1Pc = FromStoredLibraryPath(Slot1Pc, "macro da tela do lado 1");
+            Slot2Pc = FromStoredLibraryPath(Slot2Pc, "macro da tela do lado 2");
             // Only an order for Trocar, never a file that is opened: one
             // outside Macros is dropped without a warning.
             if (RecentMacros != null)
@@ -726,8 +730,8 @@ namespace MacroTouch
         {
             if (key == null || !key.IsBound) return null;
             if (RecordKey != null && RecordKey.IsBound && RecordKey.SameAs(key)) return "gravar (a parada de emergência)";
-            if (PlayKey != null && PlayKey.IsBound && PlayKey.SameAs(key)) return "rodar a 1ª automação";
-            if (twoSlots && PlayKey2 != null && PlayKey2.IsBound && PlayKey2.SameAs(key)) return "rodar a 2ª automação";
+            if (PlayKey != null && PlayKey.IsBound && PlayKey.SameAs(key)) return "rodar";
+            if (twoSlots && PlayKey2 != null && PlayKey2.IsBound && PlayKey2.SameAs(key)) return "rodar o segundo macro";
             return null;
         }
 
@@ -791,6 +795,7 @@ namespace MacroTouch
             if (RailMode != "pinned" && RailMode != "icons") RailMode = "hover";
             if (OpenMode != "compact" && OpenMode != "full") OpenMode = "last";
             if (DrawerTab != "details") DrawerTab = "run";
+            if (GuideShows != "photo" && GuideShows != "steps") GuideShows = "both";
             if (RecordingKeepDays != 30 && RecordingKeepDays != 0) RecordingKeepDays = 7;
             KeysOverlaySize = Math.Max(60, Math.Min(160, (int)Math.Round(KeysOverlaySize / 10.0) * 10));
             if (KeysOverlayPos != "stay" && Array.IndexOf(KeysOverlayPositions, KeysOverlayPos) < 0) KeysOverlayPos = "bl";

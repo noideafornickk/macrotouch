@@ -622,8 +622,8 @@ namespace MacroTouch
                         if (skippedAnswer || (frame.ConfirmedAt != null && !frame.Sent &&
                             !ConfirmationStillSeen(run, frame.Of, frame.ConfirmedAt, frame.ConfirmedSize)))
                         {
-                            if (skippedAnswer) Say(frame.Of.Name + ": todos os comandos foram pulados. Não avancei.");
-                            if (run.Guarded) { stopBy = skippedAnswer ? "nenhum comando da resposta foi enviado" : "cena mudou antes da transição"; break; }
+                            if (skippedAnswer) Say(frame.Of.Name + ": todos os passos foram pulados. Não avancei.");
+                            if (run.Guarded) { stopBy = skippedAnswer ? "nenhum passo da resposta foi enviado" : "cena mudou antes da transição"; break; }
                             stack.RemoveAt(stack.Count - 1);
                             if (frame.ConfirmedAt != null) ExpireConfirmation(mem, frame.Of);
                             RaiseStack(stack);
@@ -705,7 +705,7 @@ namespace MacroTouch
                             if (run.Guarded)
                             {
                                 stopBy = "cena mudou antes da resposta";
-                                LastDetail = "O recorte aprovado no ensaio mudou. Parei sem enviar a resposta.";
+                                LastDetail = "O recorte aprovado no teste mudou. Parei sem enviar a resposta.";
                                 break;
                             }
                             stack.RemoveAt(stack.Count - 1);
@@ -1085,7 +1085,7 @@ namespace MacroTouch
             _flowObservation = "Sem imagem do jogo · tentando novamente (" + mem.CaptureFailures + "/3)";
             if (run.Guarded || mem.CaptureFailures >= 3)
             {
-                stopBy = "captura da caixa falhou; parei antes de outro clique";
+                stopBy = "a foto da etapa falhou; parei antes de outro clique";
                 LastDetail = "Não consegui observar o jogo. Verifique se ele está visível e se a captura está disponível.";
             }
         }
@@ -1233,14 +1233,14 @@ namespace MacroTouch
                 if (mem.Recoveries >= run.MaxRecoveries)
                 {
                     stopBy = "limite de recuperações atingido";
-                    LastDetail = "Não houve novo marco visual nesta caixa. Parei antes de repetir uma recuperação.";
+                    LastDetail = "Nada mudou na tela desta etapa. Parei antes de repetir a recuperação.";
                     return false;
                 }
                 if (rescue == null)
                 {
                     stopBy = rescueBlocked ? "recuperação bloqueada pela imagem anterior" : "sem progresso e sem tela de recuperação reconhecida";
                     LastDetail = rescueBlocked ? "A imagem de recuperação apareceu enquanto eu aguardava sumir " + mem.Trigger.Name + ". Parei sem clicar." :
-                        "A caixa excedeu o prazo configurado, mas nenhuma imagem de recuperação ensinada apareceu. Parei sem clicar.";
+                        "A etapa passou do tempo escolhido, mas nenhuma imagem de recuperação apareceu. Parei sem clicar.";
                     return false;
                 }
                 winner = rescue;
@@ -1268,7 +1268,7 @@ namespace MacroTouch
                 ReleaseHeldForPause();
                 CountFlowActive(mem, clock, false);
                 var confirmingDiagnostic = _flowDiagnosticSession;
-                if (confirmingDiagnostic != null) confirmingDiagnostic.Pause("Aguardando a confirmação do ensaio; a imagem mostrada é da leitura anterior à pergunta.");
+                if (confirmingDiagnostic != null) confirmingDiagnostic.Pause("Esperando a resposta do teste; a imagem mostrada é de antes da pergunta.");
                 // Human decision time is not playback time. Stop() still
                 // signals _stopEvent while this clock is paused.
                 clock.Stop();
@@ -1299,7 +1299,7 @@ namespace MacroTouch
                         return true;
                     }
                     stopBy = "cena mudou durante a confirmação";
-                    LastDetail = "A imagem ensinada não estava mais presente após a pergunta do ensaio. Parei sem agir.";
+                    LastDetail = "A imagem ensinada não estava mais na tela depois da pergunta do teste. Parei sem agir.";
                     return false;
                 }
                 if (mem.RecoveryActive)
@@ -1307,7 +1307,7 @@ namespace MacroTouch
                     TickFlowActive(mem, clock);
                     if (mem.ActiveMs - mem.RecoveryStartedMs >= mem.RecoveryLimitMs)
                     {
-                        stopBy = "prazo da recuperação excedido durante o ensaio";
+                        stopBy = "prazo da recuperação excedido durante o teste";
                         LastDetail = "O prazo terminou durante a confirmação. Parei sem agir.";
                         return false;
                     }
@@ -1324,20 +1324,20 @@ namespace MacroTouch
                 if (SameImage(winner, mem.RecoveryTrigger))
                 {
                     stopBy = "a imagem de retorno repete o gatilho da recuperação";
-                    LastDetail = "Ensine uma imagem diferente para confirmar a volta ao principal. Parei sem reiniciá-lo.";
+                    LastDetail = "Ensine uma imagem diferente para confirmar a volta à etapa 1. Parei sem recomeçar.";
                     return false;
                 }
                 if (!RecoveryActionStillSeen(run, winner))
                 {
                     stopBy = "lobby da recuperação não confirmado";
-                    LastDetail = "A imagem de retorno mudou antes de reiniciar o principal. Parei sem clicar.";
+                    LastDetail = "A imagem de volta mudou antes de recomeçar a etapa 1. Parei sem clicar.";
                     return false;
                 }
                 TickFlowActive(mem, clock);
                 if (mem.ActiveMs - mem.RecoveryStartedMs >= mem.RecoveryLimitMs)
                 {
                     stopBy = "prazo da recuperação excedido antes do retorno";
-                    LastDetail = "A confirmação do lobby chegou tarde demais. Parei sem reiniciar o principal.";
+                    LastDetail = "A confirmação do lobby chegou tarde demais. Parei sem recomeçar a etapa 1.";
                     return false;
                 }
             }
@@ -1354,7 +1354,7 @@ namespace MacroTouch
                     if (mem.RecoveryActive)
                     {
                         if (winner.BackTo != null && winner.BackTo != place.Root)
-                        { stopBy = "recuperação não voltou ao principal"; return false; }
+                        { stopBy = "recuperação não voltou à etapa 1"; return false; }
                         mem.RecoveryActive = false;
                         mem.LastProgressMs = mem.ActiveMs;
                     }
@@ -1370,7 +1370,7 @@ namespace MacroTouch
                 (mem.RecoveryActive && (winner.Response.Count != 1 || winner.Images.Count != 1 || winner.ActDelayMs != 0))))
             {
                 stopBy = "resposta inválida";
-                LastDetail = "Revise os comandos e as imagens de " + winner.Name + ". Parei sem agir.";
+                LastDetail = "Revise os passos e as imagens de " + winner.Name + ". Parei sem agir.";
                 return false;
             }
             var detected = FlowDetected;
@@ -1442,7 +1442,7 @@ namespace MacroTouch
                     // Only a recognised, stable lobby/start image may complete
                     // a recovery; the builder refuses actions on this edge.
                     if (r.BackTo != null && r.BackTo != place.Root)
-                    { stopBy = "recuperação não voltou ao principal"; return; }
+                    { stopBy = "recuperação não voltou à etapa 1"; return; }
                     mem.RecoveryActive = false;
                     mem.LastProgressMs = mem.ActiveMs;
                 }

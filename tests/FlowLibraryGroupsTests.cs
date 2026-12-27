@@ -24,9 +24,9 @@ namespace MacroTouch.Tests
             Run("biblioteca organizada: Fluxos e pontos abrem editor sem substituir Controle", TestLibraryFlowNavigation);
             Run("biblioteca organizada: organização explícita pela interface e cancelar não salva", TestLibraryCatalogMenu);
             Run("biblioteca organizada: layout de fluxos em três escalas, lista e ações acessíveis", TestLibraryFlowLayout);
-            Run("3.5.11 painel: pickers próprios encerram com Cancelar Aplicar e trocar item", TestReactionPickerLifetime3511);
-            Run("3.5.11 painel: pickers preservam seleção e fechamento antes do descarte", TestReactionPickerCallbacks3511);
-            Run("3.5.11 painel: recolher e mudar aba fecham pickers sem perder rascunho; resize restaura rótulos", TestReactionPickerFold3511);
+            Run("3.5.11 painel: a lista dos macros fecha com Esc, ao trocar de item e ao sair, sem mudar nada", TestReactionPickerLifetime3511);
+            Run("3.5.11 painel: a lista dos macros grava a escolha uma vez, na reação certa", TestReactionPickerCallbacks3511);
+            Run("3.5.11 painel: recolher e abrir os Ajustes fecham a lista sem perder o rascunho; o cartão volta com os rótulos inteiros", TestReactionPickerFold3511);
         }
 
         private static void WithCatalogFixture(Action<string, string, string, Flow> check)
@@ -344,23 +344,16 @@ namespace MacroTouch.Tests
                     InvokeForm(form, "LoadIntoSelected", new[] { typeof(string) }, main);
                     GoTo(form, "biblioteca"); var page = (LibraryPage)PageOf(form, "biblioteca");
                     var filter = PageField<Segmented>(page, "_filter");
-                    filter.SelectedIndex = 1;
+                    filter.SelectedIndex = 2;
                     Assert(LibraryShown(page).Exists(e => e.Path == main) && !LibraryShown(page).Exists(e => e.Path == child), "Macros não distinguiu reutilizado de criado no fluxo");
-                    filter.SelectedIndex = 3; LibrarySelect(page, path);
+                    filter.SelectedIndex = 1; LibrarySelect(page, path);
                     Assert(LibraryShown(page).TrueForAll(e => e.IsFlow), "Fluxos misturou macros simples");
-                    Equal("Abrir fluxo no editor", PageField<IconButton>(page, "_use").Caption, "fluxo ofereceu colocação em vaga em vez de editor");
-                    // 3.5.16: the parts under the flow, in the list itself.
-                    var list = PageField<LibraryPage.MacroList>(page, "_list");
-                    Equal(list.SelectedIndex, list.Expanded, "as partes do fluxo não abriram embaixo dele");
-                    Equal(4, list.Children.Count, "não mostrou principal, reação, macro da reação e caixa");
-                    int reaction = -1;
-                    for (int i = 0; i < list.Children.Count; i++) if (list.Children[i].Text == "Reação · Imagem ensinada") reaction = i;
-                    Assert(reaction >= 0, "não mostrou o nome da reação");
+                    Equal("Abrir em Fluxos", PageField<IconButton>(page, "_use").Caption, "fluxo ofereceu ir para o Controle em vez do editor");
                     string catalog = File.ReadAllText(AutomationCatalog.FilePath);
-                    list.SelectedChild = reaction; PumpFor(10); ClickControl(PageField<IconButton>(page, "_openItem")); PumpFor(30);
-                    Equal("fluxos", FormField<string>(form, "_page"), "Abrir ponto não foi ao editor de Fluxos");
+                    ClickControl(PageField<IconButton>(page, "_use")); PumpFor(30);
+                    Equal("fluxos", FormField<string>(form, "_page"), "Abrir em Fluxos não foi ao editor de Fluxos");
                     var flowPage = (FlowsPage)PageOf(form, "fluxos");
-                    Equal(flow.Reactions[0].Id, PageField<string>(flowPage, "_selectReaction"), "abriu outra reação no mapa");
+                    Equal(path, PageField<string>(flowPage, "_flowPath"), "abriu outro fluxo");
                     Equal(main, SelectedPath(form), "navegar para o fluxo substituiu o macro do Controle");
                     Assert(!(bool)Slot(form, 0).GetType().GetField("Running").GetValue(Slot(form, 0)), "navegar rodou um macro");
                     Equal(catalog, File.ReadAllText(AutomationCatalog.FilePath), "navegar alterou organização");
@@ -377,21 +370,28 @@ namespace MacroTouch.Tests
                 {
                     form.Opacity = 0; form.Show(); PumpFor(80); GoTo(form, "biblioteca");
                     var page = (LibraryPage)PageOf(form, "biblioteca"); LibrarySelect(page, child);
-                    ClickControl(PageField<IconButton>(page, "_organize"));
-                    var menu = PageField<ContextMenuStrip>(page, "_organizationMenu");
-                    Assert(menu.Visible, "não abriu organização explícita"); menu.Close();
-                    Assert(!File.Exists(AutomationCatalog.FilePath), "abrir/cancelar organização gravou metadata");
-                    ClickControl(PageField<IconButton>(page, "_organize"));
-                    menu = PageField<ContextMenuStrip>(page, "_organizationMenu");
-                    Assert(menu.Items["flow:" + Path.GetFileName(path)] != null, "a organização não ofereceu o fluxo que usa o macro");
-                    menu.Items["flow:" + Path.GetFileName(path)].PerformClick(); menu.Close();
+                    var menu = LibraryMenu36(page);
+                    Assert(menu.Visible, "não abriu o ⋯ do macro"); menu.Close();
+                    Assert(!File.Exists(AutomationCatalog.FilePath), "abrir/cancelar o menu gravou metadata");
+                    menu = LibraryMenu36(page);
+                    Assert(menu.Items["keep"] != null, "o ⋯ não ofereceu guardar no fluxo que usa o macro");
+                    menu.Items["keep"].PerformClick(); menu.Close();
                     Assert(!AutomationCatalog.IsVisibleInMacros(child), "o usuário não conseguiu organizar o legado explicitamente");
+                    StringContains(page.MessageText, "continua em Tudo", "não disse onde o macro continua aparecendo");
                     LibrarySelect(page, child);
-                    ClickControl(PageField<IconButton>(page, "_organize"));
-                    menu = PageField<ContextMenuStrip>(page, "_organizationMenu");
-                    Assert(menu.Items["show"] != null, "macro organizado não ofereceu a reversão para Macros");
-                    menu.Items["show"].PerformClick();
+                    menu = LibraryMenu36(page);
+                    Assert(menu.Items["show"] != null && menu.Items["keep"] == null, "macro organizado não ofereceu a reversão para Macros");
+                    menu.Items["show"].PerformClick(); menu.Close();
                     Assert(AutomationCatalog.IsVisibleInMacros(child), "o usuário não conseguiu reverter a organização");
+                    // Used by two: it asks in which one.
+                    string other = FlowLibrary.Save(new Flow { Main = Path.GetFileName(child) }, "Catálogo outro");
+                    CallHidden(page, "Reload", child); PumpFor(10);
+                    menu = LibraryMenu36(page);
+                    menu.Items["keep"].PerformClick(); menu.Close(); PumpFor(40);
+                    Assert(AutomationCatalog.IsVisibleInMacros(child), "com dois fluxos, guardou sem perguntar em qual");
+                    Assert(page.MenuShown.Items["flow:" + Path.GetFileName(path)] != null && page.MenuShown.Items["flow:" + Path.GetFileName(other)] != null, "não ofereceu os dois fluxos");
+                    page.MenuShown.Items["flow:" + Path.GetFileName(other)].PerformClick(); page.MenuShown.Close();
+                    Equal(other, AutomationCatalog.OriginFlow(child), "guardou noutro fluxo");
                     form.Hide();
                 }
             });
@@ -415,19 +415,15 @@ namespace MacroTouch.Tests
                                 // after the real host is shown, then relayout.
                                 Draw.TextScale = scale;
                                 var page = (LibraryPage)PageOf(form, "biblioteca");
-                                PageField<Segmented>(page, "_filter").SelectedIndex = 3; LibrarySelect(page, path); page.Relayout();
-                                // 3.5.16: the parts open under the flow in the list; a part chosen,
-                                // the column shows it and the way to it, nothing over anything.
+                                PageField<Segmented>(page, "_filter").SelectedIndex = 1; LibrarySelect(page, path); page.Relayout();
+                                // 3.6: the list on its card, the item chosen in the panel.
                                 var list = PageField<LibraryPage.MacroList>(page, "_list");
-                                var summary = PageField<Card>(page, "_summary");
-                                var open = PageField<IconButton>(page, "_openItem");
-                                var rename = PageField<TextField>(page, "_txtName");
-                                Assert(list.Expanded == list.SelectedIndex && list.Children.Count == 4, "as partes não abriram a " + scale * 100 + "%");
-                                Assert(rename.Visible && summary.Bottom <= rename.Top && rename.Right <= page.ClientSize.Width, "o resumo e o nome se sobrepõem a " + scale * 100 + "%");
-                                list.SelectedChild = 1; PumpFor(20); page.Relayout();
-                                Assert(open.Visible && summary.Bottom <= open.Top && !rename.Visible, "a parte escolhida não mostrou Abrir no fluxo embaixo do resumo a " + scale * 100 + "%");
+                                var side = PageField<Card>(page, "_side");
+                                var open = PageField<IconButton>(page, "_use");
+                                Assert(OwnVisibleState(side) && side.Right <= page.ClientSize.Width && open.Bottom <= side.Height, "o painel saiu da página a " + scale * 100 + "%");
                                 Assert(list.Width >= page.LogicalToDeviceUnits(260), "a lista ficou estreita demais");
-                                Assert(open.Width >= open.MinimumWidthForCaption, "Abrir no fluxo perdeu a legenda");
+                                Assert(open.Width >= open.MinimumWidthForCaption, "Abrir em Fluxos perdeu a legenda");
+                                CheckLayout(page, "Biblioteca a " + scale * 100 + "%");
                                 var output = Environment.GetEnvironmentVariable("MT_FOTOS3511");
                                 if (!string.IsNullOrEmpty(output))
                                 {

@@ -293,7 +293,7 @@ namespace MacroTouch.Tests
                 Application.DoEvents();
                 CheckLayout(f, "reação da gravação, com as duas maneiras");
                 Assert(f.PreviewFromRecording, "a janela não mostrou a foto da gravação em volta do recorte");
-                Equal("1:14 na gravação", f.PreviewTag, "a janela não disse de que foto da gravação a imagem veio");
+                Equal("1:14 da rodada", f.PreviewTag, "a janela não disse de que foto da gravação a imagem veio");
                 double box = f.PreviewSize.Width / (double)f.PreviewSize.Height;
                 Assert(Math.Abs(f.PreviewAspect - box) < 0.05, "a foto da gravação saiu no formato errado (" + f.PreviewAspect.ToString("0.00") + " numa caixa de " + box.ToString("0.00") + ")");
                 Assert(f.PickShown && part(f, "_pick").Visible, "com gravação, Escolher na gravação não apareceu");
@@ -333,7 +333,7 @@ namespace MacroTouch.Tests
                 Assert(given != null && given.Images.Count == 1 && given.Images[0].X == 200 && given.Clicks.Count == 1,
                        "a gravação não recebeu a cópia da reação, com o recorte e o clique");
                 Assert(f.PreviewFromRecording, "escolhida na gravação, a janela não mostrou a foto");
-                Equal("1:16 na gravação", f.PreviewTag, "a janela não disse a foto nova");
+                Equal("1:16 da rodada", f.PreviewTag, "a janela não disse a foto nova");
                 StringContains(f.ChangeNote, "da foto de 1:16 da gravação", "a janela não disse de onde veio a imagem nova");
                 ClickControl(part(f, "_ok"));
                 var res = f.Result;
@@ -437,30 +437,31 @@ namespace MacroTouch.Tests
             }
             var half = new Reaction { Name = "X", Act = "clicks" };
             half.Images.Add(ImageOfSticker(Sticker(40, 30, 2), new Point(10, 10), new Size(640, 360)));
-            // 3.5.15: the card says it through its Trocar a imagem (its menu has both ways).
-            Assert(!ReactionCard.SayFor(half, "Enel", false).Contains("na gravação"), "sem gravação, a frase mandou usar a gravação");
-            StringContains(ReactionCard.SayFor(half, "Enel", true), "em Trocar a imagem, marque o clique na gravação", "com gravação, a frase não disse onde marcar o clique");
-            StringContains(ReactionCard.SayFor(new Reaction { Act = "clicks" }, "Enel", false), "Falta a imagem: em Trocar a imagem, capture a tela", "sem imagem, a frase falou em marcar o clique");
+            // 3.6: it names the ways there are: the round's photos only when there are some.
+            Equal("Falta marcar onde clicar: marque o clique no jogo.", ReactionCard.SayFor(half, "Enel", false), "sem gravação, a frase mandou usar a gravação");
+            StringContains(ReactionCard.SayFor(half, "Enel", true), "marque o clique nas fotos da rodada, ou no jogo", "com gravação, a frase não disse onde marcar o clique");
+            StringContains(ReactionCard.SayFor(new Reaction { Act = "clicks" }, "Enel", false), "Falta a foto: tire uma do jogo", "sem foto, a frase falou em marcar o clique");
 
             // The Library: Cancelar first, the action last (it had the red one first).
             var host = new FakePageHost();
             var lib = new LibraryPage(host);
             host.AskAnswer = 1;
-            bool yes = (bool)CallHidden(lib, "Confirm", "Apagar de vez?", "Farm", "Ele sai do disco.", "Apagar de vez");
+            var farm = new LibraryEntry { Name = "Farm" };
+            bool yes = (bool)CallHidden(lib, "Confirm", "Apagar de vez?", farm, "Ele sai do disco.", "Apagar de vez");
             Assert(host.LastSpec != null, "a Biblioteca não perguntou pela caixa nova");
             Equal("Cancelar|Apagar de vez", string.Join("|", host.LastSpec.Buttons), "na Biblioteca, a ação não ficou por último");
             Equal("Farm", host.LastSpec.ObjectName, "na Biblioteca, o nome não ficou à parte");
             Assert(yes, "com a ação escolhida, a Biblioteca não confirmou");
             host.AskAnswer = 0;
-            Assert(!(bool)CallHidden(lib, "Confirm", "Apagar de vez?", "Farm", "Ele sai do disco.", "Apagar de vez"), "com Cancelar, a Biblioteca confirmou");
-            // Remover proteção da janela had the red one first too.
+            Assert(!(bool)CallHidden(lib, "Confirm", "Apagar de vez?", farm, "Ele sai do disco.", "Apagar de vez"), "com Cancelar, a Biblioteca confirmou");
+            // Tirar a proteção had the red one first too.
             string name = "Protecao-" + Guid.NewGuid().ToString("N");
             string path = SaveMacro(ClientMacro(name, 2), name);
             try
             {
                 host.AskAnswer = 0;
-                Equal("", LibraryPage.Unbind(host, path, false, "Jogo de teste"), "com Cancelar, Remover proteção não cancelou");
-                Equal("Cancelar|Remover proteção", string.Join("|", host.LastSpec.Buttons), "em Remover proteção, a ação não ficou por último");
+                Equal("", LibraryPage.Unbind(host, path, false, "Jogo de teste"), "com Cancelar, Tirar a proteção não cancelou");
+                Equal("Cancelar|Tirar a proteção", string.Join("|", host.LastSpec.Buttons), "em Tirar a proteção, a ação não ficou por último");
                 Assert(Macro.Load(path).IsBound, "Cancelar removeu a proteção");
                 host.AskAnswer = 1;
                 Equal(null, LibraryPage.Unbind(host, path, false, "Jogo de teste"), "a confirmação não removeu a proteção");

@@ -34,10 +34,10 @@ namespace MacroTouch
         // them under the flow. Null for a macro.
         public List<string> FlowMacros;
         public int Reactions;
+        public int Stages;
         // Optional, local-only organization metadata; legacy files stay visible.
         public string OriginFlowPath = "";
         public bool VisibleInMacros = true;
-        public string DisplaySummary = ""; // contextual row in a flow's contents, not persisted
 
         // An old recording on screen pixels: it only hits with the window
         // where it was when recorded.
@@ -56,7 +56,6 @@ namespace MacroTouch
         // "Roblox · 5 passos · ontem", the line under the name.
         public string Summary()
         {
-            if (!string.IsNullOrEmpty(DisplaySummary)) return DisplaySummary;
             if (Broken) return "arquivo ilegível";
             return WhereLabel + " · " + ContentLabel() + " · " + WhenLabel();
         }
@@ -325,7 +324,7 @@ namespace MacroTouch
             return full;
         }
 
-        // What Remover and Regravar set aside, newest first.
+        // What the Lixeira and Gravar de novo set aside, newest first.
         public static List<LibraryEntry> Trashed()
         {
             List<LibraryEntry> list;
@@ -680,7 +679,7 @@ namespace MacroTouch
         }
 
         // Keeps the previous take before a re-record writes over it, so
-        // "Regravar" on the wrong macro costs a trip to Lixeira, not the
+        // "Gravar de novo" on the wrong macro costs a trip to Lixeira, not the
         // recording.
         public static bool BackupCopy(string path)
         {

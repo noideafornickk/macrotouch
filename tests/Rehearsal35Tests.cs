@@ -108,10 +108,10 @@ namespace MacroTouch.Tests
                         return null;
                     });
                     Equal(3, rows.Count, "linhas do teste das duas globais: " + string.Join(" | ", rows.ToArray()));
-                    StringContains(rows[1], "Espera a próxima reação · Y: agiria", "a reação da ramificação da G1");
+                    StringContains(rows[1], "Espera · Y: agiria", "a reação da ramificação da G1");
                     Assert(!rows[1].Contains("junto com G1"), "a reação da ramificação da G1 foi acusada com a G1, que não é olhada lá: " + rows[1]);
                     StringContains(rows[2], "aparece junto com G1 em 5 fotos; a de cima vence", "as duas globais");
-                    StringContains(rows[2], "aparece junto com Espera a próxima reação · Y em 5 fotos; esta vence: as que valem no fluxo todo são olhadas antes",
+                    StringContains(rows[2], "aparece junto com Espera · Y em 5 fotos; esta vence: as que valem em qualquer etapa são olhadas antes",
                                    "a G2, olhada antes da Y na ramificação da G1, disse que a de cima vence");
                     // 200 in the whole flow: the recording makes no new one, and says why.
                     var cheio = Full200();
@@ -134,7 +134,7 @@ namespace MacroTouch.Tests
                     MainForm.ShowViewerForTests = delegate(RecordingViewer v) { v.Show(); PumpFor(80); goneNote = ViewerField<TextLabel>(v, "_note").Text; v.Close(); return null; };
                     try { ((IPageHost)form).OpenRecording(flowPath, null, "nao-existe"); }
                     finally { MainForm.ShowViewerForTests = null; }
-                    StringContains(goneNote, "Essa ramificação não está mais no fluxo.", "a gravação para uma ramificação que sumiu não disse");
+                    StringContains(goneNote, "Essa etapa não está mais no fluxo.", "a gravação para uma ramificação que sumiu não disse");
                     Assert(!goneNote.Contains("Apague uma"), "a gravação para uma ramificação que sumiu mandou apagar uma reação: " + goneNote);
                     File.Delete(twoPath);   // the page below opens on the only flow
                     GoTo(form, "controle");   // the viewer's end left the page on the deleted one
@@ -174,7 +174,7 @@ namespace MacroTouch.Tests
                     try { ClickNodeAdd3515(nodeCard); }
                     finally { MainForm.ShowViewerForTests = null; }
                     Equal(nodeId, target, "a janela da gravação não soube para qual nó é a reação nova");
-                    StringContains(note, "só no Luta do boss", "a janela não disse para onde vai a reação nova");
+                    Equal("Só na etapa do Luta do boss", note, "a janela não disse para onde vai a reação nova");
                     Equal("Reação 2", name, "o nome sugerido não é o próximo número do nó");
                     var f = Flow.Load(flowPath);
                     Equal(3, f.Reactions.Count, "a reação nova foi para o principal");
@@ -182,22 +182,25 @@ namespace MacroTouch.Tests
                     Equal(saved, f.Reactions[1].Next.Reactions[1].Id, "a reação do nó não é a que foi salva");
                     Equal("Reação 2", f.Reactions[1].Next.Reactions[1].Name, "o nome da reação nova");
 
-                    // Como rodar's "Abrir a gravação" too: a reaction of the branch chosen,
+                    // "Fotos da rodada", under the title, too: a reaction of the branch chosen,
                     // a new one made there goes to that branch; one of the main's, to the main.
                     string opened = null;
-                    Action openFromPane = delegate
+                    Action<IconButton> openPhotos = delegate(IconButton button)
                     {
                         opened = null;
                         MainForm.ShowViewerForTests = delegate(RecordingViewer v) { opened = v.TargetNode; return null; };
-                        try { ClickControl(FlowRunControl3511<IconButton>(page, "_paneOpen")); }
+                        try { ClickControl(button); }
                         finally { MainForm.ShowViewerForTests = null; }
                     };
                     ClickMap(map, map.CenterOfRow(map.Rows.FindIndex(x => x.Name == "Na luta")));
-                    openFromPane();
-                    Equal(nodeId, opened, "Abrir a gravação, com uma reação do nó escolhida, mandou a reação nova para o principal");
+                    openPhotos(PageField<IconButton>(page, "_recButton"));
+                    Equal(nodeId, opened, "Fotos da rodada, com uma reação do nó escolhida, mandou a reação nova para o principal");
                     ClickMap(map, map.CenterOfRow(map.Rows.FindIndex(x => x.Name == "Outra")));
-                    openFromPane();
-                    Equal("", opened, "Abrir a gravação, com uma reação do principal escolhida, não mandou a reação nova para o principal");
+                    openPhotos(PageField<IconButton>(page, "_recButton"));
+                    Equal("", opened, "Fotos da rodada, com uma reação do principal escolhida, não mandou a reação nova para o principal");
+                    // 3.6: the settings show with nothing chosen: "Abrir" there means the main.
+                    openPhotos(FlowRunControl3511<IconButton>(page, "_paneOpen"));
+                    Equal("", opened, "Abrir, nos Ajustes, não mandou a reação nova para o principal");
 
                     // The run line says which macro the flow is in; nothing in the main.
                     var slot = Slot(form, 0);
@@ -213,11 +216,11 @@ namespace MacroTouch.Tests
                         StringContains(FormField<TextLabel>(form, "lblInfo").Text, " · no Luta do boss", "a linha da rodada não disse em que macro o fluxo está");
                         raise(new FlowRunNode { Id = "n2", Name = "Só olhar", Watch = true });
                         PumpFor(60);
-                        StringContains(FormField<TextLabel>(form, "lblInfo").Text, " · esperando a próxima reação", "a linha da rodada não disse que o fluxo só olha");
+                        StringContains(FormField<TextLabel>(form, "lblInfo").Text, " · esperando a próxima tela", "a linha da rodada não disse que o fluxo só olha");
                         raise(new FlowRunNode());
                         PumpFor(60);
                         string line = FormField<TextLabel>(form, "lblInfo").Text;
-                        Assert(!line.Contains("no Luta do boss") && !line.Contains("esperando a próxima reação"), "de volta ao principal, a linha continuou num nó: " + line);
+                        Assert(!line.Contains("no Luta do boss") && !line.Contains("esperando a próxima tela"), "de volta ao principal, a linha continuou num nó: " + line);
                     }
                     finally { SetRunning(form, 0, false); }
                     form.Hide();
@@ -242,11 +245,11 @@ namespace MacroTouch.Tests
             var backMain = new FlowRunReaction { Name = "Vitória", Then = "back", NodeName = "Luta do boss" };
             var backLuta = new FlowRunReaction { Name = "Fase 2", Then = "back", BackTo = luta, NodeName = "Fase 2" };
             var restart = new FlowRunReaction { Name = "Derrota", Then = "restart", NodeName = "Luta do boss" };
-            Equal(" · passa para o Luta do boss", MainForm.ThenWords(toLuta, "Enel-Portal"), "a linha do passa para");
-            Equal(" · passa para uma espera", MainForm.ThenWords(toWatch, "Enel-Portal"), "a linha do Só olhar");
-            Equal(" · volta ao Enel-Portal", MainForm.ThenWords(backMain, "Enel-Portal"), "a linha da volta ao principal");
-            Equal(" · volta ao Luta do boss", MainForm.ThenWords(backLuta, "Enel-Portal"), "a linha da volta a um nó");
-            Equal(" · depois recomeça o Luta do boss", MainForm.ThenWords(restart, "Enel-Portal"), "a linha do recomeça (3.5.1: com o nome do macro)");
+            Equal(" · vai para Luta do boss", MainForm.ThenWords(toLuta, "Enel-Portal"), "a linha do passa para");
+            Equal(" · espera a próxima tela", MainForm.ThenWords(toWatch, "Enel-Portal"), "a linha do Só olhar");
+            Equal(" · volta para Enel-Portal", MainForm.ThenWords(backMain, "Enel-Portal"), "a linha da volta ao principal");
+            Equal(" · volta para Luta do boss", MainForm.ThenWords(backLuta, "Enel-Portal"), "a linha da volta a um nó");
+            Equal(" · Luta do boss volta ao primeiro passo", MainForm.ThenWords(restart, "Enel-Portal"), "a linha do recomeça (3.5.1: com o nome do macro)");
             Equal("Luta do boss · Derrota", MainForm.RunName(restart), "o nome da reação de um nó");
             Equal("Chefão", MainForm.RunName(toLuta), "o nome da reação do principal");
 
@@ -275,15 +278,15 @@ namespace MacroTouch.Tests
             };
             var plays = make(true);
             Equal("não clicar em nada e passar para o Luta do boss", call(plays, "WhatItDoes", toLuta), "a pergunta do passa para");
-            Equal("não clicar em nada e esperar a próxima reação", call(plays, "WhatItDoes", toWatch), "a pergunta do Só olhar");
+            Equal("não clicar em nada e esperar a próxima tela", call(plays, "WhatItDoes", toWatch), "a pergunta do Só olhar");
             Equal("não clicar em nada e voltar ao Enel-Portal, do primeiro passo", call(plays, "WhatItDoes", backMain), "a pergunta da volta");
             Equal("não clicar em nada e começar o Luta do boss do começo", call(plays, "WhatItDoes", restart), "o recomeça de um nó recomeça o macro do nó");
             Equal("não clicar em nada e começar o que estava rodando do começo", call(plays, "WhatItDoes", global), "o recomeça de uma global");
             var person = make(false);
             Equal("passaria para o Luta do boss", call(person, "WhatItWouldDo", toLuta), "no Eu jogo, o passa para");
             Equal("voltaria ao Luta do boss", call(person, "WhatItWouldDo", backLuta), "no Eu jogo, a volta a um nó");
-            Equal("; o fluxo passa para o Luta do boss", call(plays, "ThenSay", toLuta), "a faixa, depois do passa para");
-            Equal("; o fluxo volta ao Enel-Portal, do primeiro passo", call(plays, "ThenSay", backMain), "a faixa, depois da volta");
+            Equal("; o fluxo avança para Luta do boss", call(plays, "ThenSay", toLuta), "a faixa, depois do passa para");
+            Equal("; o fluxo volta para Enel-Portal, do primeiro passo", call(plays, "ThenSay", backMain), "a faixa, depois da volta");
             Equal("; o Luta do boss continua de onde parou", call(plays, "ThenSay", new FlowRunReaction { Name = "x", NodeName = "Luta do boss" }), "a faixa, o continua de um nó");
 
             // What is looked for where the flow is: the globals (not inside the

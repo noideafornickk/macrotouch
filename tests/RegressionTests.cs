@@ -176,7 +176,7 @@ namespace MacroTouch.Tests
                 Run("janela encolhida mostra o motivo exato da pausa", TestStripShowsPauseCause);
                 Run("editor sem o jogo: motivo certo e passo novo dentro do jogo", TestEditorOffline);
                 Run("título do problema do ADB acompanha o erro atual", TestAdbProblemFollowsError);
-                Run("chip do emulador não fica preso em verificando", TestEmuCheckNeverSticks);
+                Run("chip do emulador não fica preso em Procurando o BlueStacks", TestEmuCheckNeverSticks);
                 Run("chip do emulador guarda a última resposta", TestEmuChipKeepsLastAnswer);
                 Run("porta do BlueStacks precisa ser dele", TestAdbPortOwner);
                 Run("adb connect só quando pode ajudar", TestAdbConnectOnlyWhenUseful);
@@ -212,15 +212,14 @@ namespace MacroTouch.Tests
                 Run("Se travar: o Vigia nunca fica sem detector", TestGuardPageRules);
                 Run("Janela: trilho e transparência valem na hora", TestWindowPageLive);
                 Run("Biblioteca: renomear, Lixeira e Usar chegam à vaga", TestLibraryPageFollowsSlots);
-                Run("Remover proteção na gaveta muda o cartão na hora", TestUnbindFromDrawerRefreshes);
-                Run("Biblioteca: Renomear ocupa a coluna inteira", TestRenameIsFullWidth);
+                Run("Tirar a proteção na gaveta muda o cartão na hora", TestUnbindFromDrawerRefreshes);
                 Run("Aparência: o conteúdo ocupa os cartões", TestLookPageFillsCards);
                 Run("o cartão diz cada coisa uma vez", TestCardSaysEachThingOnce);
                 Run("Como rodar no formato do mock: ícone, nome e controle na mesma linha", TestRunLinesLikeTheMock);
                 Run("o que abre e fecha desliza e para no lugar", TestMotion);
-                Run("Remover proteção salva antes o que só está na vaga", TestUnbindSavesPendingChange);
+                Run("Tirar a proteção salva antes o que só está na vaga", TestUnbindSavesPendingChange);
                 Run("Exportar da gaveta: nada rodando, vaga salva, teclas soltas no diálogo", TestDrawerExportRules);
-                Run("Salvar cópia: nada rodando, e o cartão mostra a cópia que entrou", TestSaveCopyRules);
+                Run("Duplicar: nada rodando, e o cartão mostra a cópia que entrou", TestSaveCopyRules);
                 Run("Gravar da vaga escolhida não fica cinza pela outra", TestRecordTileWithOtherSlot);
                 Run("gravar numa vaga vazia liga as ações da automação", TestTakeIntoEmptySlotRefreshes);
                 Run("só a Biblioteca espera a vaga ser salva", TestOnlyLibraryWaitsForSave);
@@ -306,7 +305,7 @@ namespace MacroTouch.Tests
                 Run("3.2: ensaio \"Eu jogo\": só olha, nunca clica nem para", TestFlowWatchOnlyNeverActs);
                 Run("3.2: fluxo pausa e retoma quando pedido", TestFlowPausesOnRequest);
                 Run("3.2: o arquivo do fluxo: ida e volta, nomes presos à biblioteca, conferida só enquanto igual", TestFlowFileAndRules);
-                Run("3.3: página Fluxos: nunca rola, seletor no alto, principal no meio do mapa, zoom pela roda, cartão e gaveta; tudo salvo na hora", TestFlowsPage);
+                Run("3.3: página Fluxos: nunca rola, seletor no alto, principal no meio do mapa, zoom pela roda, o cartão no painel; tudo salvo na hora", TestFlowsPage);
                 Run("3.3: mapa do fluxo: afastar abaixo de 60% não aproxima, as linhas acabam dentro do mapa, texto na escala da janela", TestFlowMapView);
                 Run("3.2: janela da reação: captura com cliques, recorte de volta, Testar agora, texto inteiro", TestReactionWindow);
                 Run("3.2: captura no jogo: imagem congelada ou tirada na hora, recorte de volta na escala, clique exigido", TestCaptureSessions);
@@ -410,6 +409,8 @@ namespace MacroTouch.Tests
                 RegisterInput3521Tests();
                 RegisterLayout3521Tests();
                 RegisterFlowLibraryGroupsTests();
+                RegisterLibrary36Tests();
+                RegisterRedesign36Tests();
                 RegisterFlowInspector3511Tests();
                 RunFlowSession3511Tests();
                 RegisterFlowMotorReviewTests();
@@ -1073,6 +1074,7 @@ namespace MacroTouch.Tests
 
         private static void TestUnifiedModeLayout()
         {
+            ResetFormState();
             using (var form = new MainForm())
             {
                 var type = typeof(MainForm);
@@ -1084,30 +1086,39 @@ namespace MacroTouch.Tests
                 var slotsCard = type.GetField("cardSlots", flags).GetValue(form);
                 var selCard = type.GetField("cardSel", flags).GetValue(form);
                 var modeRow = type.GetField("rowMode", flags).GetValue(form);
+                // (With nothing chosen, the first page has the window.)
+                var slots = (Array)type.GetField("_slots", flags).GetValue(form);
+                var first = slots.GetValue(0);
+                first.GetType().GetField("Macro").SetValue(first, StepsMacro("Um só", "desktop"));
+                InvokeForm(form, "RefreshAll", new Type[0]);
 
                 // 3.0: the three modes live in the drawer (Como rodar · Modo),
-                // Remover in the header of Automações, Trocar among the tiles of
-                // the selected card; one slot or two, they stay where they are.
+                // Tirar daqui in the header of the two sides, Trocar among the
+                // tiles of the card; one side or two, they stay where they are.
+                // 3.6: the two sides show only when there are two; alone, the
+                // card has the window, with Rodar outro junto under it.
                 Equal(3, modes.Items.Count, "o seletor deve mostrar exatamente três modos");
                 Equal("Emulador", modes.Items[0], "primeiro modo incorreto");
                 Equal("Tela do PC", modes.Items[1], "segundo modo incorreto");
                 Equal("Autoclique", modes.Items[2], "terceiro modo incorreto");
                 Assert(OwnVisibleState(modes) && object.ReferenceEquals(modes.Parent, modeRow), "o seletor de modo deve ficar na gaveta, na linha Modo");
-                Assert(object.ReferenceEquals(remove.Parent, slotsCard), "Remover deve ficar no cabeçalho de Automações");
-                Assert(object.ReferenceEquals(swap.Parent, selCard), "Trocar deve ficar no cartão da automação escolhida");
-                Assert(OwnVisibleState(add) && object.ReferenceEquals(add.Parent, slotsCard), "+ 2ª vaga deve aparecer em Automações com uma vaga");
+                Assert(object.ReferenceEquals(remove.Parent, slotsCard), "Tirar daqui deve ficar no cabeçalho dos dois lados");
+                Assert(object.ReferenceEquals(swap.Parent, selCard) && OwnVisibleState((Control)selCard), "Trocar deve ficar no cartão do macro escolhido");
+                Assert(!OwnVisibleState((Control)slotsCard), "com um macro só, o cartão dos dois lados não devia aparecer");
+                Assert(OwnVisibleState(add) && object.ReferenceEquals(add.Parent, type.GetField("pnlMain", flags).GetValue(form)),
+                    "Rodar outro junto deve aparecer, fora do cartão, com um macro só");
 
-                var slots = (Array)type.GetField("_slots", flags).GetValue(form);
                 var second = slots.GetValue(1);
                 second.GetType().GetField("Used", BindingFlags.Instance | BindingFlags.Public)
                     .SetValue(second, true);
                 type.GetMethod("ApplyLayout", flags, null, new Type[0], null).Invoke(form, null);
 
-                Assert(OwnVisibleState(modes), "os três modos devem continuar visíveis com duas vagas");
+                Assert(OwnVisibleState(modes), "os três modos devem continuar visíveis com dois lados");
                 Assert(object.ReferenceEquals(swap.Parent, selCard) && object.ReferenceEquals(remove.Parent, slotsCard),
-                    "Remover e Trocar não devem mudar de lugar com duas vagas");
-                Assert(!OwnVisibleState(add), "+ 2ª vaga deve sumir quando a segunda já existe");
-                Assert(OwnVisibleState((Control)type.GetField("slotRow1", flags).GetValue(form)), "a linha da 2ª vaga não apareceu");
+                    "Tirar daqui e Trocar não devem mudar de lugar com dois lados");
+                Assert(!OwnVisibleState(add), "Rodar outro junto deve sumir quando o segundo lado já existe");
+                Assert(OwnVisibleState((Control)slotsCard) && OwnVisibleState((Control)type.GetField("slotRow1", flags).GetValue(form)),
+                    "a linha do segundo lado não apareceu");
             }
         }
 
@@ -1378,11 +1389,11 @@ namespace MacroTouch.Tests
                     Equal(pc, SelectedPath(form), "voltar para Tela do PC não trouxe o macro de volta");
                     InvokeForm(form, "SwitchMacroMode", one, "emulator");
                     Equal(emu, SelectedPath(form), "voltar para Emulador não trouxe o macro de volta");
-                    // Remover means gone from this slot: switching away and back stays empty.
+                    // Tirar daqui means gone from this slot: switching away and back stays empty.
                     InvokeForm(form, "ClearSelectedSlot", none);
-                    Equal("", SelectedPath(form), "Remover não esvaziou a vaga");
+                    Equal("", SelectedPath(form), "Tirar daqui não esvaziou a vaga");
                     InvokeForm(form, "SwitchMacroMode", one, "desktop");
-                    Equal(pc, SelectedPath(form), "Remover no Emulador apagou a memória da Tela do PC");
+                    Equal(pc, SelectedPath(form), "Tirar daqui no Emulador apagou a memória da Tela do PC");
                     InvokeForm(form, "SwitchMacroMode", one, "emulator");
                     Equal("", SelectedPath(form), "macro removido voltou sozinho");
                 }
@@ -1748,7 +1759,7 @@ namespace MacroTouch.Tests
                         PumpFor(300);
                         Equal(2, seg.SelectedIndex, "o modo não mudou para Autoclique");
                         Equal(1, shown, "o relayout do Autoclique não entrou na tela de uma vez");
-                        Equal("Autoclique", titles[0], "a janela nova entrou na tela antes de a mudança terminar");
+                        Equal("Pronto para rodar", titles[0], "a janela nova entrou na tela antes de a mudança terminar");
                         Assert(!cover.Visible, "a cobertura ficou na tela");
                         shown = 0;
                         titles.Clear();
@@ -3331,8 +3342,8 @@ namespace MacroTouch.Tests
             finally { ResetFormState(); }
         }
 
-        // With two slots every control of the Macro card (Passos, Regravar,
-        // Modo, Velocidade, Repetir, Remover) acts on the SELECTED slot, and
+        // With two slots every control of the Macro card (Passos, Gravar de
+        // novo, Modo, Velocidade, Até quando) acts on the SELECTED slot, and
         // the selection also follows the key that starts a macro. The card
         // said nothing about which slot that was, and the steps dialog opened
         // with the same title for either macro: editing or re-recording the
@@ -3343,7 +3354,7 @@ namespace MacroTouch.Tests
             Equal("Emulador", MainForm.ModeLabel(new Macro { Target = "emulator" }), "modo do macro do emulador");
             Equal("Tela do PC", MainForm.ModeLabel(new Macro { Target = "desktop" }), "modo do macro da tela");
             Equal("Autoclique", MainForm.ModeLabel(Macro.NewAutoClick()), "modo do autoclique");
-            Equal("vaga 2 · caçada · Tela do PC", MainForm.EditorTitleFor("caçada", "Tela do PC", 1, true), "título com duas vagas");
+            Equal("lado 2 · caçada · Tela do PC", MainForm.EditorTitleFor("caçada", "Tela do PC", 1, true), "título com duas vagas");
             Equal("caçada · Emulador", MainForm.EditorTitleFor("caçada", "Emulador", 0, false), "título com uma vaga");
 
             ResetFormState();
@@ -3360,8 +3371,8 @@ namespace MacroTouch.Tests
                     var macroField = slot0.GetType().GetField("Macro");
                     var pathField = slot0.GetType().GetField("Path");
                     // 3.0: the card of the selected automation always says whose
-                    // it is: "SELECIONADA · VAGA N", the name, and the mode first
-                    // on the line under it (with one slot too).
+                    // it is: the name, and the mode first on the line under it;
+                    // 3.6: "Lado N" over the name only when there are two.
                     var cap = FormField<TextLabel>(form, "lblSelCap");
                     var title = FormField<TextLabel>(form, "lblTitle");
                     var sub = FormField<SubLine>(form, "lblSub");
@@ -3372,8 +3383,8 @@ namespace MacroTouch.Tests
                     macroField.SetValue(slot0, emu);
                     pathField.SetValue(slot0, Path.Combine(MacroLibrary.Dir, "macro do emulador.json"));
                     InvokeForm(form, "RefreshAll", new Type[0]);
-                    Assert(who().IndexOf("VAGA 1", StringComparison.Ordinal) >= 0 && title.Text == "macro do emulador",
-                        "com uma vaga o cartão não disse a vaga e o macro: \"" + who() + "\"");
+                    Assert(cap.Text == "" && title.Text == "macro do emulador" && sub.FullText.StartsWith("Emulador", StringComparison.Ordinal),
+                        "com uma vaga o cartão não disse o macro e onde ele roda: \"" + who() + "\"");
 
                     InvokeForm(form, "AddSecondSlot", new Type[0]);
                     var pc = new Macro { Name = "macro da tela", Target = "desktop", Resolution = "1366x768" };
@@ -3383,18 +3394,18 @@ namespace MacroTouch.Tests
                     InvokeForm(form, "SelectSlot", new[] { typeof(int) }, 0);
                     InvokeForm(form, "SelectSlot", new[] { typeof(int) }, 1);
                     InvokeForm(form, "RefreshAll", new Type[0]);
-                    foreach (var part in new[] { "VAGA 2", "macro da tela", "Tela do PC" })
+                    foreach (var part in new[] { "Lado 2", "macro da tela", "Tela do PC" })
                         Assert(who().IndexOf(part, StringComparison.Ordinal) >= 0,
                             "o cartão não disse \"" + part + "\": \"" + who() + "\"");
 
                     // The selection is what the buttons act on: it must follow.
                     InvokeForm(form, "SelectSlot", new[] { typeof(int) }, 0);
                     InvokeForm(form, "RefreshAll", new Type[0]);
-                    foreach (var part in new[] { "VAGA 1", "macro do emulador", "Emulador" })
+                    foreach (var part in new[] { "Lado 1", "macro do emulador", "Emulador" })
                         Assert(who().IndexOf(part, StringComparison.Ordinal) >= 0,
                             "depois de trocar de vaga o cartão não disse \"" + part + "\": \"" + who() + "\"");
                     // So does the drawer, which also acts on the selected slot.
-                    StringContains(FormField<TextLabel>(form, "lblDrTop").Text, "Vaga 1 · macro do emulador", "a gaveta não disse de qual vaga é");
+                    StringContains(FormField<TextLabel>(form, "lblDrTop").Text, "Lado 1 · macro do emulador", "a gaveta não disse de qual vaga é");
                     form.Hide();
                 }
             }
@@ -3408,8 +3419,8 @@ namespace MacroTouch.Tests
                 using (var editor = NewEditor(macro, overlay, delegate { return null; }))
                 {
                     Equal("Passos do macro", editor.Bar.Title, "título sem macro nomeado");
-                    editor.MacroLabel = "vaga 2 · macro da tela · Tela do PC";
-                    Equal("Passos · vaga 2 · macro da tela · Tela do PC", editor.Bar.Title, "título do editor");
+                    editor.MacroLabel = "lado 2 · macro da tela · Tela do PC";
+                    Equal("Passos · lado 2 · macro da tela · Tela do PC", editor.Bar.Title, "título do editor");
                     Equal(editor.Bar.Title, editor.Text, "barra de tarefas do editor");
                     editor.Close();
                 }
@@ -3570,19 +3581,23 @@ namespace MacroTouch.Tests
                     Assert(why.IndexOf("Jogo Fechado", StringComparison.Ordinal) >= 0, "a recusa não nomeia o jogo: " + why);
                     Assert(string.IsNullOrEmpty((string)refused.GetValue(slot0)), "a recusa sujou a outra vaga");
 
-                    // The strip, which is what is on screen while macros run.
+                    // The strip, which is what is on screen while macros run:
+                    // its row keeps the macro's name, and the line under the
+                    // rows says the refusal, whole, and whose it is.
                     SetField(typeof(MainForm), form, "_compact", true);
                     InvokeForm(form, "UpdateCompact", new Type[0]);
-                    var line2 = FormField<TextLabel>(form, "lblCompact2Main");
-                    Assert(line2.Text.IndexOf("Jogo Fechado", StringComparison.Ordinal) >= 0 ||
-                           why.StartsWith(line2.Text.TrimEnd('…', ' '), StringComparison.Ordinal),
-                        "a pílula não mostrou a recusa: \"" + line2.Text + "\"");
+                    var row2 = FormField<TextLabel>(form, "lblCompact2Main");
+                    var line2 = FormField<FlowStripLine>(form, "flowLine2");
+                    Assert(OwnVisibleState(line2) && line2.Value.Bold == why && line2.SlotNumber == 2 && line2.CutReport() == null,
+                        "a pílula não mostrou a recusa: \"" + line2.Value + "\"");
+                    Assert(row2.Text.IndexOf("na tela", StringComparison.Ordinal) >= 0,
+                        "com a recusa, a pílula deixou de dizer o nome do macro: \"" + row2.Text + "\"");
 
                     // And it stops being shown once the macro does start.
                     refused.SetValue(slot1, "");
                     InvokeForm(form, "UpdateCompact", new Type[0]);
-                    Assert(line2.Text.IndexOf("na tela", StringComparison.Ordinal) >= 0,
-                        "sem recusa, a pílula devia voltar ao nome do macro: \"" + line2.Text + "\"");
+                    Assert(!OwnVisibleState(line2) && row2.Text.IndexOf("na tela", StringComparison.Ordinal) >= 0,
+                        "sem recusa, a pílula devia ficar só com o nome do macro: \"" + row2.Text + "\" · \"" + line2.Value + "\"");
                     SetField(typeof(MainForm), form, "_compact", false);
                     form.Hide();
                 }
@@ -3681,11 +3696,11 @@ namespace MacroTouch.Tests
             body(MainForm.SavedTakeInfo(longName, "999 passos", true, ""), "gravação salva como nova");
             body(MainForm.SavedTakeInfo(longName, "999 passos", false, ""), "gravação salva");
             head("Passo fora da tela", "recusa do emulador");
-            body("O passo 999 fica fora da tela do emulador (1920x1080). Corrija em Passos ou regrave.", "passo fora da tela do emulador");
+            body("O passo 999 fica fora da tela do emulador (1920x1080). Corrija em Editar passos ou grave de novo.", "passo fora da tela do emulador");
             body(MainForm.FixedPointsOutsideInfo, "macro de posições fixas fora da janela");
             head("Posições fixas", "macro antigo carregado");
             body(MainForm.FixedPositionsInfo, "macro antigo de posições fixas");
-            body("Ciclos: 0 · posições fixas: janela como na gravação", "posições fixas enquanto roda");
+            body("Primeira volta · 00:00 · posições fixas: janela como na gravação", "posições fixas enquanto roda");
             head(MainForm.TargetGoneReason, "parada com a janela fechada");
             body(MainForm.TargetGoneInfo, "explicação da janela fechada");
             // The editor's hint line: two lines of the small font, 436 px.
@@ -3859,8 +3874,10 @@ namespace MacroTouch.Tests
         // mouse outside the game and a window settling included.
         private static void TestStripShowsPauseCause()
         {
-            Equal("· mouse fora do Roblox", MainForm.PauseCause("Pausado: mouse fora do Roblox"), "causa da pausa na faixa");
-            Equal("", MainForm.PauseCause("Pausado"), "pausa sem causa");
+            Equal("Pausado: mouse fora do Roblox · volte o mouse para dentro", StripWords.Paused("Pausado: mouse fora do Roblox", "Roblox").ToString(), "causa da pausa na faixa");
+            Equal("Pausado: o Roblox saiu da frente · volte ao jogo", StripWords.Paused("Pausado: Roblox saiu da frente", "Roblox").ToString(), "o jogo saiu da frente");
+            Equal("Pausado", StripWords.Paused("Pausado", "Roblox").ToString(), "pausa sem causa");
+            foreach (var p in Adb.Problems) Assert(StripWords.Paused(p[1], "BlueStacks").Rest.Length > 0, "a pausa não diz o que fazer: " + p[1]);
             ResetFormState();
             // A short key, like the default "Pause", beside the cause: that is
             // where it used to vanish. F13–F15 are free on any keyboard.
@@ -3885,12 +3902,12 @@ namespace MacroTouch.Tests
                         st.GetField("Status").SetValue(slot, "Pausado: mouse fora do Roblox");
                         typeof(MainForm).GetField("_compact", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(form, true);
                         InvokeForm(form, "UpdateCompact", new Type[0]);
-                        var sub = FormField<TextLabel>(form, "lblCompactSub");
+                        var line = FormField<FlowStripLine>(form, "flowLine1");
                         var key = FormField<TextLabel>(form, "lblCompactKey");
                         Assert(OwnVisibleState(key) && key.Text == "F13", "a tecla de rodar não apareceu na faixa: \"" + key.Text + "\"");
-                        Assert(OwnVisibleState(sub) && sub.Text.StartsWith("· mouse", StringComparison.Ordinal),
-                            "a causa da pausa sumiu da faixa (\"" + sub.Text + "\", visível=" + OwnVisibleState(sub) + ")");
-                        Assert(sub.Right < key.Left, "a causa da pausa passou por baixo da tecla");
+                        Assert(OwnVisibleState(line) && line.Value.Bold == "Pausado: mouse fora do Roblox" && line.CutReport() == null,
+                            "a causa da pausa sumiu da faixa (" + line.Value + ", visível=" + OwnVisibleState(line) + ")");
+                        Assert(line.Top >= key.Bottom, "a causa da pausa passou por baixo da tecla");
                     }
                     finally { st.GetField("Running").SetValue(slot, false); }
                 }
@@ -4010,11 +4027,14 @@ namespace MacroTouch.Tests
                 {
                     var slots = FormField<Array>(form, "_slots");
                     var slot0 = slots.GetValue(0);
-                    slot0.GetType().GetField("Status").SetValue(slot0,
-                        "Ponteiro saiu da janela, foi coberto ou o mouse foi movido durante a ação");
+                    // 3.6: the headline is the macro's name: this one goes past
+                    // the strip's widest, where a name ends in "…".
+                    slot0.GetType().GetField("Macro").SetValue(slot0, StepsMacro(
+                        "Ponteiro saiu da janela, foi coberto ou o mouse foi movido durante a ação, e o nome ainda continua", "desktop"));
                     InvokeForm(form, "EnterCompact", new Type[0]);
                     InvokeForm(form, "UpdateCompact", new Type[0]);
                     var main = FormField<Control>(form, "lblCompactMain");
+                    Assert(main.Text.EndsWith("…", StringComparison.Ordinal), "o nome coube inteiro: o caso não exerce o limite (\"" + main.Text + "\")");
                     var key = FormField<Control>(form, "lblCompactKey");
                     var stop = FormField<Control>(form, "btnCompactStop");
                     Assert(!form.Visible, "este caso exige a janela ainda não mostrada");
@@ -4340,7 +4360,7 @@ namespace MacroTouch.Tests
                     // is shown for real and measured where it lands.
                     var chip = FormField<Control>(form, "lblEmu");
                     var setStatus = typeof(MainForm).GetMethod("SetStatus", BindingFlags.Instance | BindingFlags.NonPublic);
-                    foreach (var status in new[] { "Proporção da janela incompatível", "Tecla da 2ª vaga indisponível",
+                    foreach (var status in new[] { "Proporção da janela incompatível", "Tecla do lado 2 em uso",
                                                    "Não consegui abrir o autoclique", "Janela gravada fora de posição",
                                                    "Pausado: Roblox saiu da frente", "Parado: alvo mudou", "Configurações reiniciadas",
                                                    "Pronto" })
@@ -4457,17 +4477,28 @@ namespace MacroTouch.Tests
             var slots = FormField<Array>(form, "_slots");
             var slot0 = slots.GetValue(0);
             string longest = "Ponteiro saiu da janela, foi coberto ou o mouse foi movido, e ainda mais texto do que cabe";
+            // 3.6: the row says the macro's name (cut only past the strip's
+            // widest) and why it stopped goes whole on the line under it.
+            var macro = (Macro)slot0.GetType().GetField("Macro").GetValue(slot0);
+            string name = macro.Name;
+            macro.Name = longest;
             slot0.GetType().GetField("Status").SetValue(slot0, longest);
+            slot0.GetType().GetField("EndedBadly").SetValue(slot0, true);
             InvokeForm(form, "EnterCompact", new Type[0]);
             InvokeForm(form, "UpdateCompact", new Type[0]);
             var main = FormField<Control>(form, "lblCompactMain");
             var stop = FormField<Control>(form, "btnCompactStop");
             var key = FormField<Control>(form, "lblCompactKey");
+            var line = FormField<FlowStripLine>(form, "flowLine1");
+            Assert(OwnVisibleState(line) && line.Value.Bold == longest, label + ": o motivo da parada não apareceu sob a linha (" + line.Value + ")");
+            Assert(main.Text.IndexOf("…", StringComparison.Ordinal) > 0, label + ": o título coube inteiro, o caso não exerce o limite (\"" + main.Text + "\")");
             int limit = OwnVisibleState(key) ? key.Left : stop.Left;
             Assert(main.Right <= limit, label + ": título invade a tecla/botão (direita=" + main.Right + ", limite=" + limit + ")");
             Assert(pnlCompact.Controls.GetChildIndex(stop) < pnlCompact.Controls.GetChildIndex(main),
                 label + ": o botão de parar fica atrás do texto");
             CheckLayout(pnlCompact, label);
+            macro.Name = name;
+            slot0.GetType().GetField("EndedBadly").SetValue(slot0, false);
             InvokeForm(form, "ExitCompact", new Type[0]);
             slot0.GetType().GetField("Status").SetValue(slot0, "Pronto");
         }
@@ -4557,13 +4588,8 @@ namespace MacroTouch.Tests
             return rail != null && rail.IsOpen;
         }
 
-        // Opened over its siblings on purpose, but what is inside it is still
-        // checked: the card of a reaction over the map of a crowded flow.
-        private static bool LiesOver(Control c)
-        {
-            var card = c as ReactionCard;
-            return card != null && card.IsDrawer;
-        }
+        // Over its siblings on purpose, but what is inside it is still checked.
+        private static bool LiesOver(Control c) { return c is PageNotice; }
 
         private static string Describe(Control c)
         {
@@ -4751,7 +4777,7 @@ namespace MacroTouch.Tests
                     var chip = FormField<TextLabel>(form, "lblEmu");
                     Assert(!form.IsHandleCreated && !FormField<bool>(form, "_emuChecking"),
                         "a verificação começou antes de a janela poder receber a resposta");
-                    StringContains(chip.Text, "verificando", "o chip não começou no estado de espera do emulador");
+                    StringContains(chip.Text, "Procurando o BlueStacks", "o chip não começou no estado de espera do emulador");
                     form.Opacity = 0;
                     form.ShowInTaskbar = false;
                     form.Show();
@@ -4785,7 +4811,7 @@ namespace MacroTouch.Tests
                         new[] { typeof(bool), typeof(bool), typeof(int), typeof(int), typeof(string), typeof(string) },
                         true, true, 1280, 720, null, null);
                     var chip = FormField<TextLabel>(form, "lblEmu");
-                    Equal("BlueStacks · ADB ok", chip.Text, "o chip não recebeu a resposta inicial");
+                    Equal("BlueStacks aberto", chip.Text, "o chip não recebeu a resposta inicial");
                     chip.Text = ""; // Require a redraw from the saved answer.
                     var slot = FormField<Array>(form, "_slots").GetValue(0);
                     var macro = (Macro)slot.GetType().GetField("Macro").GetValue(slot);
@@ -4795,7 +4821,7 @@ namespace MacroTouch.Tests
                     try
                     {
                         InvokeForm(form, "UpdateTargetUi", new[] { typeof(bool) }, false);
-                        Equal("BlueStacks · ADB ok", chip.Text, "o chip não restaurou a última resposta enquanto o macro rodava");
+                        Equal("BlueStacks aberto", chip.Text, "o chip não restaurou a última resposta enquanto o macro rodava");
                         StringContains(FormField<ToolTip>(form, "_tips").GetToolTip(chip), "1280×720",
                             "o chip perdeu a última resolução durante a execução");
                     }

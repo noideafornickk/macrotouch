@@ -426,7 +426,7 @@ namespace MacroTouch.Tests
                     var status = typeof(MainForm).GetMethod("ApplyEmuStatus", flags, null,
                         new[] { typeof(bool), typeof(bool), typeof(int), typeof(int), typeof(string), typeof(string), typeof(string) }, null);
                     status.Invoke(form, new object[] { true, true, 1280, 720, null, null, "BlueStacks App Player 1" });
-                    Equal("BlueStacks · ADB ok", chip.Text, "a resposta não chegou ao chip do emulador");
+                    Equal("BlueStacks aberto", chip.Text, "a resposta não chegou ao chip do emulador");
                     string tip = tips.GetToolTip(chip);
                     StringContains(tip, "1280×720", "a dica do chip perdeu o tamanho");
                     StringContains(tip, "\"BlueStacks App Player 1\"", "a dica do chip não disse qual instância é usada");
@@ -503,7 +503,7 @@ namespace MacroTouch.Tests
                         Equal("Troque o item desta vaga depois de pará-la.", info.Text, "o relógio da rodada apagou o aviso na hora");
                         typeof(MainForm).GetField("_infoHeldUntil", flags).SetValue(form, DateTime.UtcNow.AddSeconds(-1));
                         InvokeForm(form, "ClockTick", none);
-                        StringContains(info.Text, "Ciclos:", "passado o momento, a linha da rodada não voltou");
+                        StringContains(info.Text, "Primeira volta · ", "passado o momento, a linha da rodada não voltou");
                     }
                     finally
                     {
