@@ -76,9 +76,14 @@ namespace MacroTouch.Tests
                 MainForm.ToFrontForTests = delegate(IntPtr w) { Front = w; };
                 MainForm.SheetForTests = delegate(RoundSheet sheet)
                 {
-                    Sheets.Add(sheet.TextsForTests);
                     Chosen.Add(sheet.MainChosen);
-                    return Answer != null ? Answer(sheet) : 2;
+                    // A callback may request a different choice on a repeat.
+                    int index = Sheets.Count;
+                    Sheets.Add(null);
+                    int requested = Answer != null ? Answer(sheet) : 2;
+                    string way = requested == 1 ? "Eu jogo" : requested == 2 ? "O macro joga" : "Cancelar";
+                    Sheets[index] = AnswerSheet36(sheet, way);
+                    return sheet.Choice;
                 };
                 Game = new QuietForm { ShowInTaskbar = false, Opacity = 0, Text = "Jogo de teste", ClientSize = new Size(640, 360), StartPosition = FormStartPosition.Manual };
                 Other = new QuietForm { ShowInTaskbar = false, Opacity = 0, Text = "Outra janela", ClientSize = new Size(200, 100) };
@@ -129,16 +134,14 @@ namespace MacroTouch.Tests
             var body = PageField<ScrollHost>(page, "_runBody");
             if (!body.Visible)
             {
-                // 3.5.15: the Como rodar tab (Configurar fluxo was its twin).
-                if (!PageField<bool>(page, "_detailsOpen")) ClickControl(PageField<IconButton>(page, "_detailsToggle"));
-                var tabs = PageField<TabStrip>(page, "_paneTabs");
-                Assert(tabs.Visible && tabs.Enabled, "a aba Como rodar não está acessível na página Fluxos");
-                ShowPaneTab3515(page, 0);
+                var setup = PageField<IconButton>(page, "_setup");
+                Assert(setup.Visible && setup.Enabled, "Ajustes não está disponível no cabeçalho");
+                ClickControl(setup);
                 PumpFor(30);
             }
             Assert(PageField<Card>(page, "_pane").Visible && body.Visible,
                 "Como rodar não abriu o painel");
-            Equal(FlowsPage.TabOf(0), PageField<TabStrip>(page, "_paneTabs").SelectedIndex, "Como rodar abriu a aba errada");
+            Assert(SettingsShown36(page), "os Ajustes não tomaram o painel");
             return body;
         }
 
@@ -202,18 +205,19 @@ namespace MacroTouch.Tests
                     // Como rodar exposes the recording command; the explanation
                     // and its limits are on the actual sheet it opens.
                     var record = FlowRunControl3511<IconButton>(page, "_paneRecord");
-                    Equal("Gravar uma rodada", record.Caption, "o painel confundiu gravar a rodada com regravar o macro");
+                    Equal("Fotografar uma rodada", record.Caption, "o painel confundiu gravar a rodada com regravar o macro");
                     var size = form.Size;
                     ClickControl(record);
                     Equal(1, rig.Sheets.Count, "Gravar uma rodada não abriu a folha");
                     string sheet = string.Join(" | ", rig.Sheets[0]);
-                    string lead = rig.Sheets[0][4];
-                    StringContains(lead, "fotografa o jogo", "a folha não disse o que a gravação faz");
+                    // 3.6: what it asks, then what each of its two answers does.
+                    string lead = rig.Sheets[0][2] + " | " + rig.Sheets[0][4] + " | " + rig.Sheets[0][6];
+                    StringContains(lead, "Fluxo da página: quem joga enquanto ele tira as fotos? | Nada é clicado. Você joga com a mão e ele só fotografa. | Principal 331 roda de verdade", "a folha não disse o que a gravação faz");
                     Assert(!lead.Contains("foto por segundo") && !lead.Contains(rig.S.RecordKey.Display()), "a descrição repetiu os limites/atalho da folha: " + lead);
                     StringContains(sheet, "Fluxo da página", "a folha não disse de qual fluxo é");
                     StringContains(sheet, "começa assim que você clicar", "com a contagem em 0, a folha não disse que começa no clique");
                     var take = ActiveTake(form);
-                    Assert(take != null, "a gravação não começou pela página: " + PageField<TextLabel>(page, "_msg").Text);
+                    Assert(take != null, "a gravação não começou pela página: " + page.MessageText);
                     Equal("fluxos", FormField<string>(form, "_page"), "a gravação passou pelo Controle");
                     Assert(!form.Visible, "a janela ficou à vista durante a gravação");
                     Assert(!FormField<bool>(form, "_compact"), "a janela virou a tira durante a gravação");
@@ -239,7 +243,7 @@ namespace MacroTouch.Tests
                     rig.Answer = null;
                     RoundRecorder.FreeSpaceForTests = null;
                     Assert(ActiveTake(form) == null && FormField<object>(form, "_pendingTake") == null, "com o disco quase cheio, a gravação começou");
-                    StringContains(PageField<TextLabel>(page, "_msg").Text, "A gravação não começou", "a recusa não foi dita na página");
+                    StringContains(page.MessageText, "As fotos não começaram", "a recusa não foi dita na página");
                     Assert(form.Visible, "a recusa escondeu a janela");
                     SlotHolds(form, rig.SlotPath, "recusa do disco");
 
@@ -264,15 +268,15 @@ namespace MacroTouch.Tests
                     Equal(pressed, rig.Presses, "cancelar na contagem deixou o principal clicar");
                     Equal(made, FlowRecording(rig.FlowPath), "cancelar na contagem mexeu na gravação do fluxo");
                     // Said once the last photos are written (a moment after the take ends).
-                    PumpUntil(delegate { return PageField<TextLabel>(page, "_msg").Text.Contains("Cancelada antes de começar"); }, 5000);
-                    StringContains(PageField<TextLabel>(page, "_msg").Text, "Cancelada antes de começar", "a página não disse que nada foi gravado");
+                    PumpUntil(delegate { return page.MessageText.Contains("Cancelada antes de começar"); }, 5000);
+                    StringContains(page.MessageText, "Cancelada antes de começar: nenhuma foto foi guardada; as fotos de antes continuam no fluxo.", "a página não disse que nada foi gravado");
                     SlotHolds(form, rig.SlotPath, "contagem cancelada");
 
                     // The sheet failing to open: said on the page, nothing started, the slot as it was.
                     rig.Answer = delegate { throw new InvalidOperationException("folha quebrada (teste)"); };
                     ClickControl(FlowRunControl3511<IconButton>(page, "_paneRecord"));
                     rig.Answer = null;
-                    StringContains(PageField<TextLabel>(page, "_msg").Text, "Não consegui abrir", "a folha que não abriu não foi dita na página");
+                    StringContains(page.MessageText, "Não consegui abrir", "a folha que não abriu não foi dita na página");
                     Assert(ActiveTake(form) == null && FormField<object>(form, "_pendingTake") == null, "a folha que não abriu começou uma gravação");
                     SlotHolds(form, rig.SlotPath, "folha que não abriu");
                     form.Hide();
@@ -284,8 +288,8 @@ namespace MacroTouch.Tests
         // Stopped by itself (the first click never reached the game: another
         // window under the point): the window says why and which step, the
         // recording before stays in the flow until the person chooses;
-        // closed without choosing, the new one goes; "Ficar com esta" keeps
-        // it; a reaction made on it keeps it; "Gravar outra rodada" opens the sheet
+        // closed without choosing, the new one goes; "Ficar com estas" keeps
+        // it; a reaction made on it keeps it; "Fotografar outra rodada" opens the sheet
         // with the same answer; with none before, it goes with the flow at once.
         private static void TestTakeStoppedByItself()
         {
@@ -356,28 +360,28 @@ namespace MacroTouch.Tests
                     Assert(pending, "a gravação que parou sozinha não esperou a escolha");
                     StringContains(banner, "Parou sozinha em 0:0", "a janela não disse que parou sozinha");
                     StringContains(banner, "Passo 1", "a janela não disse em que passo parou");
-                    StringContains(banner, "continua no fluxo até você escolher", "a janela não disse que a de antes fica");
+                    StringContains(banner, "continuam no fluxo até você escolher", "a janela não disse que a de antes fica");
                     Assert(keepShown, "a janela não ofereceu Ficar com esta");
                     Equal(old.Id, FlowRecording(rig.FlowPath), "a que parou sozinha tomou o lugar da de antes");
                     Assert(!RoundRecordings.Exists(newId), "fechada sem escolher, a que parou sozinha ficou");
                     Assert(RoundRecordings.Exists(old.Id), "a gravação de antes sumiu");
-                    StringContains(PageField<TextLabel>(page, "_msg").Text, "descartada", "a página não disse que a que parou sozinha foi descartada");
+                    StringContains(page.MessageText, "As fotos da rodada que parou sozinha foram descartadas. As de antes continuam no fluxo.", "a página não disse que a que parou sozinha foi descartada");
                     var log = flowLog();
                     StringContains(log, "fluxo parou: Parado: alvo mudou · Passo 1", "o relatório do dia não disse em que passo o fluxo parou");
-                    StringContains(log, "a de antes fica até a escolha", "o fim da gravação não foi para o relatório do fluxo");
+                    StringContains(log, "as de antes ficam até a escolha", "o fim da gravação não foi para o relatório do fluxo");
 
-                    // "Ficar com esta": in the flow's place; the one before goes.
+                    // "Ficar com estas": in the flow's place; the one before goes.
                     string after = "";
                     bool keptShown = true;
                     act = delegate(RecordingViewer v) { v.Keep(); after = v.BannerText; keptShown = v.KeepShown; return null; };
                     Assert(record(), "a segunda gravação que parou sozinha não abriu a janela");
                     Equal(newId, FlowRecording(rig.FlowPath), "Ficar com esta não pôs a gravação no fluxo");
                     Assert(!RoundRecordings.Exists(old.Id), "Ficar com esta deixou a gravação de antes");
-                    StringContains(after, "Você ficou com esta gravação", "a janela não disse que ficou com esta");
+                    StringContains(after, "Você ficou com estas fotos", "a janela não disse que ficou com esta");
                     // Not "apagada": another flow may still use the one before (it is kept then).
-                    StringContains(after, "a de antes saiu do fluxo", "a janela afirmou mais do que fez com a gravação de antes");
+                    StringContains(after, "as de antes saíram do fluxo", "a janela afirmou mais do que fez com a gravação de antes");
                     Assert(!keptShown, "depois de escolher, Ficar com esta continuou lá");
-                    StringContains(flowLog(), "a que parou sozinha ficou no lugar da de antes", "Ficar com esta não foi para o relatório do fluxo");
+                    StringContains(flowLog(), "as da rodada que parou sozinha ficaram no lugar das de antes", "Ficar com esta não foi para o relatório do fluxo");
                     string keptId = newId;
 
                     // A reaction made on it keeps it too.
@@ -401,7 +405,7 @@ namespace MacroTouch.Tests
                     Equal(newId, saved.Reactions[saved.Reactions.Count - 1].SourceRecording, "a reação não disse de que gravação veio");
                     keptId = newId;
 
-                    // "Gravar outra rodada": this one goes, and the sheet comes with the same answer.
+                    // "Fotografar outra rodada": this one goes, and the sheet comes with the same answer.
                     bool mainChosen = false;
                     rig.Sheets.Clear();
                     rig.Answer = delegate(RoundSheet sheet)
@@ -434,7 +438,7 @@ namespace MacroTouch.Tests
                     finally { throwOut = false; }
                     Assert(!RoundRecordings.Exists(newId), "a janela não abriu e a que parou sozinha ficou em Gravações");
                     Equal(keptId, FlowRecording(rig.FlowPath), "a janela não abriu e a gravação do fluxo mudou");
-                    StringContains(PageField<TextLabel>(page, "_msg").Text, "A gravação que parou sozinha foi descartada", "a janela não abriu e a página não disse que a que parou sozinha foi descartada");
+                    StringContains(page.MessageText, "As fotos da rodada que parou sozinha foram descartadas", "a janela não abriu e a página não disse que a que parou sozinha foi descartada");
 
                     // With none before: it goes with the flow at once, and says why it stopped.
                     act = null;
@@ -451,7 +455,7 @@ namespace MacroTouch.Tests
             finally { rig.Dispose(); }
         }
 
-        // The recording's window: "Gravar outra rodada" there; the play and record
+        // The recording's window: "Fotografar outra rodada" there; the play and record
         // keys pressed with it open start nothing and say why, over the
         // photo; in the game, with it open, the keys are heard (to say so),
         // and back in it they are let go (a name can be typed).
@@ -487,13 +491,13 @@ namespace MacroTouch.Tests
                         try
                         {
                             var againButton = ViewerField<IconButton>(v, "_again");
-                            again = v.AgainShown && againButton.Visible && againButton.Caption == "Gravar outra rodada";
+                            again = v.AgainShown && againButton.Visible && againButton.Caption == "Fotografar outra rodada";
                             CallHidden(form, "WndProc", Message.Create(form.Handle, Native.WM_HOTKEY, (IntPtr)HotkeyManager.IdPlay, IntPtr.Zero));
                             playToast = v.ToastText;
                             running = (bool)Slot(form, 0).GetType().GetField("Running").GetValue(Slot(form, 0)) || ActiveTake(form) != null;
                             CallHidden(form, "WndProc", Message.Create(form.Handle, Native.WM_HOTKEY, (IntPtr)HotkeyManager.IdRecord, IntPtr.Zero));
                             recordToast = v.ToastText;
-                            // In the cut, "Gravar outra rodada" is not on the window: the words say to finish first.
+                            // In the cut, "Fotografar outra rodada" is not on the window: the words say to finish first.
                             v.StartCut();
                             CallHidden(form, "WndProc", Message.Create(form.Handle, Native.WM_HOTKEY, (IntPtr)HotkeyManager.IdRecord, IntPtr.Zero));
                             cutToast = v.ToastText;
@@ -512,14 +516,14 @@ namespace MacroTouch.Tests
                     ((IPageHost)form).OpenRecording(rig.FlowPath, null);
                     if (inWindow != null) throw new Exception("na janela da gravação: " + inWindow.Message, inWindow);
                     Assert(again, "a janela da gravação não tem Gravar outra rodada");
-                    StringContains(playToast, "está suspenso enquanto esta janela estiver aberta", "a tecla de rodar com a janela aberta não avisou");
+                    StringContains(playToast, "não funciona com esta janela aberta", "a tecla de rodar com a janela aberta não avisou");
                     Assert(!running, "a tecla de rodar começou algo por trás da janela da gravação");
-                    StringContains(recordToast, "não grava com esta janela aberta", "a tecla de gravar com a janela aberta não avisou");
-                    StringContains(recordToast, "use Gravar outra rodada", "a tecla de gravar não disse onde gravar outra rodada");
+                    StringContains(recordToast, "não fotografa com esta janela aberta", "a tecla de gravar com a janela aberta não avisou");
+                    StringContains(recordToast, "use Fotografar outra rodada", "a tecla de gravar não disse onde gravar outra rodada");
                     StringContains(cutToast, "termine ou cancele o que está fazendo aqui", "no recorte, a tecla de gravar mandou para um Gravar outra rodada que não está na janela");
                     Assert(browseAgain, "Cancelar não voltou à gravação (a prova seguinte não valeria)");
-                    Assert(!playToast.Contains("Feche a gravação para rodar o fluxo"), "a tecla de rodar prometeu rodar o fluxo, que não está mais na vaga: " + playToast);
-                    StringContains(playToast, "use Rodar fluxo na página Fluxos", "a tecla de rodar não indicou onde iniciar o fluxo");
+                    Assert(!playToast.Contains("para rodar o fluxo"), "a tecla de rodar prometeu rodar o fluxo, que não está mais na vaga: " + playToast);
+                    StringContains(playToast, "use Rodar, em Fluxos", "a tecla de rodar não indicou onde iniciar o fluxo");
                     Assert(heard, "no jogo, com a janela da gravação aberta, as teclas ficaram soltas (o aviso nunca viria)");
                     Assert(letGo, "de volta à janela da gravação, as teclas continuaram presas (um nome não poderia ser digitado)");
                     Equal(1, rig.Sheets.Count, "Gravar outra rodada da janela não abriu a folha");
@@ -551,17 +555,18 @@ namespace MacroTouch.Tests
                         return (SheetInfo)InvokeForm(form, "RecordSheet", new[] { typeof(Flow), typeof(Macro), typeof(RoundRecording) }, flow, main, prior);
                     };
                     var info = recordInfo(null);
-                    Equal("Gravar uma rodada", info.Title, "o título da folha de gravar");
+                    Equal("Fotografar uma rodada", info.Title, "o título da folha de gravar");
                     Assert(info.Replace == null, "sem gravação no fluxo, a folha falou de trocar uma");
-                    StringContains(string.Join(" | ", info.Facts.ConvertAll(x => x[1]).ToArray()), "Até 1 foto por segundo | Só a janela do Jogo de teste | Até 20 minutos | Fica neste PC",
-                                   "os fatos da folha de gravar");
+                    StringContains(string.Join(" | ", info.Facts.ConvertAll(x => x[1] + ": " + x[2]).ToArray()),
+                                   "Até 1 foto por segundo: Só quando a tela muda, por até 20 minutos | Só a janela do Jogo de teste: Fica neste computador", "os fatos da folha de gravar");
+                    Assert(!info.MainChosen, "a primeira folha de gravar não abriu em Eu jogo");   // 3.6: nothing is clicked
                     StringContains(info.MainNote, "começa assim que você clicar", "com a contagem em 0, a nota da folha");
                     FormField<Settings>(form, "_settings").CountdownSec = 4;
                     StringContains(recordInfo(null).MainNote, "4 s depois do clique", "com a contagem em 4, a nota da folha");
                     var before = MakeRecordingAt(DateTime.Now.AddMinutes(-3), 12);
-                    StringContains(recordInfo(before).Replace ?? "", "Este fluxo já tem uma gravação", "com gravação, a folha não disse que a troca");
-                    var rehearsal = (SheetInfo)InvokeForm(form, "RehearsalSheet", new[] { typeof(Flow), typeof(Macro) }, flow, main);
-                    Equal("Ensaiar no jogo", rehearsal.Title, "o título da folha do ensaio");
+                    StringContains(recordInfo(before).Replace ?? "", "Este fluxo já tem fotos, de ", "com gravação, a folha não disse que a troca");
+                    var rehearsal = (SheetInfo)InvokeForm(form, "RehearsalSheet", new[] { typeof(Flow), typeof(Macro), typeof(bool?) }, flow, main, null);
+                    Equal("Testar no jogo", rehearsal.Title, "o título da folha do ensaio");
                     Equal(rig.S.PlayKey.Display(), rehearsal.StopKey, "a folha do ensaio não disse a tecla que para o ensaio");
                     StringContains(string.Join(" | ", rehearsal.Facts.ConvertAll(x => x[1]).ToArray()), "Pergunta na 1ª vez", "os fatos da folha do ensaio");
 
@@ -571,12 +576,12 @@ namespace MacroTouch.Tests
                             sheet.Show();
                             PumpFor(80);
                             CheckLayout(sheet, "folha " + one.Title);
-                            Equal(one.FlowName, sheet.FlowTitle, "o cartão do fluxo na folha não disse de qual fluxo é");
+                            Assert(sheet.AskText.StartsWith(one.FlowName + ": "), "a folha não disse de qual fluxo é: " + sheet.AskText);
                             if (!string.IsNullOrEmpty(one.Replace))
                             {
                                 Control replaceNote = null;
                                 foreach (var c in Tree(sheet))
-                                    if (c.GetType().Name == "SheetNote" && (string)c.GetType().GetField("Body").GetValue(c) == one.Replace) replaceNote = c;
+                                    if (c is NoteBox && c.Text == one.Replace) replaceNote = c;
                                 Assert(replaceNote != null && replaceNote.Visible && replaceNote.Height >= replaceNote.LogicalToDeviceUnits(30),
                                        "a folha não mostrou que a gravação nova toma o lugar da de antes");
                             }
@@ -586,17 +591,20 @@ namespace MacroTouch.Tests
                             {
                                 string kind = c.GetType().Name;
                                 if (kind == "SheetOption" || kind == "IconButton") { if (c.TabStop) stops++; }
-                                else if (kind == "FlowBadge" || kind == "SheetFact" || kind == "SheetNote" || kind == "SheetFoot" || kind == "Divider")
+                                else if (kind == "SheetFact" || kind == "NoteBox" || kind == "DetailLine" || kind == "SheetFoot")
                                     Assert(!c.TabStop, "Tab para em \"" + kind + "\", que só mostra (o foco some)");
                             }
                             Assert(stops >= 4, "os cartões e os botões da folha não pegam o Tab (a prova não valeria)");
-                            Assert(sheet.MainChosen, "a folha não abriu com o principal jogando");
+                            Equal(one.MainChosen, sheet.MainChosen, "a folha não abriu com a escolha pedida");
                             var cards = new List<Control>();
                             foreach (var c in Tree(sheet)) if (c.GetType().Name == "SheetOption") cards.Add(c);
                             Equal(2, cards.Count, "a folha não tem os dois cartões");
-                            CallHidden(cards[0], "OnKeyDown", new KeyEventArgs(Keys.Right));
-                            Assert(!sheet.MainChosen, "→ não escolheu Eu jogo");
-                            CallHidden(cards[1], "OnKeyDown", new KeyEventArgs(Keys.Enter));
+                            var mine = cards.Find(x => ((RoundSheet.SheetOption)x).Title == "Eu jogo");
+                            CallHidden(mine, "OnKeyDown", new KeyEventArgs(Keys.Right));
+                            Assert(sheet.MainChosen, "→ não escolheu O macro joga");
+                            CallHidden(cards.Find(x => x != mine), "OnKeyDown", new KeyEventArgs(Keys.Left));
+                            Assert(!sheet.MainChosen, "← não escolheu Eu jogo");
+                            CallHidden(mine, "OnKeyDown", new KeyEventArgs(Keys.Enter));
                             Assert(!sheet.IsDisposed && sheet.Choice == -1, "Enter num cartão começou a gravação");
                             IconButton start = null;
                             foreach (var c in Tree(sheet)) { var b = c as IconButton; if (b != null && b.Caption == one.StartCaption) start = b; }

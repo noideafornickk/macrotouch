@@ -19,45 +19,21 @@ namespace MacroTouch.Tests
 
         // Every page: its content starts and ends at the same distance from
         // the two edges. Called from the layout test, at 100% and at 125%.
+        // (3.6: a flow's name starts a little inside its button: the name is
+        // what lines up with the rest.)
         private static void CheckPageMargins(ScrollHost page, string label)
         {
             int left = int.MaxValue, right = int.MinValue;
             foreach (Control c in page.Content.Controls)
             {
                 if (!OwnVisibleState(c) || c.Width <= 0) continue;
-                left = Math.Min(left, c.Left);
+                left = Math.Min(left, c is FlowTitle ? c.Left + page.LogicalToDeviceUnits(4) : c.Left);
                 right = Math.Max(right, c.Right);
             }
             Assert(left != int.MaxValue, label + ": a página não tem conteúdo visível");
             int rightMargin = page.Content.ClientSize.Width - right;
             Assert(Math.Abs(left - rightMargin) <= 1,
                 label + ": margem esquerda " + left + " px, direita " + rightMargin + " px");
-        }
-
-        // Renomear is alone on its line: the whole column, like Usar este macro.
-        private static void TestRenameIsFullWidth()
-        {
-            ResetFormState();
-            MacroLibrary.Ensure();
-            MacroLibrary.Save(StepsMacro("Renomeável", "desktop"), "renomeavel");
-            try
-            {
-                using (var form = new MainForm())
-                {
-                    form.Opacity = 0;
-                    form.Show();
-                    PumpFor(150);
-                    GoTo(form, "biblioteca");
-                    var page = PageOf(form, "biblioteca");
-                    var rename = (Control)PageField(page, "_rename");
-                    var use = (Control)PageField(page, "_use");
-                    Assert(OwnVisibleState(rename) && OwnVisibleState(use), "Renomear ou Usar não apareceu");
-                    Equal(use.Left, rename.Left, "Renomear não começa com a coluna");
-                    Equal(use.Width, rename.Width, "Renomear não ocupa a coluna inteira");
-                    form.Hide();
-                }
-            }
-            finally { ResetFormState(); }
         }
 
         // Aparência inside its cards, now as wide as the page: the four styles
@@ -124,6 +100,7 @@ namespace MacroTouch.Tests
                     form.Show();
                     PumpFor(150);
                     var info = FormField<TextLabel>(form, "lblInfo");
+                    var how = FormField<TextLabel>(form, "lblHow");   // 3.6: in its place while it has nothing to say
                     var sub = FormField<SubLine>(form, "lblSub");
                     var chip = FormField<Control>(form, "lblEmu");
                     Equal(bound, SelectedPath(form), "o macro do settings não abriu na vaga");
@@ -132,8 +109,10 @@ namespace MacroTouch.Tests
                     Action<string> saysOnce = delegate(string when)
                     {
                         Assert(title.Text.Length > 0, when + ": o cartão ficou sem nome (a sonda não provaria nada)");
-                        Assert(info.Text.IndexOf(title.Text, StringComparison.OrdinalIgnoreCase) < 0 && info.Text.IndexOf("passos", StringComparison.Ordinal) < 0,
-                            when + ", a linha do status repetiu o que o cartão já diz: " + info.Text);
+                        string under = info.Text + how.Text;
+                        Assert(under.Length > 0, when + ": nada sob o status (a sonda não provaria nada)");
+                        Assert(under.IndexOf(title.Text, StringComparison.OrdinalIgnoreCase) < 0 && under.IndexOf("passos", StringComparison.Ordinal) < 0,
+                            when + ", a linha do status repetiu o que o cartão já diz: " + under);
                     };
                     saysOnce("ao abrir");
                     Assert(InvokeForm(form, "IconOf", new[] { typeof(Macro) }, SlotMacro(form, 0)) != null, "o jogo de teste ficou sem ícone (a sonda não provaria nada)");
@@ -212,16 +191,16 @@ namespace MacroTouch.Tests
                     StringContains(((Control)descs[row("rowMode")]).Text, "mouse de verdade", "a ajuda do Modo não fala do modo escolhido");
 
                     var loop = FormField<Segmented>(form, "segLoop");
-                    loop.SelectedIndex = 1;   // Tempo: the minutes appear, under the choice
+                    loop.SelectedIndex = 1;   // Por um tempo: the minutes appear, under the choice
                     var minutes = FormField<Control>(form, "stpLoop");
-                    Assert(OwnVisibleState(minutes) && minutes.Top >= loop.Bottom && minutes.Left == loop.Left, "os minutos do Tempo não ficaram embaixo da escolha");
-                    StringContains(((Control)descs[row("rowLoop")]).Text, "minutos", "a ajuda do Repetir não acompanhou o Tempo");
-                    Assert(((Control)descs[row("rowLoop")]).Top >= minutes.Bottom, "a ajuda do Repetir ficou por cima dos minutos");
+                    Assert(OwnVisibleState(minutes) && minutes.Top >= loop.Bottom && minutes.Left == loop.Left, "os minutos de Por um tempo não ficaram embaixo da escolha");
+                    StringContains(((Control)descs[row("rowLoop")]).Text, "minutos", "a ajuda de Até quando não acompanhou Por um tempo");
+                    Assert(((Control)descs[row("rowLoop")]).Top >= minutes.Bottom, "a ajuda de Até quando ficou por cima dos minutos");
                     loop.SelectedIndex = 0;
 
                     FormField<Segmented>(form, "segWhere").SelectedIndex = 2;   // Autoclique
                     check(new[] { "rowMode", "rowInterval", "rowButton" });
-                    StringContains(((Control)descs[row("rowMode")]).Text, "botão", "a ajuda do Modo não acompanhou o Autoclique");
+                    StringContains(((Control)descs[row("rowMode")]).Text, "Repete um clique", "a ajuda do Modo não acompanhou o Autoclique");
                     form.Hide();
                 }
             }

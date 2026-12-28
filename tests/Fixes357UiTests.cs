@@ -9,8 +9,8 @@ namespace MacroTouch.Tests
     {
         private static void RunFixes357UiTests()
         {
-            Run("3.5.7 fluxo sem principal: Modo troca o macro vazio e o destino da gravação; Autoclique não entra", TestEmptyFlowMode357);
-            Run("3.5.7 Depois: Nada mantém a etapa, Passa para uma espera muda; sem clique e sem saída avisa", TestReactionWords357);
+            Run("3.5.7 fluxo sem o primeiro macro: Modo troca o macro vazio e o destino da gravação; Autoclique não entra", TestEmptyFlowMode357);
+            Run("3.5.7 Depois: Fica mantém a etapa, só esperar a próxima tela sai dela; sem clique e sem saída avisa", TestReactionWords357);
             Run("3.5.7 faixa menor: cabe a tecla e as notas em 100, 125 e 150 por cento", TestCompactTakeBar357);
         }
 
@@ -71,7 +71,7 @@ namespace MacroTouch.Tests
                     var fresh = (Macro)Slot(form, 1).GetType().GetField("Macro").GetValue(Slot(form, 1));
                     Assert(form.FlowRecordActive && !target.Desktop && fresh.Target == "emulator" && mode.SelectedIndex == 0,
                            "a troca incompatível roubou o mouse da outra vaga");
-                    StringContains(FormField<TextLabel>(form, "lblInfo").Text, "A outra vaga já controla o mouse",
+                    StringContains(FormField<TextLabel>(form, "lblInfo").Text, "O outro lado já usa o mouse. Aqui, escolha Emulador.",
                                    "a recusa da troca não explicou o conflito");
                     InvokeForm(form, "BackToFlow", new Type[0]);
                 });
@@ -85,20 +85,20 @@ namespace MacroTouch.Tests
             var place = new ReactionPlace { Here = "Portal 2" };
             int selected;
             var choices = ReactionCard.ThenOptions(r, place, out selected);
-            Equal("continue", choices[0].Key, "a escolha Nada mudou a semântica do arquivo");
-            Equal("Continuar com o Portal 2", choices[0].Value, "Nada não diz qual etapa fica");
-            Equal("Passa para uma espera ▶", choices.Find(x => x.Key == "watch").Value,
+            Equal("continue", choices[0].Key, "a escolha Fica mudou a semântica do arquivo");
+            Equal("Fica · o macro segue de onde parou", choices[0].Value, "Fica não diz que a etapa continua");
+            Equal("Avança · só esperar a próxima tela", choices.Find(x => x.Key == "watch").Value,
                   "a espera nova ainda parece continuar na etapa atual");
-            Equal("continuar com o Portal 2", ReactionCard.ThenShort(r, place), "a linha do cartão não acompanha o Depois");
+            Equal("fica · o macro segue de onde parou", ReactionCard.ThenShort(r, place), "a linha do cartão não acompanha o Depois");
 
             var noAction = Reaction35("Sem ação", "continue");
-            StringContains(ReactionCard.SayFor(noAction, place, false), "não clica nem muda de caminho",   // 3.5.15 (I4): "caminho"
+            StringContains(ReactionCard.SayFor(noAction, place, false), "nada muda: ela não clica nem troca de etapa.",
                            "sem ação e sem mudança de etapa não avisou");
             var emptyWatch = Reaction35("Espera vazia", "switch");
             emptyWatch.Next = new FlowNode { Kind = "watch" };
             place.NextWatch = true;
             place.NextReactions = 0;
-            StringContains(ReactionCard.SayFor(emptyWatch, place, false), "se chegar lá, o fluxo fica parado",
+            StringContains(ReactionCard.SayFor(emptyWatch, place, false), "Espera a próxima tela, que ainda falta mostrar.",
                            "a espera sem reação não avisou que prende o fluxo");
         }
 

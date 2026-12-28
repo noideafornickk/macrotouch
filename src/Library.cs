@@ -34,10 +34,10 @@ namespace MacroTouch
         // them under the flow. Null for a macro.
         public List<string> FlowMacros;
         public int Reactions;
+        public int Stages;
         // Optional, local-only organization metadata; legacy files stay visible.
         public string OriginFlowPath = "";
         public bool VisibleInMacros = true;
-        public string DisplaySummary = ""; // contextual row in a flow's contents, not persisted
 
         // An old recording on screen pixels: it only hits with the window
         // where it was when recorded.
@@ -56,7 +56,6 @@ namespace MacroTouch
         // "Roblox · 5 passos · ontem", the line under the name.
         public string Summary()
         {
-            if (!string.IsNullOrEmpty(DisplaySummary)) return DisplaySummary;
             if (Broken) return "arquivo ilegível";
             return WhereLabel + " · " + ContentLabel() + " · " + WhenLabel();
         }
@@ -325,7 +324,7 @@ namespace MacroTouch
             return full;
         }
 
-        // What Remover and Regravar set aside, newest first.
+        // What the Lixeira and Gravar de novo set aside, newest first.
         public static List<LibraryEntry> Trashed()
         {
             List<LibraryEntry> list;
@@ -362,6 +361,19 @@ namespace MacroTouch
             return true;
         }
 
+        // A display name alone cannot reclaim another macro's missing path.
+        // Only Trash and BackupCopy append suffixes to the original filename.
+        internal static bool MatchesTrashOrigin(string path, string name)
+        {
+            string original = Sanitize(name);
+            string file = Path.GetFileNameWithoutExtension(path);
+            if (string.IsNullOrEmpty(file) || !file.StartsWith(original, StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (file.Length == original.Length) return true;
+            return System.Text.RegularExpressions.Regex.IsMatch(file.Substring(original.Length),
+                @"\A (?:\d{4}-\d{2}-\d{2} \d{6}|\(antes de regravar \d{2}-\d{2} \d{2}h\d{2}m\d{2}\.\d{3}(?: [0-9a-f]{8})?\))\z");
+        }
+
         // Back into the list under its own name, numbered if the name is
         // taken again by now. Returns the new path, or null.
         public static string Restore(string trashPath)
@@ -373,7 +385,10 @@ namespace MacroTouch
                 var m = Macro.Load(safe);
                 if (m == null) return null;
                 var stem = string.IsNullOrEmpty(m.Name) ? Path.GetFileNameWithoutExtension(safe) : m.Name;
-                var made = Save(m, stem);
+                // Only restoring the original name can reconnect a flow to a
+                // missing dependency. A numbered fallback is a fresh name.
+                var made = MatchesTrashOrigin(safe, stem) && !File.Exists(PathFor(stem))
+                    ? SaveAtName(m, Sanitize(stem)) : Save(m, stem);
                 AutomationCatalog.CopyMacroClassification(safe, made);
                 // Back in the library already: a copy the Lixeira cannot let go
                 // of (held) stays there, and the restore still counts. It used
@@ -469,7 +484,9 @@ namespace MacroTouch
         // gets a number, the way Windows does it.
         public static string UniqueName(string name, string ignorePath)
         {
-            return UniqueName(name, ignorePath, null);
+            var reserved = FlowLibrary.ReferencedMacros(FlowLibrary.Dir);
+            if (!string.IsNullOrEmpty(ignorePath)) reserved.Remove(Path.GetFileName(ignorePath));
+            return UniqueName(name, ignorePath, reserved);
         }
 
         private static string UniqueName(string name, string ignorePath, HashSet<string> reserved)
@@ -512,9 +529,9 @@ namespace MacroTouch
         public static string Suggest(Macro m)
         {
             if (m != null && m.IsAutoClick)
-                return UniqueName(m.IsBound ? "Autoclique " + m.AppName : "Autoclique", null);
+                return m.IsBound ? "Autoclique " + m.AppName : "Autoclique";
             var stem = m != null && m.IsDesktop ? "Tela do PC" : "Emulador";
-            return UniqueName(stem + " " + DateTime.Now.ToString("dd-MM HH'h'mm"), null);
+            return stem + " " + DateTime.Now.ToString("dd-MM HH'h'mm");
         }
 
         // A snapshot under a new name; the original stays where it is.
@@ -562,18 +579,23 @@ namespace MacroTouch
 
         public static string Save(Macro m, string name)
         {
-            return Save(m, name, null);
+            return Save(m, name, FlowLibrary.ReferencedMacros(FlowLibrary.Dir));
         }
 
         internal static string SaveImported(Macro m, string name, HashSet<string> reserved = null)
         {
-            return Save(m, name, reserved ?? FlowLibrary.ReferencedMacros(FlowLibrary.Dir));
+            return reserved == null ? Save(m, name) : Save(m, name, reserved);
         }
 
         private static string Save(Macro m, string name, HashSet<string> reserved)
         {
+            return SaveAtName(m, UniqueName(name, null, reserved));
+        }
+
+        private static string SaveAtName(Macro m, string name)
+        {
             Ensure();
-            m.Name = UniqueName(name, null, reserved);
+            m.Name = name;
             var path = RequireLibraryPath(PathFor(m.Name));
             AutomationCatalog.ForgetFreshName(path);
             m.SaveNew(path);
@@ -680,7 +702,7 @@ namespace MacroTouch
         }
 
         // Keeps the previous take before a re-record writes over it, so
-        // "Regravar" on the wrong macro costs a trip to Lixeira, not the
+        // "Gravar de novo" on the wrong macro costs a trip to Lixeira, not the
         // recording.
         public static bool BackupCopy(string path)
         {

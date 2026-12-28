@@ -55,7 +55,7 @@ namespace MacroTouch.Tests
                 Assert(FlowsPage.MainClash(flow, main) == null, "um gatilho sem clique fez o seletor verificar o ramo inacessível");
                 entry.Act = "none";
                 child.Off = true;
-                StringContains(FlowsPage.MainClash(flow, main), "ramificação", "o macro incompatível de destino sumiu da checagem");
+                StringContains(FlowsPage.MainClash(flow, main), "etapa", "o macro incompatível de destino sumiu da checagem");
                 entry.Next.Kind = "watch";
                 entry.Next.Macro = "";
                 Assert(FlowsPage.MainClash(flow, main) == null, "a resposta desligada ainda impediu a troca");
@@ -77,25 +77,25 @@ namespace MacroTouch.Tests
             string before = local.Signature();
             Assert(FlowDiagnostics.Describe(flow, local.Id, "").Contains("Falta uma imagem"), "sem imagem não informou a falta");
             Assert(!FlowDiagnostics.Describe(flow, local.Id, "").Contains("Vale"), "reação incompleta pareceu observável");
-            Assert(FlowDiagnostics.Describe(flow, local.Id, branch.Next.Id).Contains("de outra caixa"), "reação local virou geral");   // 3.5.15 (I4): "caixa"
+            Assert(FlowDiagnostics.Describe(flow, local.Id, branch.Next.Id).Contains("de outra etapa"), "reação local virou geral");
             Assert(FlowDiagnostics.Describe(flow, global.Id, global.Next.Id).Contains("ela mesma abriu"), "geral valeu na própria ramificação");
             branch.Next.SkipGlobals.Add(global.Id);
             int disabled;
             var scope = FlowScope.In(flow, branch.Next.Id, false, out disabled);
             Assert(disabled == 1 && scope.Count == 1 && scope[0] == child, "a etapa ignorou a suspensão da reação geral");
             Assert(!FlowScope.In(flow, global.Next.Id, false).Contains(global), "a reação geral entrou no próprio ramo");
-            Assert(FlowDiagnostics.Describe(flow, null, branch.Next.Id).Contains("gatilho anterior está incompleto"),
+            Assert(FlowDiagnostics.Describe(flow, null, branch.Next.Id).Contains("leva a esta etapa está incompleta"),
                    "o diagnóstico descreveu uma espera que não pode ser alcançada");
-            Assert(FlowDiagnostics.Describe(flow, global.Id, branch.Next.Id).Contains("desligada na caixa"), "exclusão no nó não foi respeitada");   // 3.5.15: the Também olha switch's word
+            Assert(FlowDiagnostics.Describe(flow, global.Id, branch.Next.Id).Contains("desligada nesta etapa"), "exclusão no nó não foi respeitada");
             branch.Off = true;
-            Assert(FlowDiagnostics.Describe(flow, null, branch.Next.Id).Contains("ramificação desativada"),
+            Assert(FlowDiagnostics.Describe(flow, null, branch.Next.Id).Contains("leva a esta etapa está desligada"),
                 "a etapa de entrada desligada foi anunciada como ativa");
-            Assert(FlowDiagnostics.Describe(flow, child.Id, branch.Next.Id).Contains("ramificação desativada"), "filha de desligada pareceu alcançável");
+            Assert(FlowDiagnostics.Describe(flow, child.Id, branch.Next.Id).Contains("leva a esta etapa está desligada"), "filha de desligada pareceu alcançável");
             branch.Off = false;
-            Assert(FlowDiagnostics.Describe(flow, child.Id, branch.Next.Id).Contains("gatilho anterior está incompleto"), "filha de pai sem imagem pareceu elegível");
+            Assert(FlowDiagnostics.Describe(flow, child.Id, branch.Next.Id).Contains("leva a esta etapa está incompleta"), "filha de pai sem imagem pareceu elegível");
             branch.Images.Add(new ReactionImage());
             branch.Act = "clicks";
-            Assert(FlowDiagnostics.Describe(flow, child.Id, branch.Next.Id).Contains("gatilho anterior está incompleto"), "filha de pai sem clique pareceu elegível");
+            Assert(FlowDiagnostics.Describe(flow, child.Id, branch.Next.Id).Contains("leva a esta etapa está incompleta"), "filha de pai sem clique pareceu elegível");
             branch.Act = "macro";
             branch.Macro = "";
             child.StallAfterMinutes = 1;
@@ -107,18 +107,18 @@ namespace MacroTouch.Tests
             Assert(flow.ActiveGuardUsed, "a proteção não voltou ao reativar a entrada");
             branch.Act = "macro";
             child.StallAfterMinutes = 0;
-            Assert(FlowDiagnostics.Describe(flow, child.Id, branch.Next.Id).Contains("gatilho anterior está incompleto"), "filha de pai sem macro pareceu elegível");
+            Assert(FlowDiagnostics.Describe(flow, child.Id, branch.Next.Id).Contains("leva a esta etapa está incompleta"), "filha de pai sem macro pareceu elegível");
             Equal(0, flow.Line(true).NumberOf(branch), "entrada sem macro de resposta recebeu número");
             branch.Act = "none";
             Equal(1, flow.Line(true).NumberOf(branch), "completar a entrada não restaurou a etapa");
-            Assert(FlowDiagnostics.Describe(flow, null, branch.Next.Id).Contains("Aguarda uma reação"),
+            Assert(FlowDiagnostics.Describe(flow, null, branch.Next.Id).Contains("Espera uma reação"),
                 "o diagnóstico não reconheceu a espera após completar a entrada");
-            Assert(FlowDiagnostics.Describe(flow, child.Id, branch.Next.Id).Contains("Vale nesta caixa"), "filha de pai completo continuou marcada como inalcançável");
+            Assert(FlowDiagnostics.Describe(flow, child.Id, branch.Next.Id).Contains("Vale nesta etapa"), "filha de pai completo continuou marcada como inalcançável");
             local.Off = true;
             Assert(FlowDiagnostics.Describe(flow, local.Id, "").Contains("desligada"), "Off não teve explicação");
             local.Off = false;
             local.Images.Add(new ReactionImage()); // no picture is decoded by Describe
-            Assert(FlowDiagnostics.Describe(flow, local.Id, "").Contains("Somente uma execução"), "configuração alegou teste visual");
+            Assert(FlowDiagnostics.Describe(flow, local.Id, "").Contains("Só rodando ou testando no jogo"), "configuração alegou teste visual");
             local.Act = "clicks";
             Assert(FlowDiagnostics.Describe(flow, local.Id, "").Contains("não observa") && !FlowDiagnostics.Describe(flow, local.Id, "").Contains("Vale"), "ação sem cliques pareceu observável");
             local.Act = "none";

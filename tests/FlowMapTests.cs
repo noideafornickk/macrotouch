@@ -71,7 +71,7 @@ namespace MacroTouch.Tests
                     finally { Draw.TextScale = scaleBefore; }
                 }
             // What a reaction still lacks, in the map's few words.
-            Equal("falta a imagem", FlowsPage.MissingShort(new Reaction { Act = "clicks" }), "o que falta, sem imagem");
+            Equal("falta a foto", FlowsPage.MissingShort(new Reaction { Act = "clicks" }), "o que falta, sem foto");
             var withImage = new Reaction { Act = "clicks" };
             withImage.Images.Add(ImageOfSticker(Sticker(30, 20, 5), new Point(0, 0), new Size(100, 100)));
             Equal("falta o clique", FlowsPage.MissingShort(withImage), "o que falta, sem clique");

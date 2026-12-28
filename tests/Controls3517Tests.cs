@@ -120,11 +120,23 @@ namespace MacroTouch.Tests
             });
         }
 
+        // 3.6: only an area too narrow for the wide Controle keeps the small
+        // window's card and drawer when maximized.
+        private static void NarrowArea3517(MainForm form)
+        {
+            var monitor = Screen.FromControl(form).WorkingArea;
+            form.WorkAreaForTests = delegate { return new Rectangle(monitor.Location, new Size(form.LogicalToDeviceUnits(760), Math.Min(monitor.Height, form.LogicalToDeviceUnits(700)))); };
+            InvokeForm(form, "ApplyLayout", new Type[0]);
+            PumpFor(20);
+            Assert(!WideFull3518(form), "a área estreita usou o Controle largo");
+        }
+
         private static void TestControlWideDrawer3517()
         {
             string path = SaveMacro(StepsMacro("Controle3517 preservado", "desktop"), "controle3517-preservado");
             try { WithControl3517(true, delegate(MainForm form)
             {
+                NarrowArea3517(form);
                 InvokeForm(form, "LoadIntoSelected", new[] { typeof(string) }, path);
                 var core = FormField<Control>(form, "pnlMain");
                 var drawer = FormField<Control>(form, "pnlDrawer");
@@ -235,17 +247,21 @@ namespace MacroTouch.Tests
                                 {
                                     modes.SelectedIndex = mode; PumpFor(10);
                                     Equal(mode, modes.SelectedIndex, "a preparação não chegou ao modo " + mode + " na vaga " + slot);
-                                    foreach (bool open in new[] { false, true })
+                                    foreach (bool asked in new[] { false, true })
                                     {
-                                        Drawer3517(form, open);
+                                        Drawer3517(form, asked);
+                                        bool open = OwnVisibleState(drawer);
+                                        Equal(asked && !WideFull3518(form), open, "o painel da janela pequena não segue o tipo de tela");
                                         Equal(Screen.FromControl(form).WorkingArea, form.Bounds,
                                             "um modo/painel/trilho perdeu o maximizado a " + dpi + " DPI");
                                         if (WideFull3518(form))
                                         {
-                                            // 3.5.18: the slots over the whole width, the core under them.
-                                            var slotsCard = FormField<Control>(form, "cardSlots");
-                                            Assert(slotsCard.Parent == workspace.Content && slotsCard.Bottom <= core.Top,
-                                                "as vagas do layout completo não ficam acima do miolo");
+                                            // 3.6: a card for each slot; the small window's controls stay out of sight.
+                                            var sides = FormField<RunPane[]>(form, "fullRun");
+                                            Assert(OwnVisibleState(sides[0]) && OwnVisibleState(sides[1]) && !sides[0].Bounds.IntersectsWith(sides[1].Bounds),
+                                                "os dois lados não ficam separados no Controle largo");
+                                            foreach (string small in new[] { "cardSlots", "cardSel", "btnSummary" })
+                                                Assert(!OwnVisibleState(FormField<Control>(form, small)), small + " apareceu no Controle largo");
                                         }
                                         else
                                         {
@@ -280,6 +296,8 @@ namespace MacroTouch.Tests
                     {
                         Drawer3517(form, true);
                         FormField<TabStrip>(form, "drawerTabs").SelectedIndex = 1;
+                        bool panel = FormField<bool>(form, "_drawerOpen");
+                        Equal(!WideFull3518(form), panel, "o painel da janela pequena não segue o tipo de tela");
                         if (page != "controle") GoTo(form, page);
                         PumpFor(20);
                         var bounds = form.Bounds;
@@ -292,7 +310,7 @@ namespace MacroTouch.Tests
                         Equal(bounds.Size, form.Size, "sair da pílula perdeu o tamanho " + page + " wide=" + wide);
                         if (wide) Equal(bounds, form.Bounds, "sair da pílula perdeu os limites maximizado");
                         Equal(page, FormField<string>(form, "_page"), "sair da pílula trocou a página");
-                        Assert(FormField<bool>(form, "_drawerOpen"), "sair da pílula recolheu o painel escolhido");
+                        Equal(panel, FormField<bool>(form, "_drawerOpen"), "sair da pílula mudou o painel escolhido");
                         Equal(1, FormField<TabStrip>(form, "drawerTabs").SelectedIndex, "sair da pílula trocou a aba do painel");
                         Equal(wide, Settings.Load().FlowsWide, "a pílula sobrescreveu a preferência de tamanho");
                         Equal(selected, SelectedPath(form), "a pílula trocou a automação selecionada");
@@ -326,6 +344,18 @@ namespace MacroTouch.Tests
                             InvokeForm(form, "ApplyLayout", new Type[0]);
                             Drawer3517(form, true);
                             Equal(area, form.Bounds, "ampliar na área curta usou uma altura mínima fora da tela");
+                            if (WideFull3518(form))
+                            {
+                                // 3.6: both sides whole, the rest a scroll away.
+                                Assert(!OwnVisibleState(drawer), "o painel da janela pequena apareceu no Controle largo");
+                                CheckLayout(form, "Controle largo, área " + size + " DPI" + dpi);
+                                workspace.Offset = workspace.MaxOffset;
+                                foreach (var side in FormField<RunPane[]>(form, "fullRun"))
+                                    Assert(side.Right <= core.Width && core.Top + side.Bottom + workspace.Content.Top <= workspace.ClientSize.Height,
+                                        "a rolagem não chega ao fim de um dos lados");
+                                workspace.Offset = 0;
+                                continue;
+                            }
                             Assert(core.Right <= workspace.Content.Width && drawer.Right <= workspace.Content.Width,
                                 "as ações saem pela lateral da tela estreita");
                             if (size.Width == 760 || dpi == 144)
@@ -760,18 +790,20 @@ namespace MacroTouch.Tests
 
         private static void TestControlDrawerFocus3517()
         {
-            foreach (bool wide in new[] { false, true })
+            string path = SaveMacro(StepsMacro("Controle3517 foco", "desktop"), "controle3517-foco");
+            try { foreach (bool wide in new[] { false, true })
                 WithControl3517(wide, delegate(MainForm form)
                 {
+                    if (wide) NarrowArea3517(form);
+                    // (The first page, with nothing chosen, has neither Rodar nor the summary.)
+                    InvokeForm(form, "LoadIntoSelected", new[] { typeof(string) }, path);
                     var play = FormField<Control>(form, "btnPlay");
                     var speed = FormField<Control>(form, "segSpeed");
                     Drawer3517(form, true);
                     speed.Select(); PumpFor(20);
                     Equal(speed, KeyboardFocus.Remembered(form), "a preparação não deixou o campo do painel selecionado");
                     Drawer3517(form, false);
-                    // 3.5.18: what brings the panel back (the line under the small
-                    // card; in the full layout, "Mostrar Como rodar" in the card).
-                    var summary = DrawerOpener3518(form);
+                    var summary = FormField<Control>(form, "btnSummary");
                     Assert(OwnVisibleState(summary), "recolher o painel não deixou visível o que o reabre");
                     Equal(summary, KeyboardFocus.Remembered(form), "recolher deixou o teclado num campo escondido do painel");
                     Drawer3517(form, true);
@@ -790,7 +822,8 @@ namespace MacroTouch.Tests
                         Equal(game.Handle, GetActiveWindow(), "recolher o painel ativou a janela principal atrás do jogo");
                         game.Hide();
                     }
-                });
+                }); }
+            finally { DeleteMacros("controle3517-foco"); }
         }
 
         private static void TestControlPictures3517()
@@ -867,12 +900,14 @@ namespace MacroTouch.Tests
         {
             float savedScale = Draw.TextScale;
             var names = new string[10];
+            string here = null;
             try
             {
                 for (int i = 0; i < names.Length; i++)
                 {
                     names[i] = "controle3517-picker-" + i;
-                    SaveMacro(StepsMacro("Macro de escolha " + i, "desktop"), names[i]);
+                    string made = SaveMacro(StepsMacro("Macro de escolha " + i, "desktop"), names[i]);
+                    if (i == 0) here = made;
                 }
                 AtDpi(144, delegate
                 {
@@ -881,6 +916,7 @@ namespace MacroTouch.Tests
                         var monitor = Screen.FromControl(form).WorkingArea;
                         form.WorkAreaForTests = delegate { return new Rectangle(monitor.Location, new Size(1024, 640)); };
                         InvokeForm(form, "ApplyLayout", new Type[0]);
+                        InvokeForm(form, "LoadIntoSelected", new[] { typeof(string) }, here);   // Trocar is not on the first page
                         var workspace = FormField<ScrollHost>(form, "controlWorkspace");
                         var core = FormField<Control>(form, "pnlMain");
                         var swap = FormField<Control>(form, "btnSwap");
@@ -900,11 +936,12 @@ namespace MacroTouch.Tests
                         Equal(swap, KeyboardFocus.Remembered(form), "Esc não devolveu o teclado a Trocar");
                         Equal(original, SelectedPath(form), "Esc alterou a automação selecionada");
                         InvokeForm(form, "OpenPicker", new[] { typeof(Control) }, swap); PumpFor(20);
-                        Key3516(picker, Keys.Home);
+                        Key3516(picker, Keys.Home); Key3516(picker, Keys.Down);   // the first is the one already here
                         int cursor = PageField<int>(picker, "_cursor");
                         var rows = PageField<System.Collections.IList>(picker, "_rows");
-                        Assert(cursor >= 0 && cursor < rows.Count, "Home não selecionou uma automação da lista");
+                        Assert(cursor >= 0 && cursor < rows.Count, "Home e ↓ não selecionaram uma automação da lista");
                         var entry = (LibraryEntry)rows[cursor].GetType().GetField("Entry").GetValue(rows[cursor]);
+                        Assert(entry.Path != original, "o cursor ficou no macro que já está aqui (a sonda não provaria nada)");
                         Key3516(picker, Keys.Enter); PumpFor(20);
                         Assert(!OwnVisibleState(picker), "Enter não fechou a lista depois de escolher");
                         Equal(entry.Path, SelectedPath(form), "Enter não colocou o macro escolhido na vaga");
@@ -1008,7 +1045,7 @@ namespace MacroTouch.Tests
                         InvokeForm(form, "ApplyLayout", new Type[0]);
                         var rail = FormField<RailBar>(form, "rail");
                         int help = RailAt3517(rail, "ajuda"), control = RailAt3517(rail, "controle");
-                        FormField<Control>(form, "btnSummary").Select(); PumpFor(20);
+                        FormField<ControlWelcome>(form, "fullWelcome").Record.Select(); PumpFor(20);
                         Assert(!rail.Focused, "a preparação deixou o foco no trilho, não fora dele");
                         rail.NavigationOffset = int.MaxValue;
                         int offset = rail.NavigationOffset;

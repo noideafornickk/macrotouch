@@ -85,7 +85,8 @@ namespace MacroTouch
                 ShowFlowResultPage();
         }
 
-        bool IPageHost.Rehearse(string flowPath, out string why)
+        // `how`: the way chosen on the page (null: the sheet asks who plays).
+        bool IPageHost.Rehearse(string flowPath, out string why, bool? how)
         {
             why = null;
             Flow f = null;
@@ -95,18 +96,18 @@ namespace MacroTouch
             if (ready == 0)
             {
                 why = f.Reactions.Count == 0
-                    ? "Crie ao menos uma reação antes de ensaiar: é ela que o ensaio confere."
-                    : "Nenhuma reação está completa (falta a imagem, o clique ou o macro). Complete uma antes de ensaiar.";
+                    ? "Crie ao menos uma reação antes de testar: é ela que o teste confere."
+                    : "Nenhuma reação está completa (falta a foto, o clique ou o macro). Complete uma antes de testar.";
                 return false;
             }
-            if (Probing) { why = "Espere o BlueStacks responder antes de ensaiar."; return false; }
+            if (Probing) { why = "Espere o BlueStacks responder antes de testar."; return false; }
             if (_flowRecord != null) { why = FlowRecordWaits; return false; }
             var probe = new Slot();
             why = LoadFlowInto(probe, flowPath);
             if (why != null) return false;
             int channel = FlowChannelFor(probe.Macro);
             if (channel < 0 || !CanUseInSlot(channel, probe.Macro, probe.Path, out why)) return false;
-            int c = AskSheet(RehearsalSheet(f, probe.Macro));
+            int c = AskSheet(RehearsalSheet(f, probe.Macro, how));
             if (c < 1) return false;
             bool mainPlays = c == 2;
             _rehearseMainPlays = mainPlays;
@@ -116,32 +117,29 @@ namespace MacroTouch
         private bool _rehearseMainPlays = true;
 
         // The rehearsal's sheet: who plays, and how the rehearsal asks (3.3.1).
-        private SheetInfo RehearsalSheet(Flow f, Macro main)
+        private SheetInfo RehearsalSheet(Flow f, Macro main, bool? how)
         {
             var playKey = _settings.PlayKey;
             bool byKey = KeyToStart;
             var info = new SheetInfo
             {
-                Title = "Ensaiar no jogo",
-                StartCaption = byKey ? "Ir para o jogo" : "Começar o ensaio",
-                StartIcon = Icons.Eye,
+                Title = "Testar no jogo",
+                Ask = how.HasValue ? "na primeira vez que uma reação aparece, tudo pausa e ele pergunta." : "quem joga durante o teste?",
+                StartCaption = byKey ? "Ir para o jogo" : "Começar",
                 FlowName = string.IsNullOrEmpty(f.Name) ? "Fluxo" : f.Name,
-                FlowSub = WhereItPlays(main) + " · principal: " + main.Name,
-                Tag = "as marcas ficam neste fluxo",
-                Lead = "O ensaio roda o fluxo como numa rodada, mas cada reação, na primeira vez que aparece, pausa tudo e pergunta antes de agir.",
-                MainTitle = MainButton(main.Name),
-                MainText = "O macro principal roda de verdade. Cada reação pergunta antes de agir, na primeira vez.",
-                MeText = "Nada é clicado. Você joga com a mão, e o app mostra o que veria e o que faria.",
+                MainText = main.Name + " roda de verdade, e o fluxo segue dali. Cada reação pergunta antes de agir, na primeira vez.",
+                MeText = "Nada é clicado. Você joga com a mão, e ele mostra o que veria e o que faria.",
+                Only = how,
                 MainChosen = _rehearseMainPlays,
-                MainNote = byKey ? GoNote(main, "o ensaio") : StartNote(main),
-                MeNote = byKey ? "No jogo, aperte " + _settings.RecordKey.Display() + " quando for jogar: o ensaio olha a tela e pergunta quando uma reação aparece."
-                               : "Você joga: o ensaio olha a tela e pergunta quando uma reação aparece.",
+                MainNote = byKey ? GoNote(main, "o teste") : StartNote(main),
+                MeNote = byKey ? "No jogo, aperte " + _settings.RecordKey.Display() + " quando for jogar: o teste olha a tela e pergunta quando uma reação aparece."
+                               : "Você joga: o teste olha a tela e pergunta quando uma reação aparece.",
                 StopText = "Para parar: Parar, na faixa, ou",
                 StopKey = playKey.Display()
             };
             info.Fact(Icons.Help, "Pergunta na 1ª vez", "Enter: certo · Esc: não é isso");
-            info.Fact(Icons.Eye, _settings.RecordKey.Display() + " marca", "o que ele deixou passar");
-            info.Fact(Icons.Check, "Marca no fluxo", "conferida ou viu errado");
+            info.Fact(Icons.Eye, _settings.RecordKey.Display() + " marca", "O que ele deixou passar");
+            info.Fact(Icons.Check, "Marca no fluxo", "Conferida ou viu errado");
             return info;
         }
 
@@ -151,11 +149,11 @@ namespace MacroTouch
         {
             why = null;
             GoToPage("controle");
-            if (OnPage) { why = "Conclua a edição antes de ensaiar o fluxo."; return false; }
+            if (OnPage) { why = "Conclua a edição antes de testar o fluxo."; return false; }
             int channel;
             if (!PrepareFlowSession(flowPath, out channel, out why))
             {
-                SetStatus("O ensaio não começou", _theme.Warning);
+                SetStatus("O teste não começou", _theme.Warning);
                 lblInfo.Text = why ?? "";
                 return false;
             }
@@ -274,8 +272,8 @@ namespace MacroTouch
                 get
                 {
                     return MainPlays
-                        ? "Deixe rodar. Quando uma reação aparecer pela primeira vez, o ensaio pausa o " + _mainName + " e pergunta antes de agir."
-                        : "Jogue normalmente. Quando uma reação aparecer, o ensaio pergunta se é aquela tela. Nada é clicado.";
+                        ? "Deixe rodar. Quando uma reação aparecer pela primeira vez, o teste pausa o " + _mainName + " e pergunta antes de agir."
+                        : "Jogue normalmente. Quando uma reação aparecer, o teste pergunta se é aquela tela. Nada é clicado.";
                 }
             }
 
@@ -284,9 +282,9 @@ namespace MacroTouch
                 get
                 {
                     return MainPlays
-                        ? "Pronto. Aperte " + RecordKey + " no jogo para começar: o " + _mainName + " começa, e o ensaio com ele." +
+                        ? "Pronto. Aperte " + RecordKey + " no jogo para começar: o " + _mainName + " começa, e o teste com ele." +
                           (_desktop ? " Depois, não mexa no mouse: ele é do macro." : "")
-                        : "Pronto. Aperte " + RecordKey + " quando for jogar: o ensaio começa na hora.";
+                        : "Pronto. Aperte " + RecordKey + " quando for jogar: o teste começa na hora.";
                 }
             }
 
@@ -309,7 +307,7 @@ namespace MacroTouch
                 _area = area;
                 _desktop = main.IsDesktop;
                 _flowName = string.IsNullOrEmpty(flow.Name) ? "Fluxo" : flow.Name;
-                _mainName = string.IsNullOrEmpty(main.Name) ? "macro principal" : main.Name;
+                _mainName = string.IsNullOrEmpty(main.Name) ? "primeiro macro" : main.Name;
                 _began = DateTime.Now;
                 _all = run.AllReactions();
                 _document = FlowEditHistory.Signature(flow);
@@ -323,7 +321,7 @@ namespace MacroTouch
                 _bar.MissClicked += delegate
                 {
                     // Before the key, nothing ran: nothing was let pass.
-                    if (!_going) { _bar.SetStatus("O ensaio ainda não começou: aperte " + RecordKey + " no jogo."); return; }
+                    if (!_going) { _bar.SetStatus("O teste ainda não começou: aperte " + RecordKey + " no jogo."); return; }
                     if (_ask == null && _missed == null) OpenMissed();
                 };
                 _bar.StopClicked += delegate { Stop(); };
@@ -376,7 +374,7 @@ namespace MacroTouch
                 _bar.SetStatus(_going ? RunningStatus : WaitingStatus);
                 _bar.Show();
                 Place();
-                _f.LogLine(slot, "ensaio: " + (MainPlays ? "o " + _mainName + " joga" : "a pessoa joga") +
+                _f.LogLine(slot, "teste: " + (MainPlays ? "o " + _mainName + " joga" : "a pessoa joga") +
                                  (_bar.Excluded ? "" : " · a faixa não pôde ficar fora das fotos da tela (Windows antigo): fica fora do jogo"));
             }
 
@@ -386,7 +384,7 @@ namespace MacroTouch
                 End(reason, talk, true);
             }
 
-            public void AbortStart() { End("o ensaio não começou", false, false); }
+            public void AbortStart() { End("o teste não começou", false, false); }
 
             private void End(string reason, bool talk, bool save)
             {
@@ -412,7 +410,7 @@ namespace MacroTouch
                 if (_slot == null) return;
                 string saveError = null;
                 var rows = save ? SaveMarks(out saveError) : new List<RehearsalRow>();
-                _f.LogLine(_slot, "ensaio terminou: " + reason);
+                _f.LogLine(_slot, "teste terminou: " + reason);
                 // The slot the rehearsal borrowed, back as it was before the summary.
                 _f.ReturnLoan(false);
                 if (!talk || _f._disposedOrClosing || _f._leaving || _f.IsDisposed) return;
@@ -432,7 +430,7 @@ namespace MacroTouch
                     f = Flow.Load(FlowPath);
                     if (f != null && FlowEditHistory.Signature(f) != _document)
                     {
-                        error = "O fluxo mudou fora do ensaio. Mantive o arquivo atual sem aplicar as marcas desta rodada.";
+                        error = "O fluxo mudou fora do teste. Mantive o arquivo atual, sem as marcas deste teste.";
                         return rows;
                     }
                 }
@@ -463,15 +461,15 @@ namespace MacroTouch
                     string node = BranchOf(f, r);
                     var row = new RehearsalRow { Id = r.Id, Number = number, Order = i, Name = (node.Length > 0 ? node + " · " : "") + f.DisplayNameOf(r) };
                     if (t.Denied) { row.Mark = RowMark.Warn; row.Detail = t.BadNote; }
-                    else if (t.Confirmed && !r.IsChecked) { row.Mark = RowMark.Ring; row.Detail = "Confira de novo. O macro mudou ou está indisponível desde o ensaio."; }
+                    else if (t.Confirmed && !r.IsChecked) { row.Mark = RowMark.Ring; row.Detail = "Confira de novo. O macro mudou ou sumiu desde o teste."; }
                     else if (t.Confirmed) { row.Mark = RowMark.Ok; row.Detail = NoteOf(t); }
-                    else if (t.Pending) { row.Mark = RowMark.Ring; row.Detail = "A reação apareceu, mas a resposta não foi concluída nesta configuração. Confira em outro ensaio."; }
+                    else if (t.Pending) { row.Mark = RowMark.Ring; row.Detail = "A reação apareceu, mas a resposta não terminou. Confira em outro teste."; }
                     else
                     {
                         row.Mark = RowMark.Ring;
                         row.Detail = r.IsChecked
-                            ? "Não apareceu neste ensaio. Continua conferida de um ensaio anterior."
-                            : "Não apareceu neste ensaio. O fluxo roda assim mesmo; ela só fica sem a marca de conferida até aparecer num ensaio.";
+                            ? "Não apareceu neste teste. Continua conferida de um teste anterior."
+                            : "Não apareceu neste teste. O fluxo roda assim mesmo; ela só fica sem a marca de conferida até aparecer num teste.";
                     }
                     rows.Add(row);
                 }
@@ -497,7 +495,7 @@ namespace MacroTouch
                 var sb = new System.Text.StringBuilder();
                 sb.Append(t.Seen <= 1 ? "Apareceu 1 vez" : "Apareceu " + t.Seen + " vezes");
                 if (t.High >= 0) sb.Append(t.Low == t.High || t.Low > 100 ? " (" + t.High + "%)" : " (" + t.Low + "% a " + t.High + "%)");
-                sb.Append(MainPlays ? ". Resposta concluída no ensaio. Confira o resultado no jogo." : ". Você jogou: nada foi clicado.");
+                sb.Append(MainPlays ? ". A resposta terminou. Confira o resultado no jogo." : ". Você jogou: nada foi clicado.");
                 if (t.ImagesAdded > 0) sb.Append(t.ImagesAdded == 1 ? " Ganhou mais uma imagem." : " Ganhou mais " + t.ImagesAdded + " imagens.");
                 if (t.ClicksAdjusted) sb.Append(" O clique foi ajustado.");
                 return sb.ToString();
@@ -506,7 +504,7 @@ namespace MacroTouch
             private void ShowResult(List<RehearsalRow> rows, string reason, string saveError)
             {
                 var span = DateTime.Now - _began;
-                string length = span.TotalMinutes >= 1 ? "Ensaio de " + Math.Max(1, (int)Math.Round(span.TotalMinutes)) + " min" : "Ensaio de " + Math.Max(1, (int)span.TotalSeconds) + " s";
+                string length = span.TotalMinutes >= 1 ? "Teste de " + Math.Max(1, (int)Math.Round(span.TotalMinutes)) + " min" : "Teste de " + Math.Max(1, (int)span.TotalSeconds) + " s";
                 string who = MainPlays ? " · o " + _mainName + " deu " + (_cycles == 1 ? "1 volta" : _cycles + " voltas") : " · você jogou";
                 string ended = reason == "Parado" || string.IsNullOrEmpty(reason) ? "" : " · terminou: " + reason;
                 string summary = length + who + ended;
@@ -526,7 +524,7 @@ namespace MacroTouch
                         choice = d.Choice;
                     }
                 }
-                catch (Exception ex) { _f.lblInfo.Text = "Não consegui mostrar o resultado do ensaio: " + ex.Message; }
+                catch (Exception ex) { _f.lblInfo.Text = "Não consegui mostrar o resultado do teste: " + ex.Message; }
                 finally { _f._dialogOpen = wasOpen; }
                 if (choice == null || _f.IsDisposed) return;
                 ActOn(choice);
@@ -542,7 +540,7 @@ namespace MacroTouch
                     string why;
                     if (!_f.RehearseNow(FlowPath, MainPlays, out why) && why != null)
                     {
-                        _f.SetStatus("O ensaio não começou", _f._theme.Warning);
+                        _f.SetStatus("O teste não começou", _f._theme.Warning);
                         _f.lblInfo.Text = why;
                     }
                 }
@@ -573,7 +571,7 @@ namespace MacroTouch
             private void Stop()
             {
                 if (_ended) return;
-                _bar.SetStatus("Parando o ensaio...");
+                _bar.SetStatus("Parando o teste…");
                 _slot.Player.Stop();
             }
 
@@ -603,7 +601,7 @@ namespace MacroTouch
                     _bar.SetStatus(what == "fez"
                         ? RunName(r) + " apareceu: " + (string.IsNullOrEmpty(r.DoSay) ? "agiu" : r.DoSay) + ThenSay(r) + "."
                         : RunName(r) + " apareceu. Você joga: nada foi clicado" + (r.Then == "switch" || r.Then == "back" ? ThenSay(r) : "") + ".");
-                    _f.LogLine(_slot, "ensaio: " + RunName(r) + " apareceu (" + (score >= 0 ? score + "%" : "?") + ") · " + what);
+                    _f.LogLine(_slot, "teste: " + RunName(r) + " apareceu (" + (score >= 0 ? score + "%" : "?") + ") · " + what);
                 }
                 UpdateScore();
                 UpdateChips();
@@ -636,11 +634,11 @@ namespace MacroTouch
 
             private string ThenSay(FlowRunReaction r)
             {
-                if (r.Then == "switch" && r.Next != null) return r.Next.Watch ? "; o fluxo espera a próxima reação" : "; o fluxo passa para o " + r.Next.Name;
-                if (r.Then == "back") return "; o fluxo volta ao " + BackName(r) + ", do primeiro passo";
-                if (r.Then == "stop") return "; o fluxo para";
+                if (r.Then == "switch" && r.Next != null) return r.Next.Watch ? "; o fluxo espera a próxima tela" : "; o fluxo avança para " + r.Next.Name;
+                if (r.Then == "back") return "; o fluxo volta para " + BackName(r) + ", do primeiro passo";
+                if (r.Then == "stop") return "; o fluxo termina";
                 if (InWatch(r)) return "; o fluxo continua esperando";
-                return r.Then == "restart" ? "; " + HereOf(r) + " volta do começo" : "; " + HereOf(r) + " continua de onde parou";
+                return r.Then == "restart" ? "; " + HereOf(r) + " volta ao primeiro passo" : "; " + HereOf(r) + " continua de onde parou";
             }
 
             // ---- the question ---------------------------------------------------------
@@ -677,7 +675,7 @@ namespace MacroTouch
                 DrawAsk(ask);
                 UpdateChips();
                 Place();
-                _f.LogLine(_slot, "ensaio: " + RunName(r) + " apareceu pela primeira vez (" + ask.Seen.Score + "%) · perguntando");
+                _f.LogLine(_slot, "teste: " + RunName(r) + " apareceu pela primeira vez (" + ask.Seen.Score + "%) · perguntando");
             }
 
             // Under the question: who waits (in a "Só olhar", nothing runs), and what "Não é isso" does.
@@ -685,14 +683,14 @@ namespace MacroTouch
             {
                 return (!MainPlays ? "" : _node != null && _node.Watch ? "O fluxo espera enquanto você decide. "
                         : "O " + (_node != null ? _node.Name : _mainName) + " espera enquanto você decide. ") +
-                       "Não é isso: ela fica desligada até o fim do ensaio, e esta imagem fica guardada para você ajustar.";
+                       "Não é isso: ela fica desligada até o fim do teste, e esta imagem fica guardada para você ajustar.";
             }
 
             private string WhatItDoes(FlowRunReaction r)
             {
                 bool acts = r.Response != null && r.Response.Count > 0;
                 string here = HereOf(r).Substring(2);
-                string then = r.Then == "switch" && r.Next != null ? (r.Next.Watch ? "esperar a próxima reação" : "passar para o " + r.Next.Name)
+                string then = r.Then == "switch" && r.Next != null ? (r.Next.Watch ? "esperar a próxima tela" : "passar para o " + r.Next.Name)
                             : r.Then == "back" ? "voltar ao " + BackName(r) + ", do primeiro passo"
                             : r.Then == "stop" ? "parar o fluxo" : InWatch(r) ? "continuar esperando"
                             : r.Then == "restart" ? "começar o " + here + " do começo" : "continuar o " + here + " de onde parou";
@@ -704,7 +702,7 @@ namespace MacroTouch
             {
                 bool acts = r.Response != null && r.Response.Count > 0;
                 string here = HereOf(r).Substring(2);
-                string then = r.Then == "switch" && r.Next != null ? (r.Next.Watch ? "esperaria a próxima reação" : "passaria para o " + r.Next.Name)
+                string then = r.Then == "switch" && r.Next != null ? (r.Next.Watch ? "esperaria a próxima tela" : "passaria para o " + r.Next.Name)
                             : r.Then == "back" ? "voltaria ao " + BackName(r)
                             : r.Then == "stop" ? "pararia o fluxo" : InWatch(r) ? "continuaria esperando"
                             : r.Then == "restart" ? "começaria o " + here + " do começo" : "continuaria o " + here;
@@ -731,10 +729,10 @@ namespace MacroTouch
                     var where = ask.Seen.Match.IsEmpty ? ask.Seen.Area : ask.Seen.Match;
                     t.BadPng = CropPng(ask.Look.Picture, where);
                     t.BadNote = "Confundiu com a tela das " + DateTime.Now.ToString("HH:mm") + " (" + ask.Seen.Score + "% parecida). " +
-                                "Você disse que não era, e ela ficou desligada no resto do ensaio.";
-                    _bar.SetStatus(ask.R.Name + " desligada até o fim do ensaio. A imagem em que ela se confundiu fica guardada no fluxo.");
+                                "Você disse que não era, e ela ficou desligada no resto do teste.";
+                    _bar.SetStatus(ask.R.Name + " desligada até o fim do teste. A imagem em que ela se confundiu fica guardada no fluxo.");
                 }
-                _f.LogLine(_slot, "ensaio: " + ask.R.Name + " · " + (a == FlowAnswer.Go ? "certo" : a == FlowAnswer.Deny ? "não é isso" : "parar"));
+                _f.LogLine(_slot, "teste: " + ask.R.Name + " · " + (a == FlowAnswer.Go ? "certo" : a == FlowAnswer.Deny ? "não é isso" : "parar"));
                 _ask = null;
                 _bar.HideAsk();
                 GiveGameTheFront();
@@ -750,8 +748,8 @@ namespace MacroTouch
             private bool CheckPictureSize(Size size)
             {
                 if (_run.AcceptsSize(size)) return true;
-                _slot.StopReason = "Ensaio parado: a resolução do Android mudou";
-                _slot.StopInfo = "Mantive a configuração anterior. Confira a resolução e inicie outro ensaio.";
+                _slot.StopReason = "Teste parado: a resolução do Android mudou";
+                _slot.StopInfo = "Nada mudou no fluxo. Confira a resolução e comece outro teste.";
                 _bar.SetStatus(_slot.StopReason);
                 _slot.Player.Stop();
                 return false;
@@ -800,7 +798,7 @@ namespace MacroTouch
                 {
                     Title = (ask.R.RecoveryClick ? "Reposicionar clique · " : "Ajustar o clique · ") + ask.R.Name,
                     Owner = ask.R.Name,
-                    Purpose = "ajustar o clique, na imagem do ensaio",
+                    Purpose = "ajustar o clique, na imagem do teste",
                     What = "a tela de " + ask.R.Name,
                     ClicksOnly = true,
                     WantClicks = true,
@@ -835,15 +833,9 @@ namespace MacroTouch
                 string error = ChangeFlow(delegate(Flow f)
                 {
                     var r = f.FindReaction(id);
-                    if (r == null || r.Act != "clicks") throw new InvalidDataException("Esta reação mudou. Inicie outro ensaio.");
-                    var before = r.Clicks;
-                    r.Clicks = new List<ReactionClick>();
-                    foreach (var p in clicks)
-                    {
-                        int delay = delays.Count < before.Count ? before[delays.Count].DelayAfterMs : 800;
-                        delays.Add(delay > 0 ? delay : 500);
-                        r.Clicks.Add(new ReactionClick { X = p.X, Y = p.Y, DelayAfterMs = delay });
-                    }
+                    if (r == null || r.Act != "clicks") throw new InvalidDataException("Esta reação mudou. Comece outro teste.");
+                    r.Clicks = ReactionPhoto.ClicksAt(r, clicks);
+                    foreach (var c in r.Clicks) delays.Add(c.DelayAfterMs > 0 ? c.DelayAfterMs : 500);
                     r.ClickRefW = pic.Width;
                     r.ClickRefH = pic.Height;
                     r.ClearCheck();
@@ -866,7 +858,7 @@ namespace MacroTouch
                 tally.ClicksAdjusted = true;
                 UpdateScore();
                 UpdateChips();
-                _f.LogLine(_slot, "ensaio: " + ask.R.Name + " · clique ajustado (" + steps.Count + ")");
+                _f.LogLine(_slot, "teste: " + ask.R.Name + " · clique ajustado (" + steps.Count + ")");
                 ShowAsk(ask);
             }
 
@@ -906,7 +898,7 @@ namespace MacroTouch
                         }
                     _f.TryPost(delegate { ShowMissed(m, pic, origin, looks); });
                 });
-                _f.LogLine(_slot, "ensaio: deixou passar");
+                _f.LogLine(_slot, "teste: deixou passar");
             }
 
             private void ShowMissed(Missed m, Pixels pic, Point origin, List<LookResult> looks)
@@ -914,7 +906,7 @@ namespace MacroTouch
                 if (_ended || _missed != m) return;
                 if (pic == null)
                 {
-                    _bar.ShowMissed("Não consegui a imagem do jogo agora (ele precisa estar aberto e visível). \"Foi engano\" continua o ensaio; " +
+                    _bar.ShowMissed("Não consegui a imagem do jogo agora (ele precisa estar aberto e visível). \"Foi engano\" continua o teste; " +
                                     RecordKey + " de novo para tudo.", new List<MissedItem>(), -1, null);
                     Place();
                     return;
@@ -978,7 +970,7 @@ namespace MacroTouch
                 var r = _all[i];
                 if (TallyOf(r).Denied)
                 {
-                    _bar.SetStatus("Esta reação foi desligada neste ensaio. Ajuste a imagem na página do fluxo ou inicie outro ensaio.");
+                    _bar.SetStatus("Esta reação foi desligada neste teste. Ajuste a imagem em Fluxos ou comece outro teste.");
                     return;
                 }
                 string why;
@@ -996,7 +988,7 @@ namespace MacroTouch
                 string error = ChangeFlow(delegate(Flow f)
                 {
                     var fr = f.FindReaction(id);
-                    if (fr == null) throw new InvalidDataException("Esta reação mudou. Inicie outro ensaio.");
+                    if (fr == null) throw new InvalidDataException("Esta reação mudou. Comece outro teste.");
                     if (r.RecoveryClick) fr.Images.Clear();
                     if (fr.Images.Count >= Flow.MaxImagesPerReaction) { full = true; return; }
                     fr.Images.Add(image);
@@ -1011,7 +1003,7 @@ namespace MacroTouch
                 t.RequireNewProof();
                 if (!r.RecoveryClick) t.ImagesAdded++;
                 string change = r.RecoveryClick ? "Imagem substituída" : "Imagem adicionada";
-                _f.LogLine(_slot, "ensaio: " + r.Name + " · " + change);
+                _f.LogLine(_slot, "teste: " + r.Name + " · " + change);
                 CloseMissed(true, change + ". Confirme a reação quando aparecer novamente.");
             }
 
@@ -1026,7 +1018,7 @@ namespace MacroTouch
                 {
                     Title = "Capturar de novo · " + r.Name,
                     Owner = r.Name,
-                    Purpose = "mais uma imagem, da imagem do ensaio",
+                    Purpose = "mais uma imagem, da imagem do teste",
                     What = "a tela de " + r.Name,
                     Frozen = m.Picture,
                     StartCut = CutFor(m, i)
@@ -1048,7 +1040,7 @@ namespace MacroTouch
                 if (_bar != null)
                 {
                     _bar.HideMissed();
-                    _bar.SetStatus(status ?? "Foi engano: o ensaio segue.");
+                    _bar.SetStatus(status ?? "Foi engano: o teste segue.");
                 }
                 if (resume)
                 {
@@ -1073,7 +1065,7 @@ namespace MacroTouch
                 {
                     var f = Flow.Load(FlowPath);
                     if (f == null) return "o arquivo do fluxo não pôde ser lido";
-                    if (FlowEditHistory.Signature(f) != _document) return "o fluxo mudou fora do ensaio. Inicie outro ensaio.";
+                    if (FlowEditHistory.Signature(f) != _document) return "o fluxo mudou fora do teste. Comece outro teste.";
                     change(f);
                     foreach (var trigger in f.EnabledReactions())
                     {
@@ -1124,7 +1116,7 @@ namespace MacroTouch
                 // counts its rounds), and the reactions looked for there.
                 string here = _node != null ? _node.Name : _mainName;
                 string mainText = !MainPlays ? (_node != null ? "Você joga · " + here : "Você joga")
-                                : _node != null && _node.Watch ? "Esperando a próxima reação"
+                                : _node != null && _node.Watch ? "Esperando a próxima tela"
                                 : held ? here + " · pausado"
                                 : _top == -1 ? (_node != null ? here + " · repetindo" : _mainName + " · volta " + (_cycles + 1))
                                 : _top >= 0 ? here + " · esperando"
@@ -1274,7 +1266,7 @@ namespace MacroTouch
                     if (still > 0 && _coveredAfterDrag != still)
                     {
                         _coveredAfterDrag = still;
-                        _bar.SetStatus("A faixa ainda cobre " + (still == 1 ? "um clique" : still + " cliques") + " do fluxo: um clique nela para o ensaio.");
+                        _bar.SetStatus("A faixa ainda cobre " + (still == 1 ? "um clique" : still + " cliques") + " do fluxo: um clique nela para o teste.");
                     }
                     return;
                 }
@@ -1292,7 +1284,7 @@ namespace MacroTouch
                 {
                     _coverSaid = true;
                     _bar.SetStatus("A faixa cobre " + (bestCovered == 1 ? "um clique" : bestCovered + " cliques") + " do fluxo (não coube em outro lugar). " +
-                                   "Arraste-a pela barra de cima para fora do jogo: um clique nela para o ensaio.");
+                                   "Arraste-a pela barra de cima para fora do jogo: um clique nela para o teste.");
                 }
             }
 

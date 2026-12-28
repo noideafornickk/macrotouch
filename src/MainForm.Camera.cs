@@ -296,7 +296,7 @@ namespace MacroTouch
                 { RefusePlay(slot, index == _sel, "Confirmação expirada", "A janela ou o macro mudou. Recomece o ajuste de câmera."); return false; }
                 var guide = _preparationPermit;
                 if (macro.ShowGuideBeforePlay && (guide == null || !guide.AfterAlignment || !PreparationCurrent(guide)))
-                { CameraNotice("Preparação cancelada", "Abra o guia e confirme de novo no jogo."); return false; }
+                { CameraNotice("Preparação cancelada", "Prepare e confirme de novo no jogo."); return false; }
                 BeginCameraCheck(ready, macro.Camera.Clone(), guide);
                 return false;
             }
@@ -340,7 +340,7 @@ namespace MacroTouch
                         if (_preparation == null || _preparation.Window != ticket.Window || _preparation.Pid != ticket.Pid)
                         {
                             CloseVisualGuide();
-                            CameraNotice("Preparação cancelada", "Não consegui abrir o guia no jogo ajustado. Tente novamente.");
+                            CameraNotice("Preparação cancelada", "Não consegui mostrar a preparação no jogo ajustado. Tente de novo.");
                             return;
                         }
                         _preparation.AfterAlignment = true;

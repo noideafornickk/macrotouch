@@ -339,7 +339,7 @@ namespace MacroTouch
                 bytes = -1;
                 return "Não consegui conferir as gravações. " + ex.Message;
             }
-            if (count == 0) return "Nenhuma gravação guardada.";
+            if (count == 0) return "Nenhuma foto guardada.";
             all.Sort(delegate(RoundRecording a, RoundRecording b) { return string.CompareOrdinal(b.Id, a.Id); });
             var owner = new Dictionary<string, string>();
             List<FlowEntry> flows;
@@ -1099,7 +1099,7 @@ namespace MacroTouch
                 var saved = RoundRecording.Load(_rec.Folder);
                 if (saved == null || !saved.Finished || saved.Ended != _rec.Ended ||
                     saved.Shots.Count != _rec.Shots.Count || saved.Photos != _rec.Photos)
-                    throw new InvalidDataException("o índice final da gravação está incompleto");
+                    throw new InvalidDataException("o índice das fotos está incompleto");
                 lock (_gate) _finished = saved;
                 return saved;
             }

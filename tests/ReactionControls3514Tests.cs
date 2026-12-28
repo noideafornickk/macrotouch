@@ -15,7 +15,7 @@ namespace MacroTouch.Tests
             Run("3.5.14 reação: Fazer preenche a largura, inclusive opções, sem escolher ação no layout", TestReactionActionFill3514);
             Run("3.5.14 reação: medir altura não encolhe Fazer nem escolhe ação", TestReactionActionMeasure3514);
             Run("3.5.14 reação: área preenchida de Fazer aceita clique e conserva mapeamento clicks/macro/none", TestReactionActionClick3514);
-            Run("3.5.14 reação: Ligada à esquerda e Vale no fluxo todo à direita, com legenda inteira a 100/125/150%", TestReactionToggleEnds3514);
+            Run("3.5.14 reação: Ligada à esquerda e Vale em qualquer etapa à direita, com legenda inteira a 100/125/150%", TestReactionToggleEnds3514);
         }
 
         private static void AtReactionScale3514(float scale, Action check)
@@ -55,8 +55,8 @@ namespace MacroTouch.Tests
                         Assert(action.Fill && !action.Stretch, when + ": o seletor não distribui a sobra pelas opções");
                         Equal(picture.Left, action.Left, when + ": Faz tem recuo diferente da imagem");
                         Equal(picture.Right, action.Right, when + ": Faz não termina com a imagem");
-                        Equal(card.ThenControl.Bounds.Width, action.Width, when + ": Faz não tem a largura de Depois");
-                        Equal(card.Width - card.LogicalToDeviceUnits(10), action.Right, when + ": Faz não usa a borda direita do conteúdo");
+                        Equal(card.VerbControl.Bounds.Width, action.Width, when + ": Faz não tem a largura de Depois");
+                        Equal(card.Width - card.LogicalToDeviceUnits(16), action.Right, when + ": Faz não usa a borda direita do conteúdo");
                         Assert(action.Width - action.OptionsRight <= action.LogicalToDeviceUnits(5), when + ": última opção deixa faixa vazia");
                         Assert(action.CutReport() == null, when + ": legenda/opção fora da caixa: " + action.CutReport());
                         Assert(card.ClientRectangle.Contains(action.Bounds), when + ": seletor saiu do cartão");
@@ -83,13 +83,13 @@ namespace MacroTouch.Tests
                     card.Fill(reaction, ReactionPlace.InMain("Início", 1, 1), null, 0, true, "", false, true);
                     var bounds = card.ActControl.Bounds;
                     string captions = string.Join("|", card.ActControl.Items.ToArray());
-                    string destinations = string.Join("|", card.ThenControl.Items.ToArray());
+                    string destinations = string.Join("|", card.ThenWords.ToArray());
                     Equal(card.Height, card.FullHeightAt(card.Width), "medir altura usa layout diferente");
                     Equal(bounds, card.ActControl.Bounds, "medir altura encolheu o seletor que estava visível");
                     card.FullHeightAt(card.LogicalToDeviceUnits(260));
                     Equal(bounds, card.ActControl.Bounds, "medir outra largura moveu/encolheu o seletor atual");
                     Equal(captions, string.Join("|", card.ActControl.Items.ToArray()), "medir outra largura trocou as legendas atuais");
-                    Equal(destinations, string.Join("|", card.ThenControl.Items.ToArray()), "medir outra largura trocou destinos atuais");
+                    Equal(destinations, string.Join("|", card.ThenWords.ToArray()), "medir outra largura trocou destinos atuais");
                     card.Relayout();
                     Equal(bounds, card.ActControl.Bounds, "refazer layout perdeu largura total");
                     Equal(0, events, "medir/redimensionar disparou edição");
@@ -123,7 +123,7 @@ namespace MacroTouch.Tests
                         if (width < 480)
                         {
                             Equal(name.Left, on.Left, when + ": Ligada não está no extremo esquerdo");
-                            Equal(name.Right, everywhere.Right, when + ": Vale no fluxo todo não está no extremo direito");
+                            Equal(name.Right, everywhere.Right, when + ": Vale em qualquer etapa não está no extremo direito");
                             Equal(name.Right, cap.Right, when + ": legenda global não acompanha recuo direito");
                             Assert(cap.Height >= Draw.MeasureWrappedHeight(cap.Text, cap.Font, cap.Width), when + ": legenda global foi cortada");
                             Assert(!cap.Bounds.IntersectsWith(capOn.Bounds), when + ": legendas sobrepostas");

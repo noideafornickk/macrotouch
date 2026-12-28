@@ -243,7 +243,7 @@ namespace MacroTouch.Tests
             a.Next.Reactions.Remove(b); var noNode = new FlowPreviewSession(f, PreviewResolver); noNode.RestoreBookmark(bookmark);
             Equal(a.Next.Id, noNode.NodeId, "não voltou ao ancestral válido mais próximo");
             Assert(!noNode.CanPrevious && noNode.ReactionId == "", "topologia removida sobrevive no histórico");
-            StringContains(noNode.GuidedNotice, "caixa mais próxima que ainda existe", "fallback sem explicação");
+            StringContains(noNode.GuidedNotice, "a mais próxima que ainda existe", "fallback sem explicação");
             f.Reactions.Clear(); var onlyMain = new FlowPreviewSession(f, PreviewResolver); onlyMain.RestoreBookmark(bookmark);
             Equal("", onlyMain.NodeId, "todos ancestrais removidos não voltaram ao principal");
         }

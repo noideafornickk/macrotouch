@@ -84,23 +84,18 @@ namespace MacroTouch.Tests
                     PumpFor(150);
                     var info = new SheetInfo
                     {
-                        Title = "Gravar uma rodada",
+                        Title = "Fotografar uma rodada",
                         FlowName = "Novo fluxo",
-                        FlowSub = "Tela do PC · Roblox · principal: Enel-Portal",
-                        Tag = "a gravação fica com este fluxo",
-                        Lead = "O MacroTouch fotografa o jogo enquanto a rodada acontece. Depois você monta as reações em cima das fotos, com calma.",
-                        MainTitle = "O Enel-Portal joga",
-                        MainText = "Ele roda de verdade, como numa rodada. Você só olha. As 5 reações prontas também agem.",
-                        MeText = "Nada é clicado. Você joga com a mão e o app só fotografa.",
-                        MainNote = "O Enel-Portal começa assim que você clicar: solte o mouse logo depois. A espera antes de começar é a contagem regressiva de Ao rodar.",
+                        Ask = "quem joga enquanto ele tira as fotos?",
+                        MainText = "Enel-Portal roda de verdade, como numa rodada, e você só olha. As 5 reações do fluxo também agem.",
+                        MeText = "Nada é clicado. Você joga com a mão e ele só fotografa.",
+                        MainNote = "O Enel-Portal começa assim que você clicar: solte o mouse logo depois.",
                         MeNote = "Você joga: a primeira foto sai quando o Roblox estiver na frente.",
-                        Replace = "Este fluxo já tem uma gravação (0:29 · 30 fotos · 3,7 MB, de 26/09 09:45). A nova toma o lugar dela quando terminar; se a nova parar sozinha, a de antes fica.",
+                        Replace = "Este fluxo já tem fotos, de 26/09 09:45. As novas tomam o lugar delas quando você terminar; se a rodada parar sozinha, as de antes ficam. As reações que você já montou não mudam.",
                         StopKey = "F5"
                     };
-                    info.Fact(Icons.Camera, "Até 1 foto por segundo", "tela igual à anterior não repete");
-                    info.Fact(Icons.Window, "Só a janela do Roblox", "o resto da tela fica de fora");
-                    info.Fact(Icons.Clock, "Até 20 minutos", "depois para sozinha");
-                    info.Fact(Icons.Disk, "Fica neste PC", "cerca de 180 MB em 20 min");
+                    info.Fact(Icons.Camera, "Até 1 foto por segundo", "Só quando a tela muda, por até 20 minutos");
+                    info.Fact(Icons.Window, "Só a janela do Roblox", "Fica neste computador, até uns 180 MB");
 
                     // Before: the sheet with the sharp picture, the window behind as it is.
                     using (var behind = WindowShot344(form))

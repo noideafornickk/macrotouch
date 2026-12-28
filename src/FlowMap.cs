@@ -43,6 +43,15 @@ namespace MacroTouch
         // the next step gets when "+ Próximo passo" is drawn in front of it (0: not).
         public int Step;
         public int NextStep;
+        // 3.6: the standing map's words (FlowWords): what it does and where it
+        // goes, the same in one word, their sign, and all of it for a screen
+        // reader. What it warns of ("" nothing); where it clicks (fractions of
+        // the screen); the place it goes back to (null: none); whether the flow
+        // stays where it is after it; whether the flow never gets to it.
+        public string Line = "", Brief = "", Glyph = Icons.Repeat, Speech = "", Alert = "";
+        public List<PointF> Clicks = new List<PointF>();
+        public string BackTo;
+        public bool Stays, Unreached;
         // Where the map put it (design pixels), as last laid out.
         internal float Top;
         internal int Depth;
@@ -66,6 +75,12 @@ namespace MacroTouch
         public bool RunStop;             // 3.5.8: the last run stopped here
         // 3.5.9: the reactions of the whole flow it also looks for, and the ones it leaves out.
         public List<string> GlobalsOn = new List<string>(), GlobalsOff = new List<string>();
+        // 3.6: the standing map's: its number ("2A"; "" a wait), what runs
+        // there in a line, what a wait says, all of it for a screen reader;
+        // whether it is on a recovery's way (nothing new leaves it), and
+        // whether the flow never gets here.
+        public string Number = "", Line = "", Words = "Espera uma tela", Speech = "";
+        public bool Rescue, Blocked;
         // Where the map put it and its "new" row (design pixels), as last laid out.
         internal float Top, AddTop;
         internal int Depth;
@@ -98,12 +113,11 @@ namespace MacroTouch
         internal const int GridStep = 20, GridMajor = 5;
         // 3.5: down to 20% by hand (it was 60%), a flow of many levels seen whole.
         private const double MinZoom = 0.2, MaxZoom = 2.0;
-        // 3.5.15: the overview reserves its words' room down to OvMinZoom: no further.
         private double LeastZoom { get { return Overview ? OvMinZoom : MinZoom; } }
         private const int MaxLevels = 64;  // a guard only: the file allows 20
 
         public string MainName = "";
-        public string MainSub = "";      // "macro principal · 18 passos"
+        public string MainSub = "";      // "primeiro macro · 18 passos"
         public bool MainOnce;            // 3.5.8: the main runs once (the heading says so)
         public string MainLoop = "";     // "repete até parar"
         public string MainWait = "";     // 3.5.3: the main's "espera ao chegar" ("5 s"; "" none)
@@ -205,7 +219,8 @@ namespace MacroTouch
             string item = KeyNow;
             string label = "Início · " + MainName;
             int index;
-            if (item == "add") label = AddText;
+            if (Overview) label = StandSpeech(item);
+            else if (item == "add") label = AddText;
             else if (item.StartsWith("r:") && int.TryParse(item.Substring(2), out index) && index >= 0 && index < Rows.Count)
             {
                 var row = Rows[index];
@@ -240,7 +255,9 @@ namespace MacroTouch
         // a full reaction's height down a long line of steps.
         internal int AddRowH { get { return Dense ? 44 : 48; } }
         internal int AddPillH { get { return Dense ? 36 : 40; } }
-        private int HeadH { get { return Px(30); } }
+        // 3.6: the standing map has no heading: its buttons are at its foot.
+        private int HeadH { get { return Overview ? 0 : Px(30); } }
+        private int FootH { get { return Overview ? Px(FootRoom) : 0; } }
 
         // ---- the tree, laid out (design pixels) ----
 
@@ -343,7 +360,7 @@ namespace MacroTouch
             return y - top;
         }
 
-        public int CanvasH { get { LayTree(); if (Overview) { LayOverview(); return (int)Math.Ceiling(_ovH); } return (int)Math.Ceiling(Top0 * 2 + _fanH); } }
+        public int CanvasH { get { LayTree(); return Overview ? (int)Math.Ceiling(PlanNow.H) : (int)Math.Ceiling(Top0 * 2 + _fanH); } }
         // A full band is necessary for a fan's action/destination legends;
         // an empty last macro needs only its box and creation row. Do not
         // reserve an invisible final half-column just to fit the viewport.
@@ -352,7 +369,7 @@ namespace MacroTouch
             get
             {
                 LayTree();
-                if (Overview) { LayOverview(); return (int)Math.Ceiling(_ovW); }
+                if (Overview) return (int)Math.Ceiling(PlanNow.W);
                 bool lastHasRows = Rows.Exists(r => r.Depth == _levels - 1);
                 int tail = lastHasRows ? CanvasW : BranchX + CardW + Top0;
                 return (_levels - 1) * CanvasW + tail;
@@ -365,8 +382,7 @@ namespace MacroTouch
             double aw = ClientSize.Width, ah = ClientSize.Height - HeadH;
             int cw = CanvasWidth, ch = CanvasH;
             z = Math.Min(1.0, Math.Min((aw - Px(8)) / (cw * Dpi), (ah - Px(8)) / (ch * Dpi)));
-            // 3.5.15: the overview never fits by going below where its words read.
-            z = Math.Max(Overview ? OvMinZoom : 0.2, z);
+            z = Math.Max(0.2, z);
             // Fitted: centred. Too big even at the floor: from its start (the
             // main macro on the left, the globals on top); the rest by dragging.
             double w = cw * Dpi * z, h = ch * Dpi * z;
@@ -376,6 +392,12 @@ namespace MacroTouch
 
         private void View(out double z, out double ox, out double oy)
         {
+            if (Overview)
+            {
+                bool far;
+                StandView(out z, out ox, out oy, out far);
+                return;
+            }
             if (_own) { z = _z; ox = _ox; oy = _oy; }
             else AutoView(out z, out ox, out oy);
             if (CoveredBelow <= 0) return;
@@ -395,7 +417,16 @@ namespace MacroTouch
             else if (top < bandTop) oy += bandTop - top;
         }
 
-        public int ZoomPercent { get { double z, ox, oy; View(out z, out ox, out oy); return (int)Math.Round(z * 100); } }
+        public int ZoomPercent
+        {
+            get
+            {
+                if (Overview) return (int)Math.Round(RealZoom * 100);
+                double z, ox, oy;
+                View(out z, out ox, out oy);
+                return (int)Math.Round(z * 100);
+            }
+        }
         public bool OwnView { get { return _own; } }
 
         // A layout changes the available room, not the person's view of the
@@ -406,6 +437,8 @@ namespace MacroTouch
         public sealed class Viewport
         {
             internal readonly double Zoom, CenterX, CenterY;
+            // 3.6: which drawing the point is on (the standing map's).
+            internal bool Far, Narrow, Automatic;
             internal Viewport(double zoom, double centerX, double centerY)
             { Zoom = zoom; CenterX = centerX; CenterY = centerY; }
         }
@@ -416,7 +449,9 @@ namespace MacroTouch
             View(out z, out ox, out oy);
             double cx = ClientSize.Width / 2.0;
             double cy = HeadH + Math.Max(0, ClientSize.Height - HeadH) / 2.0;
-            return new Viewport(z, (cx - ox) / (z * Dpi), (cy - oy) / (z * Dpi));
+            var view = new Viewport(z, (cx - ox) / (z * Dpi), (cy - oy) / (z * Dpi));
+            if (Overview) { view.Far = SeenFromFar; view.Narrow = NarrowNow; view.Automatic = !_own; }
+            return view;
         }
 
         // Call after applying the new bounds. A restored view becomes the
@@ -425,6 +460,10 @@ namespace MacroTouch
         public void RestoreViewport(Viewport viewport)
         {
             if (viewport == null) throw new ArgumentNullException("viewport");
+            // 3.6: one column where there were two, or the other way: that
+            // point is nowhere in this drawing.
+            if (Overview && viewport.Narrow != NarrowNow) { Fit(); return; }
+            _far = viewport.Far;
             _z = viewport.Zoom;
             _ox = ClientSize.Width / 2.0 - viewport.CenterX * _z * Dpi;
             _oy = HeadH + Math.Max(0, ClientSize.Height - HeadH) / 2.0 - viewport.CenterY * _z * Dpi;
@@ -443,6 +482,35 @@ namespace MacroTouch
             Invalidate();
         }
 
+        // 3.6: what is chosen, brought into view (nothing moves if it shows).
+        internal void RevealChosen()
+        {
+            int i = Selected == null ? -1 : Rows.FindIndex(r => r.Id == Selected);
+            string item = i >= 0 ? "r:" + i : !string.IsNullOrEmpty(SelectedNode) ? "n:" + SelectedNode : MainSelected ? "main" : "";
+            if (item.Length == 0) return;
+            Reveal(RectOf(item));
+            Invalidate();
+        }
+
+        // 3.6: where the preview is, with the screens it looks for there: what
+        // of them is out of the map comes in, the place itself last (it wins).
+        internal void RevealWalk()
+        {
+            if (Walk == null) return;
+            _keyAt = "";
+            if (Walk.At != null)
+            {
+                var place = RectOf(Walk.At.Length == 0 ? "main" : "n:" + Walk.At);
+                var all = place;
+                for (int i = 0; i < Rows.Count; i++)
+                    if (!Rows[i].Global && (Rows[i].Node ?? "") == Walk.At) all = RectangleF.Union(all, RectOf("r:" + i));
+                Reveal(all);
+                Reveal(place);
+            }
+            AnnounceSelection(false);
+            Invalidate();
+        }
+
         // 3.5.8: the view on a box ("" the main) at `zoom`: a third from the
         // left (its fan shows after it), in the middle of the height.
         public void FocusOn(string nodeId, double zoom)
@@ -450,6 +518,7 @@ namespace MacroTouch
             LayTree();
             var n = string.IsNullOrEmpty(nodeId) ? null : NodeById(nodeId);
             if (!string.IsNullOrEmpty(nodeId) && n == null) return;
+            if (Overview) { StandFocus("b:" + (nodeId ?? ""), zoom); return; }
             var box = n == null ? NodeRect : NodeRectOf(n);
             double z = Math.Max(LeastZoom, Math.Min(MaxZoom, zoom));
             double cx = box.Left + box.Width / 2.0, cy = box.Top + box.Height / 2.0;
@@ -468,6 +537,7 @@ namespace MacroTouch
             if (string.IsNullOrEmpty(reactionId) || double.IsNaN(zoom)) return;
             int i = Rows.FindIndex(r => r.Id == reactionId);
             if (i < 0) return;
+            if (Overview) { StandFocus("r:" + i, zoom); return; }
             var box = BranchRect(i);
             double z = Math.Max(LeastZoom, Math.Min(MaxZoom, zoom));
             double cx = box.Left + box.Width / 2.0, cy = box.Top + box.Height / 2.0;
@@ -481,6 +551,7 @@ namespace MacroTouch
         // Zoom by `factor`, keeping the point under `at` (control pixels) where it is.
         public void ZoomAt(Point at, double factor)
         {
+            if (Overview) { StandZoom(at, factor); return; }
             double z, ox, oy;
             View(out z, out ox, out oy);
             // The whole map fitted in little room may be under the floor: from
@@ -530,7 +601,7 @@ namespace MacroTouch
         private RectangleF AddRectOf(MapNode n) { return Overview ? OvAddRect(n.Id) : new RectangleF(BranchX + n.Depth * CanvasW, n.AddTop, CardW, AddPillH); }
         // 3.5.5: "+ Próximo passo" in front of row `i` (where a macro it passed to would be).
         private RectangleF NextStepRect(int i) { LayTree(); if (Overview) return OvNextRect(i); var r = Rows[i]; return new RectangleF(NodeX + (r.Depth + 1) * CanvasW, r.Top, NodeW, PillH); }
-        private bool HasNextStep(int i) { return i >= 0 && i < Rows.Count && Rows[i].NextStep > 0 && (!Overview || !OvNextRect(i).IsEmpty); }
+        private bool HasNextStep(int i) { return i >= 0 && i < Rows.Count && (Overview ? !OvNextRect(i).IsEmpty : Rows[i].NextStep > 0); }
 
         // A macro a reaction passes to, as laid out (null: not on the map).
         private MapNode NodeById(string id)
@@ -549,6 +620,8 @@ namespace MacroTouch
             var n = key.Length > 2 ? NodeById(key.Substring(2)) : null;
             if (n != null && key.StartsWith("n:")) return NodeRectOf(n);
             if (n != null && key.StartsWith("a:")) return AddRectOf(n);
+            if (key == "any") return Overview ? OvAnyRect : RectangleF.Empty;   // 3.6
+            if (key.StartsWith("s:")) return Overview ? OvStageRect(key.Substring(2)) : RectangleF.Empty;
             if (key.StartsWith("p:") && int.TryParse(key.Substring(2), out i) && HasNextStep(i)) return NextStepRect(i);
             return RectangleF.Empty;
         }
@@ -562,6 +635,7 @@ namespace MacroTouch
 
         private string HitItem(Point p)
         {
+            if (Overview) return StandHit(p);
             if (p.Y < HeadH) return "";
             if (ToScreen(NodeRect).Contains(p)) return "main";
             for (int i = 0; i < Rows.Count; i++) if (ToScreen(BranchRect(i)).Contains(p)) return "r:" + i;
@@ -581,14 +655,22 @@ namespace MacroTouch
             base.OnMouseDown(e);
             if (e.Button != MouseButtons.Left) return;
             if (!Focused) Focus();          // the keyboard goes on from what was clicked
-            if (MinusRect.Contains(e.Location)) { ZoomAt(new Point(ClientSize.Width / 2, HeadH + (ClientSize.Height - HeadH) / 2), 1 / 1.15); return; }
-            if (PlusRect.Contains(e.Location)) { ZoomAt(new Point(ClientSize.Width / 2, HeadH + (ClientSize.Height - HeadH) / 2), 1.15); return; }
-            if (FitRect.Contains(e.Location)) { Fit(); return; }
+            if (Overview)
+            {
+                if (PressButton(e.Location)) return;
+            }
+            else
+            {
+                if (MinusRect.Contains(e.Location)) { ZoomAt(new Point(ClientSize.Width / 2, HeadH + (ClientSize.Height - HeadH) / 2), 1 / 1.15); return; }
+                if (PlusRect.Contains(e.Location)) { ZoomAt(new Point(ClientSize.Width / 2, HeadH + (ClientSize.Height - HeadH) / 2), 1.15); return; }
+                if (FitRect.Contains(e.Location)) { Fit(); return; }
+            }
             _pressed = true;
             _dragging = false;
             _down = e.Location;
             double z;
             View(out z, out _dox, out _doy);
+            if (Overview) _far = SeenFromFar;
             _z = z;
             Capture = true;
         }
@@ -608,12 +690,13 @@ namespace MacroTouch
                 Invalidate();
                 return;
             }
-            string h = HitItem(e.Location);
-            Cursor = h.Length > 0 ? Cursors.Hand : Cursors.Default;
-            if (h != _hover) { _hover = h; Invalidate(); OvTipUpdate(); }
+            string h = HitItem(e.Location), b = Overview ? ButtonAt(e.Location) : "";
+            if (b == "percent") b = "";
+            Cursor = h.Length > 0 || b.Length > 0 ? Cursors.Hand : Cursors.Default;
+            if (h != _hover || b != _hotButton) { _hover = h; _hotButton = b; Invalidate(); OvTipUpdate(); }
         }
 
-        protected override void OnMouseLeave(EventArgs e) { _hover = ""; Invalidate(); OvTipUpdate(); base.OnMouseLeave(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = ""; _hotButton = ""; Invalidate(); OvTipUpdate(); base.OnMouseLeave(e); }
 
         protected override void OnMouseUp(MouseEventArgs e)
         {
@@ -624,9 +707,17 @@ namespace MacroTouch
             Cursor = Cursors.Default;
             if (_dragging) { _dragging = false; return; }
             string h = HitItem(e.Location);
-            if (h.Length > 0) _keyAt = h.StartsWith("r:") ? "" : h;
+            if (h.Length > 0) _keyAt = h.StartsWith("r:") && Walk == null ? "" : h;
             Act(h);
             AnnounceSelection(false);
+            if (Overview)
+            {
+                // 3.6: choosing does not move the map; only what is partly out
+                // of it comes in. On the map itself, nothing is chosen.
+                if (h.Length == 0) { if (EmptyClicked != null) EmptyClicked(); }
+                else if (Walk == null && (h.StartsWith("r:") || h.StartsWith("n:") || h == "main")) { Reveal(RectOf(h)); Invalidate(); }
+                return;
+            }
             // 3.5.3: what was clicked comes into view, as by the keyboard, with
             // where it comes from (the whole line of a reaction; for a macro a
             // reaction passes to, that reaction's card).
@@ -638,6 +729,7 @@ namespace MacroTouch
         {
             var r = RectOf(item);
             if (r.IsEmpty) return;
+            if (Overview) { Reveal(r); return; }
             var whole = r;
             int i;
             if (item.StartsWith("r:") && int.TryParse(item.Substring(2), out i) && i >= 0 && i < Rows.Count)
@@ -662,12 +754,15 @@ namespace MacroTouch
                 if (RowClicked != null) RowClicked(Rows[i].Id);
             }
             else if (item == "main") { if (MainClicked != null) MainClicked(); }
-            else if (item == "add") { if (AddEnabled && AddClicked != null) AddClicked(); }
+            // (3.6: the standing map lets the page say why no other one fits.)
+            else if (item == "add") { if ((AddEnabled || Overview) && AddClicked != null) AddClicked(); }
+            else if (item == "any") { if (GlobalAddClicked != null) GlobalAddClicked(); }
+            else if (item.StartsWith("s:")) { if (NextStageClicked != null) NextStageClicked(item.Substring(2)); }
             else if (item.StartsWith("n:")) { if (NodeClicked != null) NodeClicked(item.Substring(2)); }
             else if (item.StartsWith("a:"))
             {
                 var n = NodeById(item.Substring(2));
-                if (n != null && n.AddEnabled && NodeAddClicked != null) NodeAddClicked(n.Id);
+                if (n != null && (n.AddEnabled || Overview) && NodeAddClicked != null) NodeAddClicked(n.Id);
             }
             else if (item.StartsWith("p:") && int.TryParse(item.Substring(2), out i) && HasNextStep(i))
             {
@@ -681,11 +776,10 @@ namespace MacroTouch
         private List<string> Stops()
         {
             LayTree();
+            if (Overview) return StandStops();
             var stops = new List<string> { "main" };
             AddStops("", stops, new HashSet<string>());
-            // 3.5.15: the overview shows only some "new" rows: the keyboard
-            // never stops where nothing is drawn.
-            if (AddEnabled && (!Overview || !AddRect.IsEmpty)) stops.Add("add");
+            if (AddEnabled) stops.Add("add");
             return stops;
         }
 
@@ -701,7 +795,7 @@ namespace MacroTouch
                 if (n == null || !_nodes.Contains(n) || !seen.Add(n.Id ?? "")) continue;
                 stops.Add("n:" + n.Id);
                 AddStops(n.Id ?? "", stops, seen);
-                if (n.AddEnabled && (!Overview || !AddRectOf(n).IsEmpty)) stops.Add("a:" + n.Id);
+                if (n.AddEnabled) stops.Add("a:" + n.Id);
             }
         }
 
@@ -710,7 +804,14 @@ namespace MacroTouch
         {
             get
             {
-                if (_keyAt == "add" && AddEnabled) return "add";
+                if (Walk != null)
+                {
+                    // 3.6: in the preview, one of the screens it looks for (or a place it went by).
+                    var stops = Stops();
+                    return stops.Contains(_keyAt) ? _keyAt : stops.Count > 0 ? stops[0] : "main";
+                }
+                if (Overview && _keyAt.Length > 0 && !RectOf(_keyAt).IsEmpty) return _keyAt;   // 3.6
+                if (_keyAt == "add" && AddEnabled && !Overview) return "add";
                 if (_keyAt == "main") return "main";
                 if (_keyAt.StartsWith("n:") && NodeById(_keyAt.Substring(2)) != null) return _keyAt;
                 if (_keyAt.StartsWith("a:"))
@@ -762,14 +863,15 @@ namespace MacroTouch
             else if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) { e.Handled = true; Act(now); }
             else if (e.KeyCode == Keys.Oemplus || e.KeyCode == Keys.Add) { e.Handled = true; ZoomAt(Middle, 1.15); }
             else if (e.KeyCode == Keys.OemMinus || e.KeyCode == Keys.Subtract) { e.Handled = true; ZoomAt(Middle, 1 / 1.15); }
-            else if (e.KeyCode == Keys.D0 || e.KeyCode == Keys.NumPad0) { e.Handled = true; Fit(); }
+            else if (e.KeyCode == Keys.D0 || e.KeyCode == Keys.NumPad0) { e.Handled = true; if (Overview) ShowAll(); else Fit(); }
             if (to != at && to >= 0 && to < stops.Count)
             {
                 e.Handled = true;
                 string item = stops[to];
-                _keyAt = item.StartsWith("r:") ? "" : item;
+                _keyAt = item.StartsWith("r:") && Walk == null ? "" : item;
                 int i;
-                if (item.StartsWith("r:") && int.TryParse(item.Substring(2), out i) && RowSelected != null) RowSelected(Rows[i].Id);
+                if (Walk != null) { }   // 3.6: the arrows only go to it: Enter follows it
+                else if (item.StartsWith("r:") && int.TryParse(item.Substring(2), out i) && RowSelected != null) RowSelected(Rows[i].Id);
                 else if ((item == "main" || item.StartsWith("n:")) && BoxSelected != null)
                     BoxSelected(item == "main" ? "" : item.Substring(2));
                 RevealWithSource(KeyNow);
@@ -779,7 +881,7 @@ namespace MacroTouch
             base.OnKeyDown(e);
         }
 
-        private Point Middle { get { return new Point(ClientSize.Width / 2, HeadH + (ClientSize.Height - HeadH) / 2); } }
+        private Point Middle { get { return Overview ? StandMiddle : new Point(ClientSize.Width / 2, HeadH + (ClientSize.Height - HeadH) / 2); } }
 
         // Zoomed in, the item the keyboard went to is brought into view (the
         // automatic view shows the whole map).
@@ -793,11 +895,15 @@ namespace MacroTouch
                 // person's own view, it moves to the item.
                 double z, ox, oy;
                 View(out z, out ox, out oy);
-                if (CanvasWidth * Dpi * z <= ClientSize.Width && CanvasH * Dpi * z <= ClientSize.Height - HeadH) return;
+                if (CanvasWidth * Dpi * z <= ClientSize.Width && CanvasH * Dpi * z <= ClientSize.Height - HeadH - FootH) return;
+                if (Overview) _far = SeenFromFar;
                 _z = z; _ox = ox; _oy = oy; _own = true;
             }
             var r = ToScreen(item);
-            float top = HeadH + Px(4), bottom = ClientSize.Height - CoveredBelow - Px(4), left = Px(4), right = ClientSize.Width - Px(4);
+            // (3.6: a chosen one has a ring and maybe a tag over it.)
+            int edge = Px(Overview ? 14 : 4);
+            // (In one column the button that goes up is over that corner, where the tags are.)
+            float top = HeadH + (Overview && NarrowNow && item.Top > 40 ? Px(52) : edge), bottom = ClientSize.Height - CoveredBelow - Math.Max(FootH, Px(4)), left = edge, right = ClientSize.Width - edge;
             if (r.Bottom > bottom) _oy -= r.Bottom - bottom;
             else if (r.Top < top) _oy += top - r.Top;
             if (r.Right > right) _ox -= Math.Min(r.Right - right, r.Left - left);
@@ -841,6 +947,7 @@ namespace MacroTouch
         {
             var g = Prep(e);
             LayTree();
+            if (Overview) { PaintStand(g); return; }   // 3.6
             _runMarks.Clear();      // 3.5.8: what this paint marks, for the tests
             _globalsDrawn.Clear();  // 3.5.9
             _globalsRects.Clear();
@@ -853,9 +960,8 @@ namespace MacroTouch
             // The heading and the zoom.
             if (HeadTitle) Draw.Text(g, "O fluxo", Fonts.Control, T.Text, new Rectangle(Px(12), Px(4), Px(60), Px(22)), ContentAlignment.MiddleLeft);
             // 3.5.8: past what the page put there, and only whole (never cut).
-            // 3.5.15: the overview says the order with its numbers and lines: no sentence.
             int headX = (HeadTitle ? Px(70) : Px(8)) + (HeadReserve > 0 ? HeadReserve + Px(10) : 0), headW = ZoomBox.Left - Px(8) - headX;
-            _headDrawn = !Overview && headW > 0 && Draw.MeasureText(HeadText, Fonts.Small, 0f).Width <= headW;
+            _headDrawn = headW > 0 && Draw.MeasureText(HeadText, Fonts.Small, 0f).Width <= headW;
             if (_headDrawn) Draw.Text(g, HeadText, Fonts.Small, T.Muted, new Rectangle(headX, Px(4), headW, Px(22)), ContentAlignment.MiddleLeft);
             PaintZoom(g);
 
@@ -870,9 +976,6 @@ namespace MacroTouch
             float k = (float)(z * Dpi);
             PaintGrid(g, clip, z * Dpi, ox, oy);
             TraceSelection();
-            if (Overview) PaintOverview(g, clip, k);   // 3.5.15
-            else
-            {
             // The branches: from each macro's right side to each of its
             // reactions and to its new row.
             PaintFan(g, NodeRect, "", AddRect, k, clip);
@@ -888,7 +991,6 @@ namespace MacroTouch
             foreach (var n in _nodes)
                 if (ToScreen(AddRectOf(n)).IntersectsWith(clip)) PaintAdd(g, AddRectOf(n), n.AddText, n.AddNote, n.AddEnabled, _hover == "a:" + n.Id, k, n.NextStep > 0);
             for (int i = 0; i < Rows.Count; i++) if (HasNextStep(i)) PaintNextStep(g, i, k, clip);
-            }
             if (Selected != null || !string.IsNullOrEmpty(SelectedNode) || MainSelected)
             {
                 int index = Rows.FindIndex(row => row.Id == Selected);
@@ -921,7 +1023,7 @@ namespace MacroTouch
             {
                 return Rows.Exists(r => r.Global && !r.Off)
                     ? "prioridade entre reações elegíveis · gerais antes das locais, de cima para baixo"
-                    : (MainOnce ? "o principal roda uma vez" : "o principal roda em ciclos") +
+                    : (MainOnce ? "a etapa 1 roda uma vez" : "a etapa 1 se repete") +
                       " · a primeira reação elegível tem prioridade";
             }
         }
@@ -976,11 +1078,12 @@ namespace MacroTouch
         internal Color GridMinor(double k)
         {
             double step = GridStep * k;
-            int alpha = (int)Math.Round(14 * Math.Max(0, Math.Min(1, (step - 7) / 7.0)));
+            // (3.6: lighter under the standing map, whose lines go up and down too.)
+            int alpha = (int)Math.Round((Overview ? 6 : 14) * Math.Max(0, Math.Min(1, (step - 7) / 7.0)));
             return Color.FromArgb(alpha, T.Text);
         }
 
-        internal Color GridMajorColor { get { return Color.FromArgb(26, T.Text); } }
+        internal Color GridMajorColor { get { return Color.FromArgb(Overview ? 10 : 26, T.Text); } }
 
         private void PaintGrid(Graphics g, Rectangle clip, double k, double ox, double oy)
         {
@@ -1013,7 +1116,7 @@ namespace MacroTouch
         }
 
         // For the tests: where the grid's lines are now (control pixels), and its square.
-        internal double GridSquare { get { double z, ox, oy; View(out z, out ox, out oy); return GridStep * z * Dpi; } }
+        internal double GridSquare { get { double z, ox, oy; View(out z, out ox, out oy); return GridStep * (Overview ? RealZoom : z) * Dpi; } }
         internal PointF GridOrigin { get { double z, ox, oy; View(out z, out ox, out oy); return new PointF((float)ox, (float)oy); } }
 
         private void PaintZoom(Graphics g)
@@ -1299,7 +1402,7 @@ namespace MacroTouch
                     string name = row.Name + (row.Off ? " · desligada" : "");
                     float nameRoom = br.Right - tx - 6 * k;
                     // 3.5: one looked for in the whole flow says so, under its name.
-                    string from = row.Global ? (row.From.Length > 0 ? "no fluxo todo · " + row.From : "no fluxo todo") : row.From;
+                    string from = row.Global ? (row.From.Length > 0 ? "em qualquer etapa · " + row.From : "em qualquer etapa") : row.From;
                     if (from.Length > 0)
                     {
                         Draw.Text(g, name, fb, textColor, Rectangle.Round(new RectangleF(tx, cy - 16 * k, nameRoom, 16 * k)), ContentAlignment.BottomLeft);

@@ -34,14 +34,15 @@ namespace MacroTouch
         public string FlowName = "";
         public string MainName = "";
         // 3.5: where the reaction lives (its Depois' choices); null: the main.
-        public ReactionPlace Place;
+        public ReactionPlace Place = null;
         // 3.5: the main's kind ("desktop", "emulator"; "" any): what it may pass to.
         public string MainKind = "";
         // 3.5.19: the flow's file: its macros open under it in the lists.
         public string FlowPath = "";
-        public bool HasRecording;
-        public PickFunc Pick;
-        public PhotoFunc Photo;
+        // (3.6: the page has its own card, and gives none of these nor the place.)
+        public bool HasRecording = false;
+        public PickFunc Pick = null;
+        public PhotoFunc Photo = null;
     }
 
     // A dialog host for the same editor used in the flow inspector.

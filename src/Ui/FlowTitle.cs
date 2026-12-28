@@ -22,24 +22,49 @@ namespace MacroTouch.Ui
             Size = new Size(240, 28);
         }
 
-        public string FlowName { get { return _name; } set { _name = value ?? ""; AccessibleName = "Trocar de fluxo: " + _name; Invalidate(); } }
+        // 3.6: only the name, while the flow cannot be changed for another (the preview).
+        private bool _quiet;
+        public bool Quiet
+        {
+            get { return _quiet; }
+            set
+            {
+                if (_quiet == value) return;
+                _quiet = value;
+                TabStop = !value;
+                Cursor = value ? Cursors.Default : Cursors.Hand;
+                AccessibleRole = value ? AccessibleRole.StaticText : AccessibleRole.Default;
+                Say();
+                Invalidate();
+            }
+        }
+
+        // 3.6: also over a macro, in the Controle; there, small on each of two sides.
+        private string _what = "fluxo";
+        private bool _small;
+        public string What { get { return _what; } set { _what = value ?? ""; Say(); } }
+        public bool Small { get { return _small; } set { _small = value; Invalidate(); } }
+        private Font NameFont { get { return _small ? Fonts.Heading : Fonts.Page; } }
+        private void Say() { AccessibleName = (_quiet ? "" : "Trocar de " + _what + ": ") + _name; }
+
+        public string FlowName { get { return _name; } set { _name = value ?? ""; Say(); Invalidate(); } }
         // Its height (renaming puts its box over the name).
-        public int NameHeight { get { return Dp.Of(this, 28); } }
+        public int NameHeight { get { return Dp.Of(this, _small ? 24 : 28); } }
 
         private int S(int v) { return Dp.Of(this, v); }
 
         // The width the whole name and its chevron ask (the layout gives at most this).
-        public int NaturalWidth { get { return S(4) * 2 + Draw.MeasureText(_name, Fonts.Page, 0f).Width + S(6) + S(16) + S(4); } }
+        public int NaturalWidth { get { return S(4) * 2 + Draw.MeasureText(_name, NameFont, 0f).Width + S(6) + S(16) + S(4); } }
 
         // Whether the whole name shows (else it ends in "…", whole in its tooltip).
-        public bool NameFits { get { return Draw.MeasureText(_name, Fonts.Page, 0f).Width + S(8) + S(16) + S(6) <= Width; } }
+        public bool NameFits { get { return Draw.MeasureText(_name, NameFont, 0f).Width + S(8) + S(16) + S(6) <= Width; } }
 
         // Where the name's pill ends (what sits beside the name goes after it).
-        public int NamePillWidth { get { return Math.Min(Width - 1, S(4) * 2 + Draw.MeasureText(_name, Fonts.Page, 0f).Width + S(6) + S(16) + S(4)); } }
+        public int NamePillWidth { get { return Math.Min(Width - 1, S(4) * 2 + Draw.MeasureText(_name, NameFont, 0f).Width + S(6) + S(16) + S(4)); } }
 
         protected override void OnMouseDown(MouseEventArgs e)
         {
-            if (e.Button == MouseButtons.Left) { _down = true; Focus(); Invalidate(); }
+            if (e.Button == MouseButtons.Left && !_quiet) { _down = true; Focus(); Invalidate(); }
             base.OnMouseDown(e);
         }
         protected override void OnMouseUp(MouseEventArgs e) { _down = false; Invalidate(); base.OnMouseUp(e); }
@@ -47,7 +72,7 @@ namespace MacroTouch.Ui
 
         protected override void OnKeyDown(KeyEventArgs e)
         {
-            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space || e.KeyCode == Keys.F4 || (e.Alt && e.KeyCode == Keys.Down))
+            if (!_quiet && (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space || e.KeyCode == Keys.F4 || (e.Alt && e.KeyCode == Keys.Down)))
             {
                 if (!KeyRepeat) OnClick(EventArgs.Empty);
                 e.Handled = true;
@@ -60,15 +85,17 @@ namespace MacroTouch.Ui
             var g = Prep(e);
             int pad = S(4), nameH = NameHeight;
             // The name and its chevron: a quiet pill under them on hover (it is a button).
-            int nameW = Draw.MeasureText(_name, Fonts.Page, 0f).Width;
+            int nameW = Draw.MeasureText(_name, NameFont, 0f).Width;
             int chevron = S(16);
             int pillW = Math.Min(Width - 1, pad * 2 + nameW + S(6) + chevron + pad);
             var pill = new Rectangle(0, 0, pillW, nameH);
-            if (Hover || _down) Draw.FillRounded(g, pill, S(8), _down ? T.SurfaceHover : Theme.Blend(T.Ghost, T.Background, 0.25));
-            if (ShowsFocus) Draw.StrokeRounded(g, pill, S(8), Color.FromArgb(160, T.Accent), 1f);
+            bool hot = (Hover || _down) && !_quiet;
+            if (hot) Draw.FillRounded(g, pill, S(8), _down ? T.SurfaceHover : Theme.Blend(T.Ghost, T.Background, 0.25));
+            if (ShowsFocus && !_quiet) Draw.StrokeRounded(g, pill, S(8), Color.FromArgb(160, T.Accent), 1f);
             int textRoom = Math.Max(S(20), pillW - pad * 2 - S(6) - chevron);
-            if (!Hover && !_down) Draw.ArtShade(g, this, T, _name, Fonts.Page, new Rectangle(pad, 0, textRoom, nameH), ContentAlignment.MiddleLeft, 0f, false);   // on the photo (I14)
-            Draw.Text(g, _name, Fonts.Page, Enabled ? T.Text : T.Muted, new Rectangle(pad, 0, textRoom, nameH), ContentAlignment.MiddleLeft);
+            if (!hot) Draw.ArtShade(g, this, T, _name, NameFont, new Rectangle(pad, 0, textRoom, nameH), ContentAlignment.MiddleLeft, 0f, false);   // on the photo (I14)
+            Draw.Text(g, _name, NameFont, Enabled ? T.Text : T.Muted, new Rectangle(pad, 0, textRoom, nameH), ContentAlignment.MiddleLeft);
+            if (_quiet) return;
             int cx = pad + Math.Min(nameW, textRoom) + S(6);
             Icons.Paint(g, Icons.Chevron, new Rectangle(cx, (nameH - chevron) / 2 + S(1), chevron, chevron), Hover ? T.Text : T.Muted);
         }

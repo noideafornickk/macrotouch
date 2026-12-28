@@ -89,7 +89,7 @@ namespace MacroTouch
             _bar.ChangeMode += delegate(ReferenceGuideMode mode) { SetMode(mode); };
             _bar.ChangeSelection += delegate(int direction) { SelectStep(_selected + direction); };
             _bar.ChangeScope += delegate { SetAllSteps(!_all); };
-            _bar.Finished += delegate { StopReason = "Guia fechado."; Close(); };
+            _bar.Finished += delegate { StopReason = "Preparação fechada."; Close(); };
             _bar.StartRequested += delegate { var h = StartRequested; if (h != null) h(); };
             _bar.EditStepsRequested += delegate { var h = EditStepsRequested; if (h != null && _steps.Count > 0) h(_selected); };
             _bar.ChangePhotoRequested += delegate { var h = ChangePhotoRequested; if (h != null) h(); };
@@ -185,7 +185,7 @@ namespace MacroTouch
         {
             get
             {
-                if (_steps.Count == 0) return "Foto de referência · ajuste a câmera e a posição no jogo.";
+                if (_steps.Count == 0) return "Foto do jogo · deixe a câmera e a posição iguais às dela.";
                 var step = _steps[_selected]; string action = step.ActionLabel();
                 if (step.IsKey) action += " · " + (string.IsNullOrWhiteSpace(step.KeyName) ? KeyNames.Name(step.KeyVk, step.KeyScan) : step.KeyName) + " · sem ponto na tela";
                 else
@@ -228,8 +228,8 @@ namespace MacroTouch
             if (disposition == ReferenceGuideDisposition.Close)
             {
                 StopReason = !state.Exists || state.ProcessId != _pid ? "A janela do jogo foi encerrada ou trocada." :
-                    !state.Foreground || !state.Visible || state.Minimized ? "O jogo saiu do foco. O guia foi fechado." :
-                    "O tamanho da janela mudou. Abra o guia novamente com as dimensões gravadas.";
+                    !state.Foreground || !state.Visible || state.Minimized ? "O jogo saiu da frente. A preparação foi fechada." :
+                    "O tamanho da janela mudou. Prepare de novo, com ela como na gravação.";
                 Close(); return;
             }
             if (_suspended || disposition == ReferenceGuideDisposition.Hide) { HideGuide(); return; }
@@ -305,7 +305,8 @@ namespace MacroTouch
         private readonly Theme _theme;
         private readonly TextLabel _label = new TextLabel { Font = Fonts.SmallBold, TextAlign = ContentAlignment.MiddleLeft };
         private readonly TextLabel _summary = new TextLabel { Font = Fonts.Small, Ellipsis = true, TextAlign = ContentAlignment.MiddleLeft };
-        private readonly IconButton _image = new IconButton { Caption = "Imagem", Role = ButtonRole.Neutral };
+        // 3.6: the Controle's own words for the same choice: Foto, Passos, Ambos.
+        private readonly IconButton _image = new IconButton { Caption = "Foto", Role = ButtonRole.Neutral };
         private readonly IconButton _steps = new IconButton { Caption = "Passos", Role = ButtonRole.Neutral };
         private readonly IconButton _both = new IconButton { Caption = "Ambos", Role = ButtonRole.Neutral };
         private readonly IconButton _less = new IconButton { Icon = Icons.Minus, Role = ButtonRole.Neutral };
@@ -333,7 +334,7 @@ namespace MacroTouch
             { Controls.Add(c); var t = c as ThemedControl; if (t != null) t.ApplyTheme(theme); }
             foreach (var b in new[] { _image, _steps, _both, _less, _more, _previous, _next, _scope, _close, _start, _edit, _photo })
             { b.CaptionFont = Fonts.Control; b.AccessibleName = b.Caption; b.FocusOnMouseDown = false; b.TabStop = false; }
-            _less.AccessibleName = "Diminuir a opacidade da imagem"; _more.AccessibleName = "Aumentar a opacidade da imagem";
+            _less.AccessibleName = "Diminuir a opacidade da foto"; _more.AccessibleName = "Aumentar a opacidade da foto";
             _previous.AccessibleName = "Mostrar passo anterior"; _next.AccessibleName = "Mostrar próximo passo";
             _close.AccessibleName = "Fechar visualizador e voltar ao aplicativo";
             _less.Click += delegate { var h = ChangeOpacity; if (h != null) h(-10); };
@@ -371,7 +372,7 @@ namespace MacroTouch
             _steps.Role = mode == ReferenceGuideMode.Steps ? ButtonRole.Accent : ButtonRole.Neutral;
             _both.Role = mode == ReferenceGuideMode.Both ? ButtonRole.Accent : ButtonRole.Neutral;
             bool picture = image && mode != ReferenceGuideMode.Steps;
-            _label.Text = image ? "Opacidade da imagem: " + opacity + "%" : "Sem foto salva";
+            _label.Text = image ? "Opacidade da foto: " + opacity + "%" : "Sem foto salva";
             _photo.Caption = image ? "Trocar foto" : "Guardar foto"; _photo.AccessibleName = _photo.Caption;
             _less.Enabled = picture && opacity > 10; _more.Enabled = picture && opacity < 70;
             _scope.Caption = all ? "Só este passo" : "Todos os passos"; _scope.AccessibleName = all ? "Mostrar só o passo selecionado" : "Mostrar todos os passos";
@@ -380,7 +381,7 @@ namespace MacroTouch
             _next.Enabled = selected + 1 < count && mode != ReferenceGuideMode.Image;
             _summary.Text = summary; _summary.AccessibleName = summary;
         }
-        internal void SetPercentage(int value) { _label.Text = "Opacidade da imagem: " + value + "%"; _less.Enabled = value > 10; _more.Enabled = value < 70; }
+        internal void SetPercentage(int value) { _label.Text = "Opacidade da foto: " + value + "%"; _less.Enabled = value > 10; _more.Enabled = value < 70; }
         protected override bool ShowWithoutActivation { get { return true; } }
         protected override CreateParams CreateParams
         { get { var cp = base.CreateParams; cp.ExStyle |= Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE | Native.WS_EX_TOPMOST; return cp; } }

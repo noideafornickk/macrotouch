@@ -11,43 +11,52 @@ namespace MacroTouch.Ui
     // look (white dropdown arrows, square check boxes, grey trackbars) that
     // no theme can reach; these draw themselves from the Theme tokens.
 
+    // 3.6: six sizes for the whole app (12, 13, 14, 16, 20 and 28 px, in
+    // points), nothing under 12 px but on the map seen from afar. Bold only
+    // for names and titles; what is pressed or read as a label is Semibold.
     public static class Fonts
     {
-        public static readonly Font Body = new Font("Segoe UI", 9.5f);
-        public static readonly Font BodyBold = new Font("Segoe UI", 9.5f, FontStyle.Bold);   // 3.3.3: the questions' **marked** words
-        public static readonly Font Small = new Font("Segoe UI", 8.25f);
-        public static readonly Font SmallBold = new Font("Segoe UI", 8.25f, FontStyle.Bold);
-        public static readonly Font Eyebrow = new Font("Segoe UI", 7.75f, FontStyle.Bold);
-        public static readonly Font Control = new Font("Segoe UI", 9f, FontStyle.Bold);
-        public static readonly Font Caption = new Font("Segoe UI", 10.5f, FontStyle.Bold);
-        public static readonly Font Title = new Font("Segoe UI", 9f, FontStyle.Bold);
-        public static readonly Font Status = new Font("Segoe UI", 16f, FontStyle.Bold);
-        public static readonly Font Heading = new Font("Segoe UI", 12f, FontStyle.Bold);
-        public static readonly Font PageTitle = new Font("Segoe UI", 13.5f, FontStyle.Bold);
+        private const string Face = "Segoe UI", Half = "Segoe UI Semibold";
+        private const float Px12 = 9f, Px13 = 9.75f, Px14 = 10.5f, Px16 = 12f, Px20 = 15f, Px28 = 21f;
+
+        public static readonly Font Body = new Font(Face, Px13);
+        public static readonly Font BodyBold = new Font(Half, Px13);   // 3.3.3: the questions' **marked** words
+        public static readonly Font Small = new Font(Face, Px12);
+        public static readonly Font SmallBold = new Font(Half, Px12);
+        public static readonly Font Eyebrow = new Font(Half, Px12);
+        public static readonly Font Control = new Font(Half, Px13);
+        public static readonly Font Caption = new Font(Half, Px14);
+        public static readonly Font Title = new Font(Face, Px13, FontStyle.Bold);
+        public static readonly Font Status = new Font(Face, Px20, FontStyle.Bold);
+        public static readonly Font Heading = new Font(Face, Px16, FontStyle.Bold);
+        public static readonly Font PageTitle = new Font(Face, Px20, FontStyle.Bold);
         public static readonly Font Glyph = new Font("Segoe MDL2 Assets", 11f);
         public static readonly Font GlyphSmall = new Font("Segoe MDL2 Assets", 9f);
-        public static readonly Font Dot = new Font("Segoe UI", 11f);
-        // 3.0 window (sizes of the approved redesign, in points: 13 px = 9.75).
-        public static readonly Font Nav = new Font("Segoe UI", 9.75f);
-        public static readonly Font NavBold = new Font("Segoe UI", 9.75f, FontStyle.Bold);
-        public static readonly Font RailFoot = new Font("Segoe UI", 9f);
-        public static readonly Font Tiny = new Font("Segoe UI", 7.1f, FontStyle.Bold);
-        public static readonly Font Version = new Font("Segoe UI", 7.9f);
-        public static readonly Font Hero = new Font("Segoe UI", 16.5f, FontStyle.Bold);
-        public static readonly Font Page = new Font("Segoe UI", 15f, FontStyle.Bold);
-        public static readonly Font Play = new Font("Segoe UI", 14.25f, FontStyle.Bold);
-        public static readonly Font PlayHint = new Font("Segoe UI", 9.75f);
-        public static readonly Font Tile = new Font("Segoe UI", 9.4f, FontStyle.Bold);
-        public static readonly Font StatusLine = new Font("Segoe UI", 11.25f, FontStyle.Bold);
-        public static readonly Font Info = new Font("Segoe UI", 9f);
-        public static readonly Font Semi = new Font("Segoe UI Semibold", 9.75f);
-        public static readonly Font SemiSmall = new Font("Segoe UI Semibold", 9f);
-        public static readonly Font SemiValue = new Font("Segoe UI Semibold", 9.4f);
-        public static readonly Font Chip = new Font("Segoe UI", 8.25f);
-        public static readonly Font Capsule = new Font("Segoe UI", 8.6f);
-        public static readonly Font SlotName = new Font("Segoe UI", 9.75f, FontStyle.Bold);
-        public static readonly Font Where = new Font("Segoe UI", 9f);
-        public static readonly Font Tab = new Font("Segoe UI", 9f, FontStyle.Bold);
+        public static readonly Font Dot = new Font(Face, Px14);
+        public static readonly Font Nav = new Font(Face, Px13);
+        public static readonly Font NavBold = new Font(Half, Px13);
+        public static readonly Font RailFoot = new Font(Face, Px13);
+        public static readonly Font Tiny = new Font(Half, Px12);
+        public static readonly Font Version = new Font(Face, Px12);
+        public static readonly Font Hero = new Font(Face, Px20, FontStyle.Bold);
+        public static readonly Font Page = new Font(Face, Px20, FontStyle.Bold);
+        public static readonly Font Play = new Font(Face, Px16, FontStyle.Bold);
+        public static readonly Font PlayHint = new Font(Half, Px12);
+        public static readonly Font Tile = new Font(Half, Px13);
+        public static readonly Font StatusLine = new Font(Half, Px14);
+        public static readonly Font Info = new Font(Face, Px12);
+        public static readonly Font Semi = new Font(Half, Px13);
+        public static readonly Font SemiValue = new Font(Half, Px13);
+        public static readonly Font Chip = new Font(Face, Px12);
+        public static readonly Font Capsule = new Font(Face, Px12);
+        public static readonly Font SlotName = new Font(Face, Px13, FontStyle.Bold);
+        public static readonly Font Where = new Font(Face, Px12);
+        public static readonly Font Tab = new Font(Half, Px13);
+        // Names on the map and in lists; the count before a recording.
+        public static readonly Font Name = new Font(Face, Px14, FontStyle.Bold);
+        public static readonly Font Big = new Font(Face, Px28, FontStyle.Bold);
+        // The paragraph of a page that has nothing yet.
+        public static readonly Font Lead = new Font(Face, Px14);
 
         // The app's own fonts (these and the glyph ones): the ones Draw puts
         // in the window's scale. A control's Font is WinForms' to rescale.
@@ -184,7 +193,13 @@ namespace MacroTouch.Ui
             // trimming above visible: a text longer than its box ends in an
             // ellipsis instead of having its last line sliced horizontally.
             if (wrap) sf.FormatFlags |= StringFormatFlags.LineLimit;
-            else sf.FormatFlags |= StringFormatFlags.NoWrap;
+            else
+            {
+                // One line is drawn whole even in a box a little lower than it:
+                // with the limit, a box one pixel short showed nothing at all.
+                sf.FormatFlags |= StringFormatFlags.NoWrap;
+                sf.FormatFlags &= ~StringFormatFlags.LineLimit;
+            }
             return sf;
         }
 
@@ -221,7 +236,10 @@ namespace MacroTouch.Ui
         {
             if (string.IsNullOrEmpty(s)) return;
             f = Scaled(f);
-            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            // 3.6: without grid-fitting. With it, the tight typographic spacing
+            // set letters against each other ("semensaio", "EmEntrar"); what
+            // measures a text below goes the same way, or boxes and words part.
+            g.TextRenderingHint = TextRenderingHint.AntiAlias;
             using (var b = new SolidBrush(c))
             {
                 if (spacing <= 0f)
@@ -253,10 +271,8 @@ namespace MacroTouch.Ui
             }
         }
 
-        // Without grid-fitting. With it, the tight typographic spacing lets a
-        // glyph cover its neighbour: "Portal.json" came out as "Portaljson",
-        // the "j" over the dot. For file names and anything where a dropped
-        // character changes the meaning.
+        // For file names and anything where a dropped character changes the
+        // meaning: leaves the surface's own text setting as it was.
         public static void TextExact(Graphics g, string s, Font f, Color c, Rectangle r, ContentAlignment a)
         {
             if (string.IsNullOrEmpty(s)) return;
@@ -305,7 +321,7 @@ namespace MacroTouch.Ui
             if (string.IsNullOrEmpty(s)) return new Size(0, f.Height);
             lock (MeasureGraphics)
             {
-                MeasureGraphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                MeasureGraphics.TextRenderingHint = TextRenderingHint.AntiAlias;
                 using (var sf = Format(ContentAlignment.TopLeft, false))
                 {
                     var sz = MeasureGraphics.MeasureString(s, f, int.MaxValue, sf);
@@ -324,7 +340,7 @@ namespace MacroTouch.Ui
             if (string.IsNullOrEmpty(s) || width <= 0) return f.Height;
             lock (MeasureGraphics)
             {
-                MeasureGraphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                MeasureGraphics.TextRenderingHint = TextRenderingHint.AntiAlias;
                 using (var sf = Format(ContentAlignment.TopLeft, true))
                     return (int)Math.Ceiling(MeasureGraphics.MeasureString(s, f, width, sf).Height);
             }
@@ -338,7 +354,7 @@ namespace MacroTouch.Ui
             f = Scaled(f);
             lock (MeasureGraphics)
             {
-                MeasureGraphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                MeasureGraphics.TextRenderingHint = TextRenderingHint.AntiAlias;
                 using (var sf = Format(ContentAlignment.TopLeft, wrap))
                 {
                     int chars, lines;
@@ -534,6 +550,7 @@ namespace MacroTouch.Ui
         protected override void OnPaint(PaintEventArgs e)
         {
             var c = Enabled ? ForeColor : Theme.Blend(ForeColor, T.Background, 0.5);
+            if (AutoColor && Muted && Enabled && Draw.OnPhoto(this)) c = T.TextSecondary;
             if (Halo) Draw.ArtShade(e.Graphics, this, T, Text, Font, ClientRectangle, _align, _spacing, Wrap);
             Draw.Text(e.Graphics, Text, Font, c, ClientRectangle, _align, _spacing, Wrap);
         }
@@ -633,7 +650,9 @@ namespace MacroTouch.Ui
         public Divider() { Height = 1; TabStop = false; }
         protected override void OnPaint(PaintEventArgs e)
         {
-            using (var b = new SolidBrush(T.Divider)) e.Graphics.FillRectangle(b, ClientRectangle);
+            // 3.6: a veil of the text's colour: seen on any paper (on glass, a
+            // tone of the card's vanished).
+            using (var b = new SolidBrush(Color.FromArgb(T.IsDark ? 24 : 32, T.Text))) e.Graphics.FillRectangle(b, ClientRectangle);
         }
     }
 
@@ -731,8 +750,9 @@ namespace MacroTouch.Ui
         {
             var g = Prep(e);
             var track = new Rectangle(0, 0, Width - 1, Height - 1);
-            var tc = _checked ? T.Accent : T.Ghost;
-            if (Hover) tc = Theme.Lighten(tc, 0.08);
+            var tc = _checked ? T.AccentFill : T.IsDark ? Theme.Lighten(T.Surface, 0.14) : T.Ghost;
+            if (Hover) tc = _checked ? T.AccentFillHover : T.IsDark ? Theme.Lighten(tc, 0.08) : Theme.Darken(tc, 0.05);
+            if (!Enabled) tc = Theme.Blend(tc, T.Surface, 0.55);
             Draw.FillRounded(g, track, Height / 2, tc);
             if (ShowsFocus) Draw.StrokeRounded(g, track, Height / 2, _checked ? T.Text : T.Accent, 1.5f);
             else if (!_checked) Draw.StrokeRounded(g, track, Height / 2, T.Border, 1f);
@@ -910,6 +930,10 @@ namespace MacroTouch.Ui
         private int _hoverIdx = -1;
         private Rectangle[] _cells = new Rectangle[0];
         public event EventHandler SelectedIndexChanged;
+        // 3.6: options that do not apply now, shown dim. Chosen, they say why
+        // (OffClicked) instead of changing anything.
+        public readonly HashSet<int> Off = new HashSet<int>();
+        public event Action<int> OffClicked;
 
         public Segmented()
         {
@@ -1044,8 +1068,13 @@ namespace MacroTouch.Ui
         {
             if (e.Button != MouseButtons.Left) { base.OnMouseDown(e); return; }
             int h = HitTest(e.Location);
-            if (h >= 0) { Focus(); SelectedIndex = h; }
+            if (h >= 0) { Focus(); Choose(h); }
             base.OnMouseDown(e);
+        }
+        private void Choose(int i)
+        {
+            if (!Off.Contains(i)) { SelectedIndex = i; return; }
+            if (OffClicked != null) OffClicked(i);
         }
         protected override bool IsInputKey(Keys k) { return k == Keys.Left || k == Keys.Right || (ArrowsMove && k == Keys.Enter) || base.IsInputKey(k); }
         protected override void OnKeyDown(KeyEventArgs e)
@@ -1059,17 +1088,17 @@ namespace MacroTouch.Ui
                 else if (e.KeyCode == Keys.End) to = Items.Count - 1;
                 else if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
                 {
-                    if (!KeyRepeat && at != _sel) SelectedIndex = at;
+                    if (!KeyRepeat && at != _sel) Choose(at);
                     e.Handled = true;
                 }
                 if (to != at) { _cursor = to == _sel ? -1 : to; Invalidate(); e.Handled = true; }
                 base.OnKeyDown(e);
                 return;
             }
-            if (e.KeyCode == Keys.Left && _sel > 0) { SelectedIndex = _sel - 1; e.Handled = true; }
-            else if (e.KeyCode == Keys.Right && _sel < Items.Count - 1) { SelectedIndex = _sel + 1; e.Handled = true; }
-            else if (e.KeyCode == Keys.Home && Items.Count > 0 && _sel != 0) { SelectedIndex = 0; e.Handled = true; }
-            else if (e.KeyCode == Keys.End && Items.Count > 0 && _sel != Items.Count - 1) { SelectedIndex = Items.Count - 1; e.Handled = true; }
+            if (e.KeyCode == Keys.Left && _sel > 0) { Choose(_sel - 1); e.Handled = true; }
+            else if (e.KeyCode == Keys.Right && _sel < Items.Count - 1) { Choose(_sel + 1); e.Handled = true; }
+            else if (e.KeyCode == Keys.Home && Items.Count > 0 && _sel != 0) { Choose(0); e.Handled = true; }
+            else if (e.KeyCode == Keys.End && Items.Count > 0 && _sel != Items.Count - 1) { Choose(Items.Count - 1); e.Handled = true; }
             base.OnKeyDown(e);
         }
 
@@ -1085,13 +1114,15 @@ namespace MacroTouch.Ui
                 var c = _cells[i];
                 if (i == _sel)
                 {
-                    Draw.FillRounded(g, c, 5, T.Accent);
-                    Draw.Text(g, Items[i], Fonts.Control, T.AccentText, c, ContentAlignment.MiddleCenter);
+                    // 3.6: a quiet pill; the accent is the main button's.
+                    Draw.FillRounded(g, c, S(6), Enabled ? T.Selected : Theme.Blend(T.Selected, T.Surface, 0.5));
+                    Draw.Text(g, Items[i], Fonts.Control, Enabled ? T.Text : T.Muted, c, ContentAlignment.MiddleCenter);
                 }
                 else
                 {
-                    if (i == _hoverIdx) Draw.FillRounded(g, c, 5, T.Ghost);
-                    Draw.Text(g, Items[i], Fonts.Control, Enabled ? T.Muted : Theme.Blend(T.Muted, T.Background, 0.5), c, ContentAlignment.MiddleCenter);
+                    bool off = Off.Contains(i);
+                    if (i == _hoverIdx && !off) Draw.FillRounded(g, c, S(6), T.Raised);
+                    Draw.Text(g, Items[i], Fonts.Control, !Enabled || off ? Theme.Blend(T.Muted, T.Input, 0.45) : i == _hoverIdx ? T.Text : T.TextSecondary, c, ContentAlignment.MiddleCenter);
                 }
             }
             if (ShowsFocus) Draw.StrokeRounded(g, r, 8, Color.FromArgb(140, T.Accent), 1f);
@@ -1127,6 +1158,9 @@ namespace MacroTouch.Ui
         public int Divisor { get { return _scale; } set { _scale = Math.Max(1, value); Invalidate(); } }
         public int Decimals { get { return _decimals; } set { _decimals = Math.Max(0, Math.Min(3, value)); Invalidate(); } }
         public string Suffix { get { return _suffix; } set { _suffix = value ?? ""; Invalidate(); } }
+        // 3.6: what − and + go to from a value (way: -1 or 1), when it is not
+        // one Increment away.
+        public Func<int, int, int> NextOf;
         private bool Scaled { get { return _scale > 1 || _decimals > 0 || _suffix.Length > 0; } }
         public int Value
         {
@@ -1146,6 +1180,13 @@ namespace MacroTouch.Ui
         // never silently clamped. Plain `Value += 1` wraps at Int32.MaxValue.
         private void Adjust(int delta)
         {
+            if (NextOf != null && delta != 0)
+            {
+                int v = _val;
+                for (int left = Math.Max(1, Math.Abs(delta) / _inc); left > 0; left--) v = Math.Max(_min, Math.Min(_max, NextOf(v, Math.Sign(delta))));
+                Value = v;
+                return;
+            }
             long next = (long)_val + delta;
             if (next < _min) next = _min;
             if (next > _max) next = _max;
@@ -1244,7 +1285,7 @@ namespace MacroTouch.Ui
         public bool Editing { get { return _edit != null && _edit.Visible && _edit.ContainsFocus; } }
         protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
 
-        private void BeginEdit()
+        internal void BeginEdit()
         {
             if (_edit == null)
             {
@@ -1278,6 +1319,9 @@ namespace MacroTouch.Ui
         // stays where it went; with the window behind, the window gives it
         // back to the stepper (it gave it to the hidden box: nothing).
         private bool _ending;
+
+        // What is being typed, taken as the value.
+        public void CommitEdit() { if (_edit != null) EndEdit(true, false); }
 
         private void EndEdit(bool keep, bool byKey)
         {
@@ -1313,7 +1357,7 @@ namespace MacroTouch.Ui
             var g = Prep(e);
             var r = new Rectangle(0, 0, Width - 1, Height - 1);
             var textColor = Enabled ? T.Text : Theme.Blend(T.Muted, T.Background, 0.4);
-            var signColor = Enabled ? T.Muted : Theme.Blend(T.Muted, T.Background, 0.6);
+            var signColor = Enabled ? T.TextSecondary : Theme.Blend(T.Muted, T.Background, 0.6);
             Draw.FillRounded(g, r, 8, Enabled ? T.Input : Theme.Blend(T.Input, T.Surface, 0.5));
             // After a click too (see Slider): focused, the wheel changes the number.
             Draw.StrokeRounded(g, r, 8, Focused ? Color.FromArgb(160, T.Accent) : Color.FromArgb(Enabled ? 255 : 120, T.Border), 1f);
@@ -1768,7 +1812,7 @@ namespace MacroTouch.Ui
     {
         public static TextLabel Eyebrow(Control parent, string text, int x, int y, int w)
         {
-            var l = new TextLabel { Text = text.ToUpperInvariant(), Font = Fonts.Eyebrow, Location = new Point(x, y), Size = new Size(w, 14), Muted = true, LetterSpacing = 0.6f, Tag = "muted" };
+            var l = new TextLabel { Text = text, Font = Fonts.Eyebrow, Location = new Point(x, y), Size = new Size(w, 16), Muted = true, Tag = "muted" };
             parent.Controls.Add(l);
             return l;
         }

@@ -73,11 +73,15 @@ namespace MacroTouch.Tests
             public string SlotFlowPath(int index) { return ""; }
             public void UseFromLibrary(string path) { throw NoRuntime(); }
             public void LibraryMoved(string from, string to, Macro saved = null) { }
+            public void MakeNew(string what) { throw NoRuntime(); }
+            public void ChangePace(string path) { throw NoRuntime(); }
+            public bool EditLibraryMacro(string path, out string why) { throw NoRuntime(); }
+            public void PreviewFlow(string flowPath) { }
             public void BringFromOtherVersion() { throw NoRuntime(); }
             public CaptureResult CaptureOver(string macroFile, CaptureRequest request, out string why) { throw NoRuntime(); }
             public IGameView GameViewOf(string macroFile, out string why) { GameViewRequests++; why = "Jogo não está aberto"; return null; }
             public bool UseFlow(string path, out string why) { throw NoRuntime(); }
-            public bool Rehearse(string path, out string why) { throw NoRuntime(); }
+            public bool Rehearse(string path, out string why, bool? how = null) { throw NoRuntime(); }
             public bool RecordRound(string path, out string why, string target = null, string expectedAfter = null) { throw NoRuntime(); }
             public void OpenRecording(string path, string reactionId, string nodeId, int image, string expectedAfter) { throw NoRuntime(); }
             public bool RecordForFlow(FlowRecordTarget target, out string why) { throw NoRuntime(); }
@@ -226,9 +230,9 @@ namespace MacroTouch.Tests
                     Equal(original, FlowEditHistory.Signature(Flow.Load(path)), "rascunho recusado mudou arquivo");
                     Equal(undo, FlowHistory3512(page).UndoCount, "rascunho recusado consumiu histórico");
                     Equal(0, previews, "prévia abriu apesar de continuar editando");
-                    Assert(ReferenceEquals(editor, PageField<ReactionEditor>(page, "_editor")) && editor.HasChanges, "cancelar ação perdeu editor/rascunho");
+                    Assert(ReferenceEquals(editor, OptionsNow36(page)) && editor.HasChanges, "cancelar ação perdeu editor/rascunho");
                     Equal("Continuo no rascunho", editor.Working.Name, "cancelar ação perdeu texto do rascunho");
-                    ClickControl(PageField<IconButton>(editor, "_cancel"));
+                    ClickControl(editor.CancelButton);
                     ClickControl(PageField<IconButton>(page, "_preview"));
                     Equal(1, previews, "prévia não abriu depois de resolver rascunho");
                 });
@@ -245,14 +249,14 @@ namespace MacroTouch.Tests
             {
                 FlowChangeWait3512(page, 2500);
                 var editor = InspectorEditor3511(page); DraftName3511(editor, "Texto em edição");
-                var field = PageField<TextField>(editor, "_txtName"); field.SelectAllAndFocus(); PumpFor(20);
+                var field = editor.NameField; field.SelectAllAndFocus(); PumpFor(20);
                 Assert(field.Focused && !page.MapControl.ContainsFocus, "a prova não colocou o foco no texto");
                 var files = new WorkspaceFiles3510(); int undo = FlowHistory3512(page).UndoCount;
                 Assert(!FlowCommand3512(page, Keys.Control | Keys.Z), "Ctrl+Z de texto foi consumido pelo histórico do mapa");
                 Assert(!FlowCommand3512(page, Keys.Control | Keys.Y), "Ctrl+Y de texto foi consumido pelo histórico do mapa");
                 files.Unchanged("atalhos com campo de texto em foco");
                 Equal(undo, FlowHistory3512(page).UndoCount, "atalhos de texto consumiram histórico");
-                ClickControl(PageField<IconButton>(editor, "_cancel"));
+                ClickControl(editor.CancelButton);
                 page.MapControl.Focus(); PumpFor(20);
                 Assert(page.MapControl.ContainsFocus, "a prova não colocou foco no mapa");
                 Assert(FlowCommand3512(page, Keys.Control | Keys.Z), "Ctrl+Z no mapa não tratado");
@@ -338,13 +342,19 @@ namespace MacroTouch.Tests
                                 page.Size = new Size(page.LogicalToDeviceUnits(width), page.LogicalToDeviceUnits(570));
                                 CallHidden(page, "ShowParts"); page.Relayout(); PumpFor(20);
                                 string when = "ferramentas " + width + "/" + scale;
-                                // 3.5.15: the header row is the page's; the panel's heading has ⓘ.
+                                // 3.6: the header row is the page's; the history is at the map's foot.
                                 FlowToolsContained3512(page.Content, when + " cabeçalho"); FlowToolsContained3512(PageField<Card>(page, "_pane"), when + " painel");
-                                foreach (string name in new[] { "_preview", "_undoFlow", "_redoFlow", "_diagnoseFlow" })
+                                FlowToolsContained3512(PageField<ToolGroup>(page, "_tools"), when + " pé do mapa");
+                                foreach (string name in new[] { "_preview", "_undoFlow", "_redoFlow" })
                                 {
                                     var button = PageField<IconButton>(page, name);
                                     Assert(button.Visible && !string.IsNullOrEmpty(button.AccessibleName), when + ": ferramenta escondida ou sem nome: " + name);
                                 }
+                                // The diagnosis closes the flow's settings (and is in its ⋯).
+                                var diagnose = FlowRunControl3511<MoreRow>(page, "_diagnoseFlow");
+                                Assert(diagnose.Visible && !string.IsNullOrEmpty(diagnose.AccessibleName), when + ": ferramenta escondida ou sem nome: _diagnoseFlow");
+                                FlowToolsContained3512(PageField<Card>(page, "_pane"), when + " painel com os Ajustes");
+                                ShowPaneTab3515(page, 1);
                                 Assert(page.MapControl.Visible && page.MapControl.Height >= page.LogicalToDeviceUnits(120), when + ": ferramentas tiraram o mapa");
                                 string output = Environment.GetEnvironmentVariable("MT_FOTOS3512_TOOLS");
                                 if (!string.IsNullOrEmpty(output))
@@ -354,6 +364,10 @@ namespace MacroTouch.Tests
                                     { page.DrawToBitmap(image, page.ClientRectangle); image.Save(Path.Combine(output, "ferramentas-" + width + "-" + (int)(scale * 100) + ".png"), System.Drawing.Imaging.ImageFormat.Png); }
                                 }
                             }
+                            CallHidden(page, "OpenFlowMenu"); PumpFor(20);
+                            string menu = MenuText3515(page.MenuShown);
+                            page.MenuShown.Close();
+                            Assert(menu.Contains("diagnose=Diagnóstico") && !menu.Contains("diagnose=Diagnóstico(off)"), "o ⋯ do fluxo perdeu o diagnóstico: " + menu);
                             files.Unchanged("layout das ferramentas");
                         });
                     }

@@ -27,7 +27,7 @@ namespace MacroTouch
         private readonly ReactionCard.PreviewBox _preview = new ReactionCard.PreviewBox();
         private readonly NoteBox _changed = new NoteBox();
         private readonly TextLabel _capName, _capOn, _secImage, _secWhere, _secDo, _capMin, _unitScore, _capDo, _capMacro, _capThen, _images, _say, _mark, _result;
-        // 3.5: Vale no fluxo todo, by Ligada (both say when it is looked for).
+        // 3.5: Vale em qualquer etapa, by Ligada (both say when it is looked for).
         private readonly TextLabel _capEverywhere;
         private readonly ToggleSwitch _everywhere = new ToggleSwitch();
         private List<KeyValuePair<string, string>> _thenOptions = new List<KeyValuePair<string, string>>();
@@ -100,7 +100,7 @@ namespace MacroTouch
             _stallHint = Label("0 desliga. Após este tempo sem nova reação visual, só esta imagem pode abrir a recuperação (10 min sugeridos; PC).", true);
             _capRecoverLimit = Label("Limite", false);
             _recoverHint = Label("A recuperação para se não reconhecer o lobby neste tempo; no máximo 2 cliques por tela ensinada.", true);
-            _capEverywhere = Label("Vale no fluxo todo", false);
+            _capEverywhere = Label("Vale em qualquer etapa", false);
             _images = Label("", true);
             _say = Label("", true);
             _say.Muted = false;
@@ -355,7 +355,7 @@ namespace MacroTouch
             int pad = Px(16), inner = Math.Max(Px(160), ClientSize.Width - pad * 2);
             int y = Px(12);   // 3.5.3: inside the body
 
-            // Ligada and (3.5) Vale no fluxo todo, each over its switch, by the name.
+            // Ligada and (3.5) Vale em qualquer etapa, each over its switch, by the name.
             int onW = Px(76), evW = Draw.MeasureText(_capEverywhere.Text, _capEverywhere.Font, 0f).Width + Px(8);
             int nameW = inner - onW - evW - Px(16);
             _capEverywhere.Wrap = false;
@@ -623,7 +623,7 @@ namespace MacroTouch
                 for (int i = 0; i < _macros.Count; i++)
                     if (string.Equals(FlowLibrary.MacroFileOf(_macros[i].Path), _r.Macro, StringComparison.OrdinalIgnoreCase)) chosen = i + 1;
                 _macro.SelectedIndex = chosen;
-                // 3.5: Depois' choices where it lives now, Passa para, Vale no fluxo todo.
+                // 3.5: Depois' choices where it lives now, Passa para, Vale em qualquer etapa.
                 var place = PlaceNow();
                 int then;
                 _thenOptions = ThenOptionsHere(place, out then, ThenPlain(place));
@@ -632,8 +632,8 @@ namespace MacroTouch
                 _then.Invalidate();
                 _everywhere.Checked = _r.Everywhere;
                 _say.Text = ReactionCard.SayFor(_r, place, _extras.HasRecording)
-                          + (_r.Everywhere ? " Vale no fluxo todo: é olhada em todos os macros do fluxo, antes das reações deles (menos na ramificação que ela mesma abre)." : "")
-                          + (recovering ? " Recuperação: ensine nesta espera uma imagem para cada clique permitido e outra imagem do lobby para voltar ao principal sem clicar. Se nada reconhecer, o fluxo para." : "");
+                          + (_r.Everywhere ? " Vale em qualquer etapa: é olhada em todos os macros do fluxo, antes das reações deles (menos na etapa que ela mesma abre)." : "")
+                          + (recovering ? " Recuperação: ensine nesta espera uma imagem para cada clique permitido e outra imagem do lobby para voltar à etapa 1 sem clicar. Se nada reconhecer, o fluxo para." : "");
                 _say.ForeColor = _r.IsBad || FlowsPage.Missing(_r).Length > 0 ? T.Warning : T.TextSecondary;
                 SyncMark();
             }
@@ -641,7 +641,7 @@ namespace MacroTouch
             Relayout();
         }
 
-        // 3.5: where it lives with Vale no fluxo todo as it is now: as the
+        // 3.5: where it lives with Vale em qualquer etapa as it is now: as the
         // page said (unchanged), among the globals (turned on), or the main's
         // own (turned off); and the macro it passes to, as chosen here.
         private ReactionPlace PlaceNow()
@@ -651,7 +651,7 @@ namespace MacroTouch
             if (_r.Everywhere != p.Global)
             {
                 q = new ReactionPlace { Here = _extras.MainName ?? "", Global = _r.Everywhere, Number = p.Number, Count = p.Count };
-                if (_r.Everywhere) q.Backs.Add(new KeyValuePair<string, string>("", string.IsNullOrEmpty(_extras.MainName) ? "principal" : _extras.MainName));
+                if (_r.Everywhere) q.Backs.Add(new KeyValuePair<string, string>("", string.IsNullOrEmpty(_extras.MainName) ? "primeiro macro" : _extras.MainName));
             }
             else
             {
@@ -756,11 +756,11 @@ namespace MacroTouch
         // Whether a rehearsal vouches for it as it is now.
         private void SyncMark()
         {
-            if (_r.IsChecked) { _mark.Text = "✓ conferida no último ensaio"; _mark.ForeColor = T.Success; }
-            else if (_r.IsBad) { _mark.Text = "⚠ viu errado no último ensaio"; _mark.ForeColor = T.Warning; }
-            else if (_wasChecked) { _mark.Text = _imageChanged ? "⚠ a imagem mudou: ensaie de novo" : "⚠ mudou desde o ensaio: ensaie de novo"; _mark.ForeColor = T.Warning; }
+            if (_r.IsChecked) { _mark.Text = "✓ conferida no último teste"; _mark.ForeColor = T.Success; }
+            else if (_r.IsBad) { _mark.Text = "⚠ viu errado no último teste"; _mark.ForeColor = T.Warning; }
+            else if (_wasChecked) { _mark.Text = _imageChanged ? "⚠ a imagem mudou: teste de novo" : "⚠ mudou desde o teste: teste de novo"; _mark.ForeColor = T.Warning; }
             else if (_r.Off) { _mark.Text = "desligada: o fluxo não olha por ela"; _mark.ForeColor = T.Muted; }
-            else { _mark.Text = "ainda não ensaiada"; _mark.ForeColor = T.Muted; }
+            else { _mark.Text = "ainda não testada"; _mark.ForeColor = T.Muted; }
         }
 
         private string NameNow { get { return string.IsNullOrEmpty(_r.Name) ? "reação" : _r.Name; } }
@@ -823,8 +823,7 @@ namespace MacroTouch
             _photoMs = -1;
             if (clicks)
             {
-                _r.Clicks = new List<ReactionClick>();
-                foreach (var p in res.Clicks) _r.Clicks.Add(new ReactionClick { X = p.X, Y = p.Y, DelayAfterMs = 800 });
+                _r.Clicks = ReactionPhoto.ClicksAt(_r, res.Clicks);
                 _r.ClickRefW = res.Frame.Width;
                 _r.ClickRefH = res.Frame.Height;
             }
@@ -914,7 +913,7 @@ namespace MacroTouch
             var working = FlowsPage.Clone(_r);
             if (k >= 0) working.Images = new List<ReactionImage> { _r.Images[k] };
             try { got = _extras.Pick(working, FindForm() != null ? (IWin32Window)FindForm() : this, out why); }
-            catch (Exception ex) { got = null; why = "Não consegui abrir a gravação: " + ex.Message; }
+            catch (Exception ex) { got = null; why = "Não consegui abrir as fotos: " + ex.Message; }
             if (got == null || got.Image == null) { if (why != null) Say(why); return; }
             bool one = FlowsPage.PutImage(_r, got.Image, k);
             // 3.5.1: what it does, as chosen in the recording's second step
@@ -1022,7 +1021,7 @@ namespace MacroTouch
             { Say("A recuperação por progresso é apenas para Tela do PC nesta versão."); return; }
             if (_r.StallAfterMinutes > 0 && (_r.Everywhere || _r.Act != "none" || _r.Then != "switch" || _r.Next == null || !_r.Next.IsWatch))
             {
-                Say("Para usar Se travar: deixe esta reação nesta caixa (não no fluxo todo), escolha Faz: Só olhar e Depois: Passa para uma espera. Então ensine as imagens de recuperação nessa espera.");
+                Say("Para usar Se travar: deixe esta reação só nesta etapa, escolha Faz: Só olhar e Depois: Passa para uma espera. Então ensine as imagens de recuperação nessa espera.");
                 return;
             }
             string warn;

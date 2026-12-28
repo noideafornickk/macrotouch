@@ -27,7 +27,7 @@ namespace MacroTouch.Tests
             Run("3.5.5 Fim da linha no cartão: Levar a reação solta (a Reação 2 do principal), Copiar um passo, recusa numa linha sem fim", TestLineEndCard355);
             Run("3.5.5 cartão do macro: Repete até sair / Uma vez e espera, no principal e na ramificação (o mapa e o arquivo dizem)", TestOnceCard355);
             Run("3.5.5 a gravação que acaba de ser feita abre no fim da linha", TestTakeEndOnLine355);
-            Run("3.5.5 gravação como roteiro: Criar o passo N, onde entra (e trocar), a janela fica aberta, pinos numerados, várias em seguida", TestScriptViewer355);
+            Run("3.5.5 gravação como roteiro: criar no fim do caminho, onde entra (e trocar), a janela fica aberta, pinos numerados, várias em seguida", TestScriptViewer355);
         }
 
         private static string LineNames355(FlowLine line)
@@ -96,7 +96,7 @@ namespace MacroTouch.Tests
             c.Next.Reactions.Add(h);
             line = f.Line();
             Assert(!line.Open && LineNames355(line) == "A,C" && line.ClosedBy == null, "numa bifurcação a linha seguiu: " + LineText355(line));
-            StringContains(FlowsPage.CannotAddAtLineEnd(f), "Depois do passo 2 há mais de uma reação", "a bifurcação não foi dita");
+            StringContains(FlowsPage.CannotAddAtLineEnd(f), "Depois de C há mais de uma reação, e nenhuma é a única que avança", "a bifurcação não foi dita");
             c.Next.Reactions.Remove(h);
             c.Next.Reactions.Remove(e);
             // Goes back, starts over, stops: the line closes there.
@@ -105,7 +105,8 @@ namespace MacroTouch.Tests
                 d.Then = then;
                 line = f.Line();
                 Assert(!line.Open && line.ClosedBy == d && LineNames355(line) == "A,C,D", "com " + then + " a linha não fechou no D: " + LineText355(line));
-                StringContains(FlowsPage.CannotAddAtLineEnd(f), "A linha fecha no passo 3 (D)", "a linha fechada (" + then + ") não foi dita");
+                StringContains(FlowsPage.CannotAddAtLineEnd(f), "O caminho acaba em D: depois dela o fluxo " + (then == "restart" ? "recomeça" : then == "stop" ? "termina" : "volta") + ".",
+                               "a linha fechada (" + then + ") não foi dita");
             }
             d.Then = "continue";
             // The flow of the plan: the boss's box has two, none passing on.
@@ -195,13 +196,13 @@ namespace MacroTouch.Tests
             LimitAgrees355(deep, true, "passo 21, nível 20");
             deep.AddAtLineEnd(Reaction35("P21", "continue"));
             LimitAgrees355(deep, false, "passo 22, nível 21");
-            StringContains(FlowsPage.CannotAddAtLineEnd(deep), Flow.MaxDepth + " níveis", "o limite de níveis não foi dito");
+            StringContains(FlowsPage.CannotAddAtLineEnd(deep), Flow.MaxDepth + " etapas em seguida", "o limite de níveis não foi dito");
             // 60 boxes: with 59, the next step's box is the 60th.
             LimitAgrees355(Bushy355(80, Flow.MaxNodes - 1), true, "59 ramificações");
             var many = Bushy355(80, Flow.MaxNodes);
             Equal(Flow.MaxNodes, many.AllNodes().Count, "o fluxo de teste não tem 60 ramificações");
             LimitAgrees355(many, false, "60 ramificações");
-            StringContains(FlowsPage.CannotAddAtLineEnd(many), Flow.MaxNodes + " ramificações", "o limite de ramificações não foi dito");
+            StringContains(FlowsPage.CannotAddAtLineEnd(many), Flow.MaxNodes + " etapas", "o limite de ramificações não foi dito");
             // 200 reactions: with 199, the next is the 200th.
             var full = Bushy355(Flow.MaxAllReactions - 2, 30);
             Equal(Flow.MaxAllReactions - 1, full.AllReactions().Count, "o fluxo de teste não tem 199 reações");
@@ -211,7 +212,7 @@ namespace MacroTouch.Tests
             // With 12 looked for everywhere the main is full: no line starts.
             var globals = new Flow { Name = "Globais", Main = "Enel-Portal.json" };
             for (int i = 0; i < Flow.MaxReactions; i++) { var x = Reaction35("G" + i, "continue"); x.Everywhere = true; globals.Reactions.Add(x); }
-            StringContains(FlowsPage.CannotAddAtLineEnd(globals), "no máximo " + Flow.MaxReactions + " reações no principal", "com 12 globais, o primeiro passo não foi recusado");
+            StringContains(FlowsPage.CannotAddAtLineEnd(globals), "no máximo " + Flow.MaxReactions + " reações na etapa 1", "com 12 globais, o primeiro passo não foi recusado");
         }
 
         // ---------------- the file ----------------
@@ -589,7 +590,9 @@ namespace MacroTouch.Tests
                         PumpFor(60);
                     };
 
-                    // One that continues: its number, and the card in front of it.
+                    // One that continues: its number, and the card in front of it
+                    // (3.6: both are drawn on the lying map).
+                    MapComplete3515(page);
                     open(onePath);
                     Equal(1, map.Rows.Count, "as linhas do mapa");
                     Equal(1, map.Rows[0].Step, "a reação não ganhou o número 1 da linha");
@@ -602,9 +605,9 @@ namespace MacroTouch.Tests
                     int r0 = stops.IndexOf("r:0");
                     Assert(r0 >= 0 && r0 + 1 < stops.Count && stops[r0 + 1] == "p:0", "o teclado não passa pelo Próximo passo logo depois do último: " + string.Join(",", stops.ToArray()));
                     CheckPage35(form, page, "mapa com o Próximo passo na frente do último");
-                    // 3.5.9: it asks how the step starts first (by a screen, as before).
+                    // 3.5.9: it asks how the step starts first (by a screen, as before);
+                    // 3.6: with a round's photos, they open at once.
                     var how = Answering("Por uma tela", delegate { ClickMap(map, map.CenterOfNextStep(0)); });
-                    ChooseInMenu3515(page.MenuShown, "pick", "próximo passo");
                     Assert(how != null, "o Próximo passo na frente do passo não perguntou como o passo começa");
                     Assert(opened != null && onLine, "o Próximo passo não abriu a gravação no fim da linha (aberta: " + (opened ?? "nada") + ", na linha: " + onLine + ")");
 
@@ -621,7 +624,6 @@ namespace MacroTouch.Tests
                     opened = null;
                     onLine = false;
                     how = Answering("Por uma tela", delegate { ClickMap(map, map.CenterOfNodeAdd(w)); });
-                    ChooseInMenu3515(page.MenuShown, "pick", "próximo passo na espera");
                     Assert(how != null, "o Próximo passo da caixa vazia não perguntou como o passo começa");
                     Assert(opened == w && onLine, "o Próximo passo da caixa não abriu a gravação nela, no fim da linha (aberta: " + (opened ?? "nada") + ")");
 
@@ -629,7 +631,7 @@ namespace MacroTouch.Tests
                     open(emptyPath);
                     Equal(1, map.MainNextStep, "o principal vazio não é o primeiro passo");
                     Equal("Primeiro passo", map.AddText, "a linha nova do principal vazio");
-                    Equal("capturar no jogo ou gravar", map.AddNote, "sem gravação, deve oferecer captura direta");
+                    Equal("uma foto do jogo agora ou de uma rodada", map.AddNote, "sem fotos da rodada, a linha nova não ofereceu tirar uma do jogo agora");
                     CheckPage35(form, page, "mapa com o Primeiro passo");
 
                     // A fork: numbers on the way there, no next step anywhere.
@@ -683,19 +685,19 @@ namespace MacroTouch.Tests
                     GoTo(form, "fluxos");
                     PumpFor(60);
                     ClickMap(map, map.CenterOfRow(map.Rows.FindIndex(x => x.Name == "Carta")));
-                    // 3.5.15: the name is the panel's heading; Pôr no fim da linha is under ⋯.
+                    // 3.5.15: the name is the panel's heading; Usar no fim do caminho is under ⋯.
                     Equal("Carta", PageField<TextLabel>(page, "_paneTitle").Text, "o clique não escolheu a Carta");
                     Assert(OwnVisibleState(card.MoreButton), "o cartão não mostrou o ⋯: " + card.MoreButton.Bounds + " no cartão de " + card.Width + ", janela " + form.Size);
                     var offered = OpenCardMenu3515(card, "more");
-                    StringContains(MenuText3515(offered), "lineend=" + ReactionCard.LineEndCaption, "o ⋯ não ofereceu Pôr no fim da linha");
+                    StringContains(MenuText3515(offered), "lineend=" + ReactionCard.LineEndCaption, "o ⋯ não ofereceu Usar no fim do caminho");
                     offered.Close();
                     CheckPage35(form, page, "cartão com Fim da linha");
                     // Levar: the card leaves the main and is step 2, in the box that waited.
                     string[] said = Answering("Levar", delegate { ChooseCard3515(card, "more", "lineend"); PumpFor(40); });
                     Assert(said != null, "Fim da linha não perguntou");
                     string text = string.Join(" | ", said);
-                    StringContains(text, "depois do passo 1 (Barra do chefe)", "a pergunta não disse onde a linha acaba");
-                    StringContains(text, "como passo 2", "a pergunta não disse o passo que ela vira");
+                    StringContains(text, "Ela passa a vir depois de Barra do chefe: o fluxo espera por ela antes de seguir.", "a pergunta não disse onde a linha acaba");
+                    StringContains(text, "Copiar deixa esta onde está. Levar tira daqui.", "a pergunta não disse o que cada escolha faz");
                     var f = Flow.Load(path);
                     var bar = f.Reactions.Find(x => x.Name == "Barra do chefe");
                     Assert(!f.Reactions.Exists(x => x.Name == "Carta"), "Levar deixou a Carta no principal: " + TreeText35(f));
@@ -703,14 +705,15 @@ namespace MacroTouch.Tests
                     Equal("Barra do chefe,Carta", LineNames355(f.Line()), "a linha depois de Levar");
                     int row = map.Rows.FindIndex(x => x.Name == "Carta");
                     Equal(2, map.Rows[row].Step, "no mapa, a Carta não virou o passo 2");
-                    Assert(PaneHeading3515(page).StartsWith("Carta | Etapa 2 ", StringComparison.Ordinal), "depois de Levar, a página não ficou na Carta (ou o topo do painel não disse o passo): " + PaneHeading3515(page));
-                    StringContains(PageField<TextLabel>(page, "_msg").Text, "agora é o passo 2", "a página não disse o que aconteceu");
+                    Equal("Carta | Espera depois de Barra do chefe", PaneHeading3515(page), "depois de Levar, a página não ficou na Carta (ou o topo do painel não disse onde ela está)");
+                    StringContains(page.MessageText, "Levada para o fim do caminho.", "a página não disse o que aconteceu");
                     // Copiar a step: Levar is not offered (it is step 2), the copy is step 3.
                     string cardId = f.Reactions.Find(x => x.Name == "Barra do chefe").Next.Reactions[0].Id;
                     said = Answering("Copiar", delegate { ChooseCard3515(card, "more", "lineend"); PumpFor(40); });
                     Assert(said != null, "Fim da linha de um passo não perguntou");
                     text = string.Join(" | ", said);
-                    StringContains(text, "Levar não dá: ela já é o passo 2 da linha", "a pergunta não disse por que não dá para Levar um passo");
+                    StringContains(text, "Levar não dá: ela já está no caminho", "a pergunta não disse por que não dá para Levar um passo");
+                    StringContains(page.MessageText, "Copiada para o fim do caminho.", "a página não disse que copiou");
                     f = Flow.Load(path);
                     var first = f.FindReaction(cardId);
                     Assert(first.Then == "switch" && first.Next != null && first.Next.IsWatch && first.Next.Reactions.Count == 1, "o passo 2 não passou a esperar a cópia: " + TreeText35(f));
@@ -744,8 +747,8 @@ namespace MacroTouch.Tests
                     said = Answering("Levar", delegate { ChooseCard3515(card, "more", "lineend"); PumpFor(40); });
                     Assert(said != null, "com duas soltas, Fim da linha não perguntou");
                     text = string.Join(" | ", said);
-                    StringContains(text, "O fim da linha é depois do passo 1 (Aviso)", "a pergunta não disse a linha como ela fica");
-                    Assert(!text.Contains("Copiar") && !text.Contains("não tem passos"), "a pergunta ofereceu Copiar (que não dá) ou falou da linha de antes: " + text);
+                    StringContains(text, "Ela passa a vir depois de Aviso", "a pergunta não disse a linha como ela fica");
+                    Assert(!text.Contains("Copiar") && !text.Contains("a primeira reação do caminho"), "a pergunta ofereceu Copiar (que não dá) ou falou da linha de antes: " + text);
                     f = Flow.Load(loosePath);
                     Equal("Aviso,Bônus", LineNames355(f.Line()), "Levar não fez a linha das duas soltas");
 
@@ -758,7 +761,7 @@ namespace MacroTouch.Tests
                     byte[] before = File.ReadAllBytes(bossPath);
                     said = Answering("Copiar", delegate { ChooseCard3515(card, "more", "lineend"); PumpFor(40); });
                     Assert(said == null, "numa linha sem fim, Fim da linha perguntou");
-                    StringContains(PageField<TextLabel>(page, "_msg").Text, "Não dá para pôr no fim da linha: depois do passo 1 há mais de uma reação", "a página não disse por que não dá");
+                    StringContains(page.MessageText, "Não dá para usar no fim do caminho: depois de Tela do chefão há mais de uma reação", "a página não disse por que não dá");
                     Assert(Equal35(before, File.ReadAllBytes(bossPath)), "a recusa mudou o fluxo");
                 });
             }
@@ -798,7 +801,7 @@ namespace MacroTouch.Tests
                     Assert(root().ContainsKey(Flow.OnceKey), "o fluxo com Uma vez e espera ficou numa chave que uma versão antiga lê");
                     var box = map.Rows.Find(x => x.Next != null && x.Next.Id == luta).Next;
                     Equal("roda 1 vez e espera", box.Loop, "a caixa no mapa não diz que roda uma vez");
-                    StringContains(nodeCard.SayText, "Roda uma vez e espera", "o cartão não disse que roda uma vez");
+                    StringContains(nodeCard.SayText, "Roda uma vez, sempre olhando a tela, e depois espera.", "o cartão não disse que roda uma vez");
                     StringContains(nodeCard.OnceHint, "uma vez; depois só espera", "a frase do Uma vez e espera");
                     CheckPage35(form, page, "cartão do macro com Uma vez e espera");
                     // Back to repeating: as before, the key of before.
@@ -813,8 +816,7 @@ namespace MacroTouch.Tests
                     PumpFor(40);
                     Assert(Flow.Load(path).MainOnce, "o principal de uma vez não foi gravado");
                     Equal("roda 1 vez e espera", map.MainLoop, "o principal no mapa não diz que roda uma vez");
-                    StringContains(nodeCard.SayText, "Roda uma vez e espera.", "o cartão do principal não disse que roda uma vez");
-                    StringContains(nodeCard.SayText, "As reações podem agir enquanto o macro roda.", "o cartão do principal omitiu reações durante o macro");
+                    StringContains(nodeCard.SayText, "Roda uma vez, sempre olhando a tela, e depois espera.", "o cartão do principal não disse que roda uma vez (ou omitiu que ele olha a tela durante o macro)");
                     CheckPage35(form, page, "cartão do principal com Uma vez e espera");
                     // A "Só olhar": nothing to run, nothing to choose.
                     string dc = Flow.Load(path).Reactions.Find(x => x.Name == "Desconectou").Next.Id;
@@ -885,42 +887,41 @@ namespace MacroTouch.Tests
                     v.Show();
                     PumpFor(150);
                     Assert(v.OnLine, "aberta no fim da linha, a gravação não ficou na linha");
-                    Equal("Próximo passo (2)|Reação extra, em todo o fluxo|Reação extra no principal", PlaceTitles356(v), "as escolhas de onde a reação nova entra");
+                    Equal("Depois de Barra|Em qualquer etapa|Só na etapa 1", PlaceTitles356(v), "as escolhas de onde a reação nova entra");
                     Equal(RecordingViewer.StepTarget, v.PlacesControl.SelectedKey, "a escolha não começou na linha");
-                    Equal("Criar o passo 2 com esta tela", v.CreateCaption, "o botão não disse o passo");
-                    StringContains(v.PlacesControl.Items[0].Detail, "depois do passo 1 (Barra)", "o próximo passo não disse depois de qual passo ele entra");
+                    Equal("Criar reação com esta tela", v.CreateCaption, "o botão de criar");
+                    Equal("O fluxo espera esta tela depois que a de Barra sair.", v.PlacesControl.Items[0].Detail, "o próximo passo não disse depois de qual passo ele entra");
                     Assert(OwnVisibleState(v.PlacesControl), "a escolha de onde entra não apareceu");
                     CheckLayout(v, "gravação no fim da linha");
                     // Step 2: its default name, saved, and the window stays.
-                    Equal("Passo 2", make(v, 2, new Rectangle(160, 60, 90, 40)), "o nome que o passo ganhou");
+                    Equal("Reação 2", make(v, 2, new Rectangle(160, 60, 90, 40)), "o nome que o passo ganhou");
                     Assert(!v.IsDisposed && v.ModeName == "Browse", "salvar o passo fechou a janela (ou não voltou à gravação)");
                     Equal(1, v.SavedCount, "os salvos");
-                    StringContains(v.SavedSay, "Passo 2 salvo", "a janela não disse o que salvou");
+                    Equal("Reação salva (Reação 2)", v.SavedSay, "a janela não disse o que salvou");
                     var f = Flow.Load(path);
                     var bar = f.Reactions.Find(x => x.Name == "Barra");
-                    Assert(bar.Then == "switch" && bar.Next.IsWatch && bar.Next.Reactions.Count == 1 && bar.Next.Reactions[0].Name == "Passo 2",
+                    Assert(bar.Then == "switch" && bar.Next.IsWatch && bar.Next.Reactions.Count == 1 && bar.Next.Reactions[0].Name == "Reação 2",
                            "o passo 2 não entrou depois da Barra (com a Barra esperando por ele): " + TreeText35(f));
-                    Equal("Passo 2", string.Join(",", PinNames355(v, f)), "os pinos depois do passo 2");
-                    Equal("Criar o passo 3 com esta tela", v.CreateCaption, "o botão não passou para o passo 3");
-                    StringContains(v.PlacesControl.Items[0].Detail, "depois do passo 2 (Passo 2)", "o próximo passo não passou para o passo 3");
-                    Equal("Próximo passo (3)", v.PlacesControl.Items[0].Title, "a escolha da linha não passou para o passo 3");
+                    Equal("Reação 2", string.Join(",", PinNames355(v, f)), "os pinos depois do passo 2");
+                    Equal("O fluxo espera esta tela depois que a de Reação 2 sair.", v.PlacesControl.Items[0].Detail, "o próximo passo não passou para o passo 3");
+                    Equal("Depois de Reação 2", v.PlacesControl.Items[0].Title, "a escolha da linha não passou para o passo 3");
                     CheckLayout(v, "gravação depois de salvar o passo 2");
                     // Step 3, right after.
-                    Equal("Passo 3", make(v, 6, new Rectangle(300, 150, 80, 50)), "o nome do passo 3");
+                    Equal("Reação 3", make(v, 6, new Rectangle(300, 150, 80, 50)), "o nome do passo 3");
                     Equal(2, v.SavedCount, "os salvos depois do passo 3");
                     f = Flow.Load(path);
-                    Equal("Barra,Passo 2,Passo 3", LineNames355(f.Line()), "a linha depois do passo 3");
-                    Equal("Passo 2,Passo 3", string.Join(",", PinNames355(v, f)), "os pinos depois do passo 3");
+                    Equal("Barra,Reação 2,Reação 3", LineNames355(f.Line()), "a linha depois do passo 3");
+                    Equal("Reação 2,Reação 3", string.Join(",", PinNames355(v, f)), "os pinos depois do passo 3");
                     var pins = v.PinsForTests;
                     Assert(pins.Exists(x => x.Step == 2 && x.Ms == rec.Shots[rec.ShotAt(2500)].T) && pins.Exists(x => x.Step == 3),
                            "os pinos não têm os números dos passos onde eles foram cortados");
-                    // Elsewhere: the main, with no order: "Reação N", a dot on the strip.
+                    // Elsewhere: the main, with no order: a dot on the strip. Its number
+                    // there would be 2: the next one no other reaction has.
                     ChoosePlace356(v, "");
                     Assert(!v.OnLine, "No principal não tirou da linha");
-                    Equal("Criar reação com esta tela", v.CreateCaption, "fora da linha, o botão falou de passo");
-                    Equal("Reação 2", make(v, 9, new Rectangle(40, 180, 70, 40)), "o nome de uma reação no principal");
+                    Equal("Reação 4", make(v, 9, new Rectangle(40, 180, 70, 40)), "o nome de uma reação no principal");
                     f = Flow.Load(path);
-                    Assert(f.Reactions.Exists(x => x.Name == "Reação 2") && LineNames355(f.Line()) == "Barra,Passo 2,Passo 3",
+                    Assert(f.Reactions.Exists(x => x.Name == "Reação 4") && LineNames355(f.Line()) == "Barra,Reação 2,Reação 3",
                            "a reação no principal não entrou nele (ou mudou a linha): " + TreeText35(f));
                     Assert(v.PinsForTests.Exists(x => x.Step == 0), "a reação fora da linha não ganhou um pino sem número");
                     Equal(3, v.SavedCount, "os salvos depois da reação no principal");
@@ -949,8 +950,8 @@ namespace MacroTouch.Tests
                     try { ((IPageHost)form).OpenRecording(path, null, RecordingViewer.LineTarget); }
                     finally { MainForm.ShowViewerForTests = null; }
                     var page = (FlowsPage)PageOf(form, "fluxos");
-                    StringContains(PageField<TextLabel>(page, "_msg").Text, "2 reações salvas", "a página não disse que salvou duas");
-                    Equal("Barra,Passo 2,Passo 3,Passo 4,Passo 5", LineNames355(Flow.Load(path).Line()), "a linha depois das duas pela página");
+                    StringContains(page.MessageText, "2 reações salvas", "a página não disse que salvou duas");
+                    Equal("Barra,Reação 2,Reação 3,Reação 5,Reação 6", LineNames355(Flow.Load(path).Line()), "a linha depois das duas pela página");
                     GoTo(form, "controle");
                     form.Hide();
                 }

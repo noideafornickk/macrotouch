@@ -46,9 +46,9 @@ namespace MacroTouch
             RefreshAll();
             if (saved)
             {
-                SetStatus(enabled ? "Preparação ativada" : "Preparação desativada", _theme.Text);
-                lblInfo.Text = enabled ? "Rodar abre o guia deste macro; você ajusta a vista e confirma o início."
-                                      : "Este macro começa normalmente, sem abrir o guia.";
+                SetStatus(enabled ? "Vai preparar antes de rodar" : "Vai rodar sem preparar", _theme.Text);
+                lblInfo.Text = enabled ? "Rodar mostra a foto e os passos por cima do jogo; você ajusta a câmera e confirma o início."
+                                      : "Rodar começa direto.";
             }
         }
 
@@ -65,7 +65,7 @@ namespace MacroTouch
             if (permit != null)
             {
                 if (PreparationCurrent(permit)) return true;
-                RefusePlay(_slots[index], index == _sel, "Preparação cancelada", "O macro ou a janela mudou. Abra o guia novamente antes de iniciar.");
+                RefusePlay(_slots[index], index == _sel, "Preparação cancelada", "O macro ou a janela mudou. Prepare de novo antes de rodar.");
                 return false;
             }
             if (!macro.ShowGuideBeforePlay || !SupportsVisualReference(macro)) return true;
@@ -108,9 +108,10 @@ namespace MacroTouch
                 curtain = new ReferenceCurtain();
                 Native.SetForegroundWindow(hwnd); Native.TryDwmFlush();
                 if (Native.GetForegroundWindow() != hwnd)
-                    throw new InvalidOperationException("Não consegui dar foco ao jogo. Volte ao jogo e use a tecla de Rodar para abrir o guia.");
+                    throw new InvalidOperationException("Não consegui trazer o jogo para a frente. Volte ao jogo e aperte a tecla de Rodar.");
                 var guide = VisualReferenceOverlay.ShowGuide(this, photo, GuideStepsOf(macro), hwnd, expected, _theme,
-                    photo == null ? ReferenceGuideMode.Steps : ReferenceGuideMode.Both);
+                    photo == null || _settings.GuideShows == "steps" ? ReferenceGuideMode.Steps
+                    : _settings.GuideShows == "photo" ? ReferenceGuideMode.Image : ReferenceGuideMode.Both);
                 _preparation = ticket; _visualGuide = guide;
                 var ownedCurtain = curtain; curtain = null;
                 bool restored = false;
@@ -134,7 +135,7 @@ namespace MacroTouch
                 if (guide.IsDisposed || !guide.Visible)
                 {
                     guide.Dispose(); restore(guide, EventArgs.Empty);
-                    throw new InvalidOperationException("O jogo saiu do foco antes de abrir o guia.");
+                    throw new InvalidOperationException("O jogo saiu da frente antes da preparação.");
                 }
             }
             catch (Exception ex)
@@ -210,7 +211,7 @@ namespace MacroTouch
             if (!PreparationCurrent(ticket))
             {
                 CloseVisualGuide();
-                CameraNotice("Preparação cancelada", "O macro, o foco ou a janela mudou. Abra o guia novamente; nada foi iniciado.");
+                CameraNotice("Preparação cancelada", "O macro ou a janela mudou, ou o jogo saiu da frente. Nada rodou; prepare de novo.");
                 return;
             }
             var ready = ticket.AfterAlignment ? _cameraReady : null;
@@ -232,7 +233,7 @@ namespace MacroTouch
             if (_preparation == null) return false;
             CloseVisualGuide();
             SetStatus("Preparação cancelada", _theme.Text);
-            lblInfo.Text = "Guia fechado. Nenhum passo foi executado.";
+            lblInfo.Text = "Nenhum passo rodou.";
             return true;
         }
 

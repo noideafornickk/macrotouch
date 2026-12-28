@@ -62,7 +62,7 @@ namespace MacroTouch
                 reaction == null ? "Fluxo" : frozen.DisplayNameOf(reaction);
             _summary.Text = stage ? FlowScope.Summary(frozen, nodeId, true) : ConfigurationSummary(frozen, reaction);
             _config.Text = "Configuração ao abrir:\r\n" + _description + (reaction == null ? "" :
-                "\r\nOnde procura: " + (reaction.Where == "all" ? "na tela toda" : "perto do lugar do recorte") + " · precisão: " + reaction.MinScore + "%.");
+                "\r\nOnde procura: " + (reaction.Where == "all" ? "na tela toda" : "perto do lugar do recorte") + " · precisa ser " + reaction.MinScore + "% parecida.");
             LoadThumbnail(reaction);
             if (stage) _pictureNote.Text = "O que pode mudar esta etapa";
             foreach (Control c in new Control[] { _heading, _notice, _scroll, _close }) Controls.Add(c);
@@ -101,15 +101,15 @@ namespace MacroTouch
         { return string.IsNullOrEmpty(file) ? "macro não escolhido" : Path.GetFileNameWithoutExtension(file); }
         private static string NodeName(Flow flow, string nodeId)
         {
-            if (flow == null) return "caixa não disponível";
+            if (flow == null) return "etapa não disponível";
             var node = flow.FindNode(nodeId ?? "");
-            if (!string.IsNullOrEmpty(nodeId) && node == null) return "caixa não disponível";
-            return node == null ? MacroName(flow.Main) : node.IsWatch ? "Espera a próxima reação" : MacroName(node.Macro);
+            if (!string.IsNullOrEmpty(nodeId) && node == null) return "etapa não disponível";
+            return node == null ? MacroName(flow.Main) : node.IsWatch ? "Espera" : MacroName(node.Macro);
         }
         private static string ConfigurationSummary(Flow flow, Reaction reaction)
         {
             if (reaction == null) return "Escolha uma reação no mapa para consultar a imagem, a ação e o caminho configurados.";
-            string text = reaction.Everywhere ? "Onde vale · no fluxo todo, menos nas caixas em que foi desligada." : "Onde vale · na caixa " + NodeName(flow, flow.NodeOf(reaction.Id)) + ".";
+            string text = reaction.Everywhere ? "Onde vale · em qualquer etapa, menos nas que foi desligada." : "Onde vale · na etapa " + NodeName(flow, flow.NodeOf(reaction.Id)) + ".";
             if (reaction.Off) text += " Reação desligada.";
             int clicks = reaction.Clicks == null ? 0 : reaction.Clicks.Count;
             text += "\r\nFaz · " + (reaction.Act == "macro" ? "roda “" + MacroName(reaction.Macro) + "” uma vez." :
@@ -118,11 +118,11 @@ namespace MacroTouch
             string next;
             switch (reaction.Then)
             {
-                case "switch": next = reaction.Next == null ? "falta escolher a caixa para onde ela passa." : "passa para “" + NodeName(flow, reaction.Next.Id) + "”."; break;
-                case "back": next = "volta a “" + NodeName(flow, reaction.BackTo) + "”, do primeiro passo."; break;
-                case "restart": next = "recomeça a caixa em que ela agir, do primeiro passo."; break;
-                case "stop": next = "para o fluxo."; break;
-                default: next = "segue a caixa de onde parou; se o macro de uma vez já rodou, continua esperando."; break;
+                case "switch": next = reaction.Next == null ? "falta escolher para onde ela avança." : reaction.Next.IsWatch ? "espera a próxima tela." : "avança para “" + NodeName(flow, reaction.Next.Id) + "”."; break;
+                case "back": next = "volta para “" + NodeName(flow, reaction.BackTo) + "”, do primeiro passo."; break;
+                case "restart": next = "o macro da etapa volta ao primeiro passo."; break;
+                case "stop": next = "o fluxo termina."; break;
+                default: next = "o macro da etapa segue de onde parou; se já rodou a vez dele, continua esperando."; break;
             }
             if (reaction.Where == "all" && reaction.Act == "clicks")
                 text += " Mesmo se a imagem mudar de lugar, o clique usa o ponto gravado.";
@@ -132,10 +132,10 @@ namespace MacroTouch
         {
             if (reaction == null || string.IsNullOrEmpty(reaction.Checked)) return "";
             bool matches = reaction.EvidenceMatches;
-            return "Ensaio anterior salvo: " + (reaction.Checked == "ok" ? "confirmado naquela ocasião." : "marcado para revisão naquela ocasião.") +
-                (!matches ? " A configuração mudou desde aquele ensaio." :
+            return "Último teste: " + (reaction.Checked == "ok" ? "confirmado naquela ocasião." : "marcado para revisão naquela ocasião.") +
+                (!matches ? " Ela mudou desde aquele teste." :
                  reaction.Checked == "bad" ? " O recorte e os critérios de imagem continuam os mesmos." :
-                 " A configuração ainda corresponde à assinatura daquele ensaio.") +
+                 " Ela continua igual à daquele teste.") +
                 (string.IsNullOrEmpty(reaction.CheckedNote) ? "" : "\r\nNota registrada: " + reaction.CheckedNote) +
                 "\r\nNão é uma observação desta execução nem uma garantia de reconhecimento.";
         }
@@ -172,7 +172,7 @@ namespace MacroTouch
             {
                 status = failed ? "Leitura da execução indisponível" : "Sem observação ativa deste fluxo";
                 detail = failed ? "Não foi possível obter o estado da execução. Não há leitura atual para confirmar reconhecimento." :
-                    "As leituras aparecem ao executar ou ensaiar este fluxo. Nenhuma imagem está sendo avaliada por este painel.";
+                    "As leituras aparecem ao rodar ou testar este fluxo.";
                 evidence = "A prévia offline não valida reconhecimento visual.";
                 if (snapshot != null)
                 {
@@ -186,7 +186,7 @@ namespace MacroTouch
             else
             {
                 status = snapshot.Title;
-                detail = snapshot.Detail + "\r\nCaixa olhada agora: " + (string.IsNullOrEmpty(snapshot.NodeName) ? "o principal" : snapshot.NodeName) + ".";
+                detail = snapshot.Detail + "\r\nEtapa olhada agora: " + (string.IsNullOrEmpty(snapshot.NodeName) ? "a primeira" : snapshot.NodeName) + ".";
                 var row = snapshot.ForReaction(_reactionId);
                 if (row != null)
                 {
@@ -200,7 +200,7 @@ namespace MacroTouch
                 }
                 else if (_reactionId.Length > 0)
                     detail += "\r\n\r\nNão há observação desta reação na execução atual. A configuração pode ter mudado depois do início.";
-                evidence = snapshot.ObservedAtUtc == default(DateTime) ? "Ainda sem captura observada nesta caixa." :
+                evidence = snapshot.ObservedAtUtc == default(DateTime) ? "Ainda sem foto da tela nesta etapa." :
                     "Última tentativa de captura registrada: " + snapshot.ObservedAtUtc.ToString("dd/MM/yyyy HH:mm:ss") + " UTC. É um registro, não uma leitura contínua.";
                 evidence += "\r\nA configuração deste painel é a cópia ao abrir; a execução mantém a configuração com que começou.";
             }

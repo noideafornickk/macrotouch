@@ -339,7 +339,7 @@ namespace MacroTouch
                     why = DamageIn(r, true, new List<string> { "" }, 0, globals, nodeIds, ref nodes, ref reactions);
                     if (why != null) return why;
                 }
-            if (nodes > MaxNodes) return "mais de " + MaxNodes + " ramificações";
+            if (nodes > MaxNodes) return "mais de " + MaxNodes + " etapas";
             if (reactions > MaxAllReactions) return "mais de " + MaxAllReactions + " reações";
             return null;
         }
@@ -350,18 +350,18 @@ namespace MacroTouch
         {
             if (r == null) return null;
             reactions++;
-            if (r.Everywhere && !inMain) return "reação \"" + DisplayNameOf(r) + "\" vale no fluxo todo fora do principal";
+            if (r.Everywhere && !inMain) return "reação \"" + DisplayNameOf(r) + "\" vale em qualquer etapa, mas está fora da etapa 1";
             // One looked for everywhere has no "Recomeça": which macro would it restart?
-            if (r.Everywhere && r.Then == "restart") return "reação \"" + DisplayNameOf(r) + "\" vale no fluxo todo e recomeça";
+            if (r.Everywhere && r.Then == "restart") return "reação \"" + DisplayNameOf(r) + "\" vale em qualquer etapa e recomeça";
             if (r.StallAfterMinutes < -1 || r.StallAfterMinutes > 120 ||
                 (r.StallAfterMinutes > 0 && (r.RecoveryMaxMinutes < 1 || r.RecoveryMaxMinutes > 30)))
                 return "prazo de recuperação inválido na reação \"" + DisplayNameOf(r) + "\"";
             if (r.StallAfterMinutes != 0 && r.Everywhere)
-                return "recuperação \"" + DisplayNameOf(r) + "\" deve pertencer a uma caixa, não ao fluxo todo";
+                return "recuperação \"" + DisplayNameOf(r) + "\" deve ser de uma etapa só";
             if (r.StallAfterMinutes != 0 && (r.Act != "none" || r.Then != "switch" || r.Next == null || !r.Next.IsWatch))
                 return "recuperação \"" + DisplayNameOf(r) + "\" precisa apenas observar e passar para uma espera";
             bool switches = r.Then == "switch";
-            if (switches != (r.Next != null)) return switches ? "reação \"" + DisplayNameOf(r) + "\" passa para um macro que não está no arquivo" : "reação \"" + DisplayNameOf(r) + "\" traz uma ramificação sem passar para ela";
+            if (switches != (r.Next != null)) return switches ? "reação \"" + DisplayNameOf(r) + "\" avança para um macro que não está no arquivo" : "reação \"" + DisplayNameOf(r) + "\" traz uma etapa sem avançar para ela";
             if (r.Then == "back")
             {
                 // Back to a node before this one: the main, or one on the way.
@@ -374,12 +374,12 @@ namespace MacroTouch
             if (r.Next == null) return null;
             var node = r.Next;
             nodes++;
-            if (depth + 1 > MaxDepth) return "mais de " + MaxDepth + " níveis";
-            if (string.IsNullOrEmpty(node.Id) || !nodeIds.Add(node.Id)) return "ramificação sem nome próprio (id repetido ou vazio)";
-            if (node.Kind != "macro" && node.Kind != "watch") return "ramificação de tipo desconhecido";
-            if (node.Kind == "watch" && !string.IsNullOrEmpty(node.Macro)) return "ramificação \"Espera a próxima reação\" com um macro";
+            if (depth + 1 > MaxDepth) return "mais de " + MaxDepth + " etapas em seguida";
+            if (string.IsNullOrEmpty(node.Id) || !nodeIds.Add(node.Id)) return "etapa sem nome próprio (id repetido ou vazio)";
+            if (node.Kind != "macro" && node.Kind != "watch") return "etapa de tipo desconhecido";
+            if (node.Kind == "watch" && !string.IsNullOrEmpty(node.Macro)) return "espera com um macro";
             var list = node.Reactions ?? new List<Reaction>();
-            if (list.Count + globals > MaxReactions) return "ramificação com mais de " + MaxReactions + " reações olhadas de uma vez";
+            if (list.Count + globals > MaxReactions) return "etapa com mais de " + MaxReactions + " reações olhadas de uma vez";
             var inner = new List<string>(path);
             inner.Add(node.Id);
             foreach (var x in list)
@@ -565,10 +565,16 @@ namespace MacroTouch
             if (r.Act == "clicks" && (r.Clicks == null || r.Clicks.Count != 1 || r.Images == null || r.Images.Count != 1))
                 return "Use uma imagem e um único clique na recuperação. Para outra posição, crie outra reação.";
             if (r.Then == "back" && (r.Act != "none" || !string.IsNullOrEmpty(r.BackTo)))
-                return "Para confirmar o retorno, reconheça o lobby sem clicar e volte ao principal.";
+                return "Para confirmar a volta, reconheça o lobby sem clicar e volte à etapa 1.";
             if (r.Then == "switch" && (r.Next == null || !r.Next.IsWatch))
                 return "A recuperação só pode passar para outra espera visual.";
             return null;
+        }
+
+        internal static bool SameCut(ReactionImage a, ReactionImage b)
+        {
+            return a != null && b != null && !string.IsNullOrEmpty(a.Png) && a.X == b.X && a.Y == b.Y && a.W == b.W && a.H == b.H &&
+                a.RefW == b.RefW && a.RefH == b.RefH && a.Png == b.Png;
         }
 
         internal static string RecoveryBranchProblem(Reaction trigger)
@@ -583,7 +589,7 @@ namespace MacroTouch
             while (pending.Count > 0)
             {
                 var node = pending.Pop();
-                if (--remaining < 0) return "Há ramificações demais na recuperação.";
+                if (--remaining < 0) return "Há etapas demais na recuperação.";
                 bool hasExit = false;
                 if (node.Reactions != null)
                     foreach (var r in node.Reactions)
@@ -597,9 +603,7 @@ namespace MacroTouch
                             // None of the alternatives proving a return may do so.
                             foreach (var scene in trigger.Images)
                                 foreach (var lobby in r.Images)
-                                    if (scene != null && lobby != null && !string.IsNullOrEmpty(scene.Png) &&
-                                        scene.X == lobby.X && scene.Y == lobby.Y && scene.W == lobby.W && scene.H == lobby.H &&
-                                        scene.RefW == lobby.RefW && scene.RefH == lobby.RefH && scene.Png == lobby.Png)
+                                    if (SameCut(scene, lobby))
                                         return "Use uma imagem do lobby diferente da que inicia a recuperação.";
                             returns = true;
                         }
@@ -608,9 +612,9 @@ namespace MacroTouch
                     }
                 // The structure is a tree. Requiring an exit in every reachable
                 // watch box also rules out a dead leaf hidden by a valid sibling.
-                if (!hasExit) return "Uma espera da recuperação não tem saída ativa. Ligue uma reação que avance, volte ao principal ou pare o fluxo.";
+                if (!hasExit) return "Uma espera da recuperação não tem saída. Ligue uma reação que avance, volte à etapa 1 ou termine o fluxo.";
             }
-            return returns ? null : "A recuperação precisa reconhecer o lobby e voltar ao principal sem clicar.";
+            return returns ? null : "A recuperação precisa reconhecer o lobby e voltar à etapa 1 sem clicar.";
         }
 
         // ---- 3.5.5: the line of steps ("uma linha reta") ----
@@ -689,6 +693,8 @@ namespace MacroTouch
         // its own (both continuing, the line would not know which one the next
         // step comes after); in the main or a macro's box nothing changes (it
         // would stop that macro from going on after the step). Nor at a limit.
+        // 3.6: nor on the way a stall opens: every wait there needs a way out,
+        // and the box this made had none.
         public bool AddBeside(string nodeId, Reaction r)
         {
             var list = ReactionsOf(nodeId ?? "");
@@ -698,7 +704,7 @@ namespace MacroTouch
             var box = string.IsNullOrEmpty(nodeId) ? null : FindNode(nodeId);
             bool passes = r.Then == "switch" && r.Next != null;
             if (last != null && box != null && box.IsWatch && !r.Everywhere && !passes && (NodeOf(last.Id) ?? "") == nodeId &&
-                AllNodes().Count < MaxNodes && LevelOf(nodeId) + 1 <= MaxDepth)
+                AllNodes().Count < MaxNodes && LevelOf(nodeId) + 1 <= MaxDepth && !FlowScope.InRecovery(this, nodeId))
             {
                 last.Then = "switch";
                 last.BackTo = "";
@@ -706,6 +712,24 @@ namespace MacroTouch
             }
             list.Add(r);
             return true;
+        }
+
+        // 3.6: a branch that changed place: the ones in it that went back to a
+        // box no longer on their way go back to the first stage; one of the
+        // first stage itself starts it over. How many changed.
+        internal int MendBacks()
+        {
+            int n = 0;
+            foreach (var r in AllReactions())
+            {
+                if (r.Then != "back") continue;
+                string node = NodeOf(r.Id) ?? "";
+                if (r.Everywhere ? string.IsNullOrEmpty(r.BackTo) : NodesBefore(node).Contains(r.BackTo ?? "")) continue;
+                r.BackTo = "";
+                if (node.Length == 0 && !r.Everywhere) r.Then = "restart";
+                n++;
+            }
+            return n;
         }
 
         // How deep a box is: 0 the main, 1 a box a reaction of the main passes to...
@@ -788,7 +812,7 @@ namespace MacroTouch
             // global: refused (the old cut would drop the extra ones and every
             // branch they lead to).
             if (f.Reactions != null && f.Reactions.Count > MaxReactions && f.HasBranches)
-                throw new InvalidDataException("Fluxo danificado: mais de " + MaxReactions + " reações no principal.");
+                throw new InvalidDataException("Fluxo danificado: mais de " + MaxReactions + " reações na etapa 1.");
             f.Sanitized();
             var damage = f.Damage();
             if (damage != null) throw new InvalidDataException("Fluxo danificado: " + damage + ".");

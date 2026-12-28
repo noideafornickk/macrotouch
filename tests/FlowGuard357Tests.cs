@@ -30,7 +30,7 @@ namespace MacroTouch.Tests
             Run("3.5.7 cena muda durante pergunta: não confirma retorno antigo", TestFlowGuardQuestionChangedScene);
             Run("3.5.7 captura pré-clique lenta não ultrapassa prazo da recuperação", TestFlowGuardSlowPreclick);
             Run("3.5.7 recuperação recusa imagem de clique fora do lugar ensinado", TestFlowGuardDisplacedClick);
-            Run("3.5.7 recuperação: editor e Limites cabem em 100, 125 e 150 por cento", TestFlowGuardLayout);
+            Run("3.5.7 recuperação: editor, Ajustes e painel cabem em 100, 125 e 150 por cento", TestFlowGuardLayout);
         }
 
         private static FlowRun GuardRun(FlowTraceInput input, Pixels stuck, FlowRunNode recovery)
@@ -285,17 +285,20 @@ namespace MacroTouch.Tests
         private static void TestFlowGuardDisableEditor()
         {
             var r = GuardModelTrigger(781);
-            var settings = new Settings();
-            using (var form = Quiet<ReactionForm>(delegate { return new ReactionForm(Theme.Resolve(settings), settings, 1, r,
-                new List<LibraryEntry>(), null, null, new ReactionFormExtras { MainKind = "desktop" }); }))
+            var original = new Flow { Name = "Desligar", Main = "Enel-Portal.json" };
+            original.Reactions.Add(r);
+            WithFlow36(original, true, delegate(MainForm form, FlowsPage page, string path)
             {
-                PageField<Stepper>(form, "_stall").Value = 0;
-                CallHidden(form, "Accept");
-                var disabled = form.Result;
-                Assert(disabled != null && disabled.Off && disabled.StallAfterMinutes == -1,
-                    "0 não desligou a recuperação mantendo o ramo para edição");
-                var flow = new Flow { Name = "desligado", Main = "principal.json" };
-                flow.Reactions.Add(disabled);
+                CallHidden(page, "ChooseReaction", r.Id);
+                var options = Options36(page);
+                ClickControl(options.RecoverRow); PumpFor(20);
+                Equal("Desligar", options.CancelButton.Caption, "a recuperação não abriu ligada");
+                ClickControl(options.CancelButton); PumpFor(40);
+                var flow = Flow.Load(path);
+                var disabled = flow.FindReaction(r.Id);
+                Assert(disabled != null && disabled.Off && disabled.StallAfterMinutes == -1 && disabled.Next != null &&
+                    disabled.Next.Reactions.Count == 1 && disabled.Next.Reactions[0].Id == r.Next.Reactions[0].Id,
+                    "Desligar não preservou o ramo para edição");
                 flow = Flow.FromJson(flow.ToJson());
                 Assert(flow.GuardedUsed && !flow.ActiveGuardUsed, "o arquivo perdeu o marcador seguro da recuperação desligada");
                 flow.Reactions[0].Off = false; // even a later Ligada must not turn it into an immediate reaction
@@ -304,7 +307,7 @@ namespace MacroTouch.Tests
                 Assert(MainForm.BuildRunTree(run, flow, new Macro(), true, new Rectangle(0, 0, 320, 240), new DesktopInput(), null,
                     Size.Empty, new List<WindowMappedInput>(), out left, out behind, out refusal), "recuperação desligada impediu o fluxo: " + refusal);
                 Equal(0, run.AllReactions().Count, "Ligada converteu a recuperação desligada em ramificação imediata");
-            }
+            });
         }
 
         private static void TestFlowGuardDelayRefusal()
@@ -329,15 +332,26 @@ namespace MacroTouch.Tests
         {
             var r = GuardModelTrigger(801);
             r.MarkChecked(true, "");
-            var settings = new Settings();
-            using (var form = Quiet<ReactionForm>(delegate { return new ReactionForm(Theme.Resolve(settings), settings, 1, r,
-                new List<LibraryEntry>(), null, null, new ReactionFormExtras { MainKind = "desktop" }); }))
+            var flow = new Flow { Name = "Limite", Main = "Enel-Portal.json" };
+            flow.Reactions.Add(r);
+            WithFlow36(flow, true, delegate(MainForm form, FlowsPage page, string path)
             {
-                var mark = PageField<TextLabel>(form, "_mark");
-                Assert(mark.Text.Contains("conferida"), "o ensaio inicial não apareceu");
-                PageField<Stepper>(form, "_recoverLimit").Value = 3;
-                Assert(mark.Text.Contains("mudou desde o ensaio"), "alterar o limite deixou a marca antiga visível");
-            }
+                var card = PageField<ReactionCard>(page, "_card");
+                CallHidden(page, "ChooseReaction", r.Id);
+                PumpFor(20);
+                Equal("conferida no último teste", card.MarkText, "a marca inicial não apareceu no cartão");
+                var options = Options36(page);
+                ClickControl(options.RecoverRow); PumpFor(20);
+                options.LimitControl.Value = 3;
+                Assert(!options.Working.IsChecked && Saved36(path, r.Id).IsChecked, "o limite não invalidou só a marca do rascunho");
+                ClickControl(options.ApplyButton); PumpFor(40);
+                var saved = Saved36(path, r.Id);
+                Assert(saved.RecoveryMaxMinutes == 3 && !saved.IsChecked, "o limite salvo manteve a conferência antiga");
+                var back = PageField<IconButton>(page, "_paneBack");
+                ClickControl(back); ClickControl(back); PumpFor(30);
+                Assert(OptionsNow36(page) == null, "a reação não voltou ao painel");
+                Equal("ainda não conferida", card.MarkText, "alterar o limite deixou a marca antiga visível");
+            });
         }
 
         private static void TestFlowGuardHumanRehearsal()
@@ -638,7 +652,7 @@ namespace MacroTouch.Tests
         private static void TestFlowGuardLayout()
         {
             // FakePageHost has no hotkeys, player, capture or native input.
-            // Quiet/cloaked forms exercise layout without showing the app.
+            // Exercise the real reaction panel on an invisible host.
             const string macroName = "Guard357 Layout";
             FreshFlows();
             SaveMacro(ClientMacro(macroName, 1), macroName);
@@ -657,41 +671,8 @@ namespace MacroTouch.Tests
                         float previousScale = Draw.TextScale;
                         Draw.TextScale = scale;
                         string at = ((int)(scale * 100)) + "%";
-                        var settings = new Settings();
-                        var theme = Theme.Resolve(settings);
                         try
                         {
-                            using (var form = Quiet<ReactionForm>(delegate { return new ReactionForm(theme, settings, 1, reaction,
-                                new List<LibraryEntry>(), null, null, new ReactionFormExtras { MainKind = "desktop", MainName = macroName }); }))
-                            {
-                                form.Show();
-                                PumpFor(30);
-                                var stall = PageField<Stepper>(form, "_stall");
-                                var limit = PageField<Stepper>(form, "_recoverLimit");
-                                var hint = PageField<TextLabel>(form, "_recoverHint");
-                                Assert(stall.Visible && limit.Visible && hint.Visible, "a prova não abriu todos os campos de recuperação a " + at);
-                                Equal("120 min", stall.ShownText, "não exibiu o prazo máximo a " + at);
-                                Equal("30 min", limit.ShownText, "não exibiu o limite máximo a " + at);
-                                CheckLayout(form, "recuperação com prazos máximos a " + at);
-                                Assert(form.Height <= Screen.FromControl(form).WorkingArea.Height, "o editor ultrapassa a altura útil a " + at);
-                                var ok = PageField<IconButton>(form, "_ok");
-                                var okOnEditor = form.Editor.RectangleToClient(ok.RectangleToScreen(ok.ClientRectangle));
-                                var okOnForm = form.RectangleToClient(ok.RectangleToScreen(ok.ClientRectangle));
-                                Assert(ok.Visible && ReferenceEquals(ok.Parent, form.Editor) && !form.Body.Contains(ok)
-                                       && form.Editor.ClientRectangle.Contains(okOnEditor) && form.ClientRectangle.Contains(okOnForm),
-                                    "OK não permaneceu acessível fora da rolagem a " + at);
-                                form.Body.Offset = form.Body.MaxOffset;
-                                PumpFor(10);
-                                Equal(okOnEditor, form.Editor.RectangleToClient(ok.RectangleToScreen(ok.ClientRectangle)),
-                                    "OK acompanhou a rolagem do editor a " + at);
-                                Equal(okOnForm, form.RectangleToClient(ok.RectangleToScreen(ok.ClientRectangle)),
-                                    "OK saiu do rodapé fixo da janela ao rolar a " + at);
-                                var onBody = form.Body.RectangleToClient(limit.RectangleToScreen(limit.ClientRectangle));
-                                Assert(onBody.Top >= 0 && onBody.Bottom <= form.Body.ClientSize.Height,
-                                    "rolar até o fim não alcançou o limite da recuperação a " + at);
-                                form.Close();
-                            }
-
                             var host = new FakePageHost();
                             using (host.W)
                             using (var page = new FlowsPage(host))
@@ -706,26 +687,60 @@ namespace MacroTouch.Tests
                                 page.EnterPage();
                                 PumpFor(30);
                                 Assert(PageField<Flow>(page, "_flow").ActiveGuardUsed, "a página não abriu o fluxo protegido a " + at);
-                                var body = OpenFlowRunPane3511(page); // Configurar, managed OnClick only
+                                var body = OpenFlowRunPane3511(page); // Ajustes, by the page itself
                                 var recoveries = PageField<Stepper>(page, "_recoveries");
-                                var caption = PageField<TextLabel>(page, "_recoverCap");
+                                var line = PageField<SettingLine>(page, "_recoveriesLine");   // 3.6: its title and its field
                                 var minutes = PageField<Stepper>(page, "_minutes");
                                 var pane = PageField<Card>(page, "_pane");
-                                Assert(recoveries.Visible && caption.Visible && minutes.Visible,
-                                    "a prova não abriu as três linhas de Como rodar a " + at);
+                                Assert(recoveries.Visible && line.Visible && minutes.Visible,
+                                    "a prova não abriu o tempo e a recuperação dos Ajustes a " + at);
                                 Equal("5 vezes", recoveries.ShownText, "não exibiu o orçamento máximo a " + at);
-                                CheckLayout(pane, "Como rodar com recuperação e tempo a " + at);
-                                Assert(body.Content.ClientRectangle.Contains(recoveries.Bounds) && body.Content.ClientRectangle.Contains(caption.Bounds),
-                                    "o orçamento ficou fora do conteúdo rolável de Como rodar a " + at);
+                                CheckLayout(pane, "Ajustes com recuperação e tempo a " + at);
+                                Assert(line.Caption.Length > 0 && ReferenceEquals(line, recoveries.Parent) && line.ClientRectangle.Contains(recoveries.Bounds),
+                                    "o orçamento se separou do título dele a " + at);
+                                Assert(body.Content.ClientRectangle.Contains(line.Bounds),
+                                    "o orçamento ficou fora do conteúdo rolável dos Ajustes a " + at);
                                 RevealFlowControl3511(minutes);
                                 RevealFlowControl3511(recoveries);
-                                var onBody = body.RectangleToClient(caption.RectangleToScreen(caption.ClientRectangle));
-                                Assert(body.ClientRectangle.Contains(onBody), "o título do orçamento não acompanha o campo visível a " + at);
+                                RevealFlowControl3511(line);
+                                var onBody = body.RectangleToClient(recoveries.RectangleToScreen(recoveries.ClientRectangle));
+                                Assert(body.ClientRectangle.Contains(onBody), "o campo do orçamento não acompanha o título visível a " + at);
                                 // At 150% on a short host the approved workspace
                                 // may scroll externally. Require its final action
                                 // to be reachable as well, not the entire pane
                                 // simultaneously visible above the fold.
                                 FlowRunControl3511<IconButton>(page, "_paneRecord");
+                                // 3.6: the same limits where the app sets them now,
+                                // the recovery's page in the reaction's panel.
+                                ShowPaneTab3515(page, 1);
+                                CallHidden(page, "ChooseReaction", reaction.Id);
+                                CallHidden(page, "OpenOptions", true);
+                                PumpFor(20);
+                                var options = OptionsNow36(page);
+                                Assert(options != null && options.Visible && options.Recovery, "Recuperar se travar não abriu no painel a " + at);
+                                Equal("120 min, 30 min, 5 vezes", options.MinutesControl.ShownText + ", " + options.LimitControl.ShownText + ", " + options.TimesControl.ShownText,
+                                    "o painel não exibiu os limites máximos a " + at);
+                                CheckLayout(options, "Recuperar se travar com limites máximos a " + at);
+                                RevealFlowControl3511(options.MinutesControl);
+                                RevealFlowControl3511(options.LimitControl);
+                                RevealFlowControl3511(options.TimesControl);
+                                var scroll = PageField<ScrollHost>(options, "_body");
+                                scroll.Offset = 0;
+                                PumpFor(10);
+                                var apply = options.ApplyButton;
+                                var button = options.RectangleToClient(apply.RectangleToScreen(apply.ClientRectangle));
+                                Assert(apply.Visible && options.Contains(apply) && !scroll.Contains(apply) && options.ClientRectangle.Contains(button)
+                                    && button.Top >= scroll.Bottom, "Aplicar não ficou no rodapé fora da rolagem a " + at);
+                                scroll.Offset = scroll.MaxOffset;
+                                PumpFor(10);
+                                Equal(button, options.RectangleToClient(apply.RectangleToScreen(apply.ClientRectangle)),
+                                    "Aplicar acompanhou a rolagem do painel a " + at);
+                                var times = options.TimesControl;
+                                Assert(scroll.ClientRectangle.Contains(scroll.RectangleToClient(times.RectangleToScreen(times.ClientRectangle))),
+                                    "rolar até o fim não alcançou o último limite a " + at);
+                                options.LimitControl.Value = 29;
+                                RevealFlowControl3511(apply);
+                                options.LimitControl.Value = 30;
                                 page.LeavePage();
                                 host.W.Hide();
                             }

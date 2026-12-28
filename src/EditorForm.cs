@@ -518,7 +518,7 @@ namespace MacroTouch
             segKind.Enabled = has;
             stX.Enabled = stY.Enabled = stDelay.Enabled = has;
             lblTitle.Text = has ? "Passo " + (list.SelectedIndex + 1) : "Nenhum passo";
-            lblKind.Text = !has ? "" : key ? "TECLA" : s.ActionLabel().ToUpperInvariant();
+            lblKind.Text = !has ? "" : key ? "Tecla" : s.ActionLabel();
             // A key's "Segura por" can span the whole cycle; a click's hold, a minute.
             stDur.Maximum = key && s.KindValue != StepKind.Hold ? Macro.MaxDelayAfterMs : Macro.MaxStepDurationMs;
             if (has)
@@ -603,7 +603,7 @@ namespace MacroTouch
             Changed = true;
             list.Invalidate();
             if (kindChanged) FillFields();
-            else lblKind.Text = s.ActionLabel().ToUpperInvariant();
+            else lblKind.Text = s.ActionLabel();
             RefreshOverlayAfterMutation();
         }
 
@@ -890,7 +890,7 @@ namespace MacroTouch
             // The emulator's size is read in the background (never waited for
             // here): just opened, BlueStacks may be up and not have answered yet.
             return desktop
-                ? "A janela do jogo fechou ou mudou de lugar ou de tamanho. Deixe-a como na gravação e abra os Passos de novo."
+                ? "A janela do jogo fechou ou mudou de lugar ou de tamanho. Deixe-a como na gravação e abra Editar passos de novo."
                 : "O BlueStacks está fechado ou ainda não respondeu. Abra-o, espere um instante e clique de novo.";
         }
 

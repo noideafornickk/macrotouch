@@ -6,7 +6,7 @@ using System.Threading;
 namespace MacroTouch
 {
     // Idle explanation from configuration alone. Does not load a macro,
-    // decode/capture a picture, send input or change an ensaio's checked mark.
+    // decode/capture a picture, send input or change a test's checked mark.
     internal static class FlowDiagnostics
     {
         internal static string Describe(Flow flow, string reactionId, string nodeId)
@@ -15,13 +15,13 @@ namespace MacroTouch
             var reaction = flow.FindReaction(reactionId);
             nodeId = nodeId ?? "";
             var node = flow.FindNode(nodeId);
-            if (nodeId.Length > 0 && node == null) return "A caixa selecionada não existe neste fluxo. Nenhuma imagem foi avaliada.";
+            if (nodeId.Length > 0 && node == null) return "Essa etapa não existe neste fluxo. Nenhuma imagem foi avaliada.";
             if (reaction == null)
             {
                 if (!string.IsNullOrEmpty(reactionId)) return "Esta reação já não existe no fluxo. Selecione outra no mapa.";
                 string blocked = FlowScope.BlockedPath(flow, nodeId);
                 if (blocked != null) return blocked;
-                string runs = node != null && node.IsWatch ? "Aguarda uma reação sem executar comandos." :
+                string runs = node != null && node.IsWatch ? "Espera uma reação, sem rodar macro." :
                     (node == null ? flow.MainOnce : node.Once)
                     ? "Executa uma vez. As reações podem agir durante o macro e continuam ativas depois."
                     : "Repete o macro enquanto observa as reações desta etapa.";
@@ -35,15 +35,15 @@ namespace MacroTouch
             {
                 if (FlowScope.InRecovery(flow, nodeId)) return "As reações gerais ficam suspensas durante a recuperação.";
                 var skip = node == null ? flow.MainSkipGlobals : node.SkipGlobals;
-                if (skip != null && skip.Contains(reaction.Id)) return "Esta reação do fluxo todo foi desligada na caixa selecionada (Também olha).";
+                if (skip != null && skip.Contains(reaction.Id)) return "Esta reação foi desligada nesta etapa.";
                 bool ownBranch = reaction.Next != null && (reaction.Next.Id == nodeId || flow.NodesBefore(nodeId).Contains(reaction.Next.Id));
-                if (ownBranch) return "Esta reação geral não é observada dentro da ramificação que ela mesma abriu.";
-                scope = "Vale na caixa selecionada, como reação do fluxo todo, antes das reações dela.";
+                if (ownBranch) return "Ela não é olhada dentro da etapa que ela mesma abriu.";
+                scope = "Vale nesta etapa, como em qualquer outra, e é olhada antes das reações dela.";
             }
             else
             {
-                if ((owner ?? "") != nodeId) return "Esta reação é de outra caixa; não é olhada na caixa selecionada.";
-                scope = "Vale nesta caixa, na ordem do mapa (a de cima é olhada primeiro).";
+                if ((owner ?? "") != nodeId) return "Esta reação é de outra etapa; aqui ela não é olhada.";
+                scope = "Vale nesta etapa, na ordem do mapa (a de cima é olhada primeiro).";
             }
             string pathProblem = FlowScope.BlockedPath(flow, nodeId);
             if (pathProblem != null) return pathProblem;
@@ -62,7 +62,7 @@ namespace MacroTouch
                 string problem = Flow.RecoveryRule(reaction);
                 if (problem != null) return problem;
             }
-            return scope + " Somente uma execução ou ensaio real pode informar o reconhecimento da imagem; esta explicação não testa cliques nem tempos.";
+            return scope + " Só rodando ou testando no jogo dá para saber se a imagem é reconhecida.";
         }
     }
 
@@ -176,8 +176,8 @@ namespace MacroTouch
                 if (!watched.Contains(reaction))
                 {
                     state = reaction.Everywhere && skip != null && skip.Contains(reaction.Id ?? "") ? "excluded" : "out-of-scope";
-                    detail = state == "excluded" ? "Desligada nesta caixa (Também olha)." :
-                        reaction.Everywhere ? "Não observada dentro da ramificação que ela mesma abriu." : "É de outra caixa do fluxo.";
+                    detail = state == "excluded" ? "Desligada nesta etapa." :
+                        reaction.Everywhere ? "Não é olhada dentro da etapa que ela mesma abriu." : "É de outra etapa do fluxo.";
                 }
                 else
                 {
@@ -204,17 +204,17 @@ namespace MacroTouch
                 case "not-found": return "Nenhuma imagem atingiu o reconhecimento configurado na última leitura.";
                 case "matched": return "Imagem reconhecida na última leitura; isso, sozinho, não confirma execução da ação.";
                 case "rearm": return "Aguardando a imagem sumir ou o intervalo para reagir novamente.";
-                case "trigger-clear": return "Esperando sumir a imagem que trouxe o fluxo para esta caixa.";
+                case "trigger-clear": return "Esperando sumir a imagem que trouxe o fluxo para esta etapa.";
                 case "recovery-stability": return "Aguardando confirmação da imagem em leituras consecutivas da recuperação.";
                 case "recovery-time": return "Imagem reconhecida, mas o prazo sem progresso desta recuperação ainda não venceu.";
                 case "priority": return "A reação em execução tem prioridade; esta espera abaixo dela.";
                 case "executing": return "A ação desta reação está em execução; ela não dispara novamente sobre si mesma.";
-                case "denied": return "Desativada neste ensaio pela resposta do usuário.";
+                case "denied": return "Desligada neste teste, porque você disse que não era.";
                 case "disabled": return "Desativada pela configuração de execução.";
                 case "recovery-global": return "Reações gerais aguardam enquanto a recuperação está ativa.";
                 case "no-image": return "Sem imagem legível para comparar nesta execução.";
                 case "capture-unavailable": return "Não avaliada: a captura da tela está indisponível.";
-                default: return "Ainda não avaliada nesta caixa.";
+                default: return "Ainda não avaliada nesta etapa.";
             }
         }
 
@@ -231,7 +231,7 @@ namespace MacroTouch
                 _observedAt = DateTime.MinValue;
                 _searching = false;
                 _rows = Rows(null, "unobserved");
-                _detail = "Ainda não houve leitura da tela nesta caixa.";
+                _detail = "Ainda não houve leitura da tela nesta etapa.";
                 Publish();
             }
         }

@@ -10,29 +10,31 @@ namespace MacroTouch.Tests
     {
         private static void RegisterFlowInspector3511Tests()
         {
-            Run("3.5.11 painel: rascunho sobrevive a recolher, abas e ampliar sem salvar", TestInspectorDraft3511);
+            Run("3.5.11 painel: rascunho sobrevive a recolher e ampliar sem salvar", TestInspectorDraft3511);
             Run("3.5.11 painel: mudar item ou pagina exige aplicar, descartar ou continuar", TestInspectorLeave3511);
             Run("3.5.11 painel: Aplicar confirma campo digitado e Cancelar conserva original", TestInspectorCommit3511);
             Run("3.5.11 painel: recusa invalidos e alteracao externa sem perder rascunho", TestInspectorRefused3511);
             Run("3.5.11 painel: lateral ou inferior a 100 125 150, nunca cobre forks", TestInspectorLayout3511);
-            Run("3.5.11 painel: atalho longo não empurra Ensaiar para fora; alargar restaura", TestInspectorLongKey3511);
+            Run("3.5.11 painel: atalho longo não empurra Testar para fora; alargar restaura", TestInspectorLongKey3511);
             Run("3.5.11 painel: lista cabe no viewport rolável e resize preserva teclado e ações", TestInspectorPickerViewport3511);
         }
 
-        private static ReactionEditor InspectorEditor3511(FlowsPage page)
+        // 3.6: Mais opções of the chosen reaction, in the panel, is its draft.
+        private static ReactionOptions InspectorEditor3511(FlowsPage page)
         {
-            CallHidden(page, "DoEditReaction"); PumpFor(20);
-            var editor = PageField<ReactionEditor>(page, "_editor");
-            Assert(editor != null && editor.Visible, "Avançado não abriu o editor compartilhado no painel");
-            Assert(ReferenceEquals(editor.Parent, PageField<Card>(page, "_pane")), "Avançado ainda é uma janela separada");
+            var editor = Options36(page);
             Assert(!PageField<ScrollHost>(page, "_detailBody").Visible, "dois editores disputam o mesmo item");
             return editor;
         }
-        private static void DraftName3511(ReactionEditor editor, string name)
+        private static void DraftName3511(ReactionOptions editor, string name) { OptionName36(editor, name); }
+
+        // Applied or cancelled, Mais opções stays open with nothing pending:
+        // the key that runs the flow answers again.
+        private static void DraftEnded3511(FlowsPage page, ReactionOptions editor, string name, string what)
         {
-            var field = PageField<TextField>(editor, "_txtName");
-            field.SelectAllAndFocus();
-            CallHidden(field, "InsertText", name);
+            Assert(ReferenceEquals(editor, OptionsNow36(page)) && !editor.HasChanges, what + " não encerrou rascunho");
+            Equal(name, editor.NameField.Text, what + " deixou outro nome no campo");
+            Equal("", page.ShortcutBlock, what + " deixou a tecla de rodar presa");
         }
         private static void TestInspectorLongKey3511()
         {
@@ -61,13 +63,13 @@ namespace MacroTouch.Tests
                                 // 3.5.15: the header row is the page's (the band is gone).
                                 Assert(rehearsal.Left >= 0 && run.Right <= page.ClientSize.Width && !run.Bounds.IntersectsWith(rehearsal.Bounds), "atalho longo cortou ação a " + width + "/" + scale);
                                 if (width == 460 && scale == 1f) Equal("", run.Hint, "atalho secundário não cedeu espaço às ações");
-                                if (width == 988) Equal(fullKey, run.Hint, "alargar não restaurou o atalho completo");
+                                if (width == 988) Equal("tecla " + fullKey, run.Hint, "alargar não restaurou o atalho completo");
                                 ShowPaneTab3515(page, 0);
-                                Assert(PageField<TextLabel>(page, "_runKey").Text.Contains(fullKey), "atalho completo sumiu de Como rodar");
+                                Equal(fullKey, PageField<KeyLine>(page, "_keyLine").Key, "atalho completo sumiu dos Ajustes");
                                 ShowPaneTab3515(page, 1);
                                 CheckLayout(page, "atalho longo " + width + "/" + scale);
                             }
-                            before.Unchanged("atalho longo/resize/Como rodar");
+                            before.Unchanged("atalho longo/resize/Ajustes");
                         });
                     }
                     finally { Draw.TextScale = 1f; }
@@ -130,19 +132,20 @@ namespace MacroTouch.Tests
                 StringContains(page.MessageText, "durante a edição", "faltou explicar a tecla pausada");
                 var view = DisplayedMapViewport3510(page.MapControl);
                 ClickControl(PageField<IconButton>(page, "_detailsToggle")); PumpFor(20);
-                Assert(!editor.Visible && ReferenceEquals(editor, PageField<ReactionEditor>(page, "_editor")), "recolher descartou ou duplicou o editor");
+                Assert(!editor.Visible && ReferenceEquals(editor, OptionsNow36(page)), "recolher descartou ou duplicou o editor");
                 ClickControl(PageField<IconButton>(page, "_detailsToggle"));
-                var tabs = PageField<TabStrip>(page, "_paneTabs");
-                tabs.SelectedIndex = FlowsPage.TabOf(0); PumpFor(20);
-                Assert(!editor.Visible && PageField<ScrollHost>(page, "_runBody").Visible, "Como rodar não separou configuração global");
-                tabs.SelectedIndex = FlowsPage.TabOf(1); PumpFor(20);
-                ClickControl(PageField<IconButton>(page, "_mapExpand"));
-                ClickControl(PageField<IconButton>(page, "_mapExpand")); PumpFor(20);
+
+                // □ on the title bar: enlarged, and back.
+                ClickControl(Maximize3517(form));
+                Assert(((IPageHost)form).FlowsWide, "a prova não ampliou a janela");
+                ClickControl(Maximize3517(form)); PumpFor(20);
+                Assert(editor.Visible && ReferenceEquals(editor, OptionsNow36(page)) && editor.HasChanges, "layout descartou ou escondeu o rascunho");
                 Equal("Rascunho preservado", editor.Working.Name, "layout perdeu o ajuste");
+                Equal("Rascunho preservado", editor.NameField.Text, "layout perdeu o texto do campo");
                 SameMapViewport3510(view, page.MapControl, "rascunho e layout");
-                files.Unchanged("rascunho/recolher/abas/ampliar");
-                ClickControl(PageField<IconButton>(editor, "_cancel")); PumpFor(20);
-                Assert(PageField<ReactionEditor>(page, "_editor") == null, "Cancelar não encerrou rascunho");
+                files.Unchanged("rascunho/recolher/ampliar");
+                ClickControl(editor.CancelButton); PumpFor(20);
+                DraftEnded3511(page, editor, flow.Reactions[0].Name, "Cancelar");
                 files.Unchanged("cancelar rascunho");
             });
         }
@@ -156,18 +159,18 @@ namespace MacroTouch.Tests
                 var files = new WorkspaceFiles3510();
                 Answering("Continuar editando", delegate { CallHidden(page, "ChooseReaction", flow.Reactions[1].Id); });
                 Equal(chosen, PageField<string>(page, "_selectReaction"), "cancelar navegação mudou seleção");
-                Assert(ReferenceEquals(editor, PageField<ReactionEditor>(page, "_editor")), "cancelar navegação perdeu editor");
+                Assert(ReferenceEquals(editor, OptionsNow36(page)) && editor.HasChanges, "cancelar navegação perdeu editor");
                 Answering("Continuar editando", delegate { GoTo(form, "biblioteca"); });
                 Assert(page.Visible, "a página saiu com rascunho recusado");
                 files.Unchanged("continuar editando");
-                Answering("Descartar rascunho", delegate { CallHidden(page, "ChooseReaction", flow.Reactions[1].Id); });
+                Answering("Descartar", delegate { CallHidden(page, "ChooseReaction", flow.Reactions[1].Id); });
                 Equal(flow.Reactions[1].Id, PageField<string>(page, "_selectReaction"), "descartar não permitiu seleção");
                 files.Unchanged("descartar rascunho");
                 editor = InspectorEditor3511(page);
                 DraftName3511(editor, "Aplicado ao sair");
                 Answering("Aplicar", delegate { GoTo(form, "biblioteca"); });
                 Equal("Aplicado ao sair", Flow.Load(path).FindReaction(flow.Reactions[1].Id).Name, "Aplicar ao sair não gravou");
-                Assert(!page.Visible && PageField<ReactionEditor>(page, "_editor") == null, "Aplicar não resolveu saída");
+                Assert(!page.Visible && OptionsNow36(page) == null, "Aplicar não resolveu saída");
             });
         }
         private static void TestInspectorCommit3511()
@@ -182,15 +185,17 @@ namespace MacroTouch.Tests
                 // focus at exactly the save boundary, not depend on Tab first.
                 CallHidden(wait, "BeginEdit");
                 var input = PageField<TextBox>(wait, "_edit"); input.Text = "2,7";
-                ClickControl(PageField<IconButton>(editor, "_ok")); PumpFor(20);
+                ClickControl(editor.ApplyButton); PumpFor(20);
                 var disk = Flow.Load(path).FindReaction(chosen);
                 Equal("Nome aplicado", disk.Name, "Aplicar perdeu nome");
                 Equal(2700, disk.ActDelayMs, "Aplicar perdeu campo ainda digitado");
-                Assert(PageField<ReactionEditor>(page, "_editor") == null, "Aplicar não fechou rascunho");
+                DraftEnded3511(page, editor, "Nome aplicado", "Aplicar");
+                Equal(2700, editor.WaitControl.Value, "Aplicar deixou outra espera no campo");
                 var files = new WorkspaceFiles3510();
                 editor = InspectorEditor3511(page);
                 DraftName3511(editor, "Nome descartado");
-                ClickControl(PageField<IconButton>(editor, "_cancel"));
+                ClickControl(editor.CancelButton);
+                DraftEnded3511(page, editor, "Nome aplicado", "Cancelar");
                 files.Unchanged("Cancelar depois de Apply anterior");
             });
         }
@@ -200,24 +205,35 @@ namespace MacroTouch.Tests
             {
                 string chosen = PageField<string>(page, "_selectReaction");
                 var editor = InspectorEditor3511(page);
-                PageField<Stepper>(editor, "_stall").Value = 10; PumpFor(20);
+                DraftName3511(editor, "Rascunho junto da recuperação");
                 var files = new WorkspaceFiles3510();
-                Answering("Aplicar", delegate { GoTo(form, "biblioteca"); });
-                Assert(page.Visible && ReferenceEquals(editor, PageField<ReactionEditor>(page, "_editor")), "Apply inválido deixou página ou descartou");
-                Assert(PageField<TextLabel>(editor, "_result").Text.Contains("Para usar Se travar"), "recuperação inválida não explicou recusa");
+                // 3.6: the recovery is turned on in a page of its own. One that
+                // counts in any stage is refused at its door; there, a reaction
+                // that does something else gets no Ligar, and why.
+                ClickControl(editor.RecoverRow); PumpFor(20);
+                Assert(!editor.Recovery, "uma reação de qualquer etapa abriu a recuperação");
+                StringContains(page.MessageText, "Recuperar se travar vale para uma etapa", "recuperação inválida não explicou recusa");
+                editor.Recovery = true; PumpFor(20);
+                Equal("", editor.ApplyButton.Caption, "a recuperação que a reação não aceita foi oferecida");
+                CallHidden(editor, "ApplyRecovery"); PumpFor(20);
+                StringContains(page.MessageText, "Ela precisa só olhar e esperar a próxima tela", "recuperação inválida não explicou recusa");
+                Assert(page.Visible && ReferenceEquals(editor, OptionsNow36(page)) && editor.HasChanges, "Apply inválido deixou página ou descartou");
+                Equal("Rascunho junto da recuperação", editor.Working.Name, "a recusa perdeu o rascunho");
                 files.Unchanged("Apply de recuperação inválida");
-                ClickControl(PageField<IconButton>(editor, "_cancel"));
+                editor.Recovery = false;
+                ClickControl(editor.CancelButton);
                 editor = InspectorEditor3511(page);
                 DraftName3511(editor, "Rascunho antigo");
                 var changed = Flow.Load(path); changed.FindReaction(chosen).Name = "Editado noutra janela";
                 FlowLibrary.SaveOver(changed, path);
                 var after = new WorkspaceFiles3510();
                 Answering("Aplicar", delegate { GoTo(form, "biblioteca"); });
-                Assert(page.Visible && ReferenceEquals(editor, PageField<ReactionEditor>(page, "_editor")), "conflito descartou editor ou saiu");
+                Assert(page.Visible && ReferenceEquals(editor, OptionsNow36(page)) && editor.HasChanges, "conflito descartou editor ou saiu");
+                Equal("Rascunho antigo", editor.Working.Name, "conflito perdeu o rascunho");
                 StringContains(page.MessageText, "mudou", "conflito não explicou recusa");
                 after.Unchanged("Apply com arquivo alterado");
                 Equal("Editado noutra janela", Flow.Load(path).FindReaction(chosen).Name, "rascunho sobrescreveu edição externa");
-                ClickControl(PageField<IconButton>(editor, "_cancel"));
+                ClickControl(editor.CancelButton);
             });
         }
 
@@ -245,28 +261,35 @@ namespace MacroTouch.Tests
                             Assert(mapRect.Right <= page.Content.Width && paneRect.Right <= page.Content.Width, "painel excedeu largura");
                             CheckLayout(page, "painel " + width + "/" + scale);
                             var editor = InspectorEditor3511(page);
-                            foreach (string section in new[] { "_recognitionFold", "_recoveryFold" })
-                                if (PageField<Control>(editor, section).Visible) ClickControl(PageField<Control>(editor, section));
-                            CheckLayout(editor, "Avançado " + width + "/" + scale);
-                            Assert(editor.BodyScrolls && editor.Body.MaxOffset > 0, "editor longo não tem rolagem");
+                            var body = PageField<ScrollHost>(editor, "_body");
+                            editor.Recovery = true; PumpFor(20);
+                            CheckLayout(editor, "Recuperar se travar " + width + "/" + scale);
+                            editor.Recovery = false; PumpFor(20);
+                            CheckLayout(editor, "Mais opções " + width + "/" + scale);
+                            // Under the map it is longer than its room; in any of
+                            // them the keyboard brings its last row into view.
+                            if (PageField<bool>(page, "_paneBottom")) Assert(body.MaxOffset > 0, "editor longo não tem rolagem");
+                            Assert(editor.RecoverRow.Focus(), "o teclado não chegou à última linha de Mais opções"); PumpFor(20);
+                            int last = body.Content.Top + editor.RecoverRow.Top;
+                            Assert(last >= 0 && last + editor.RecoverRow.Height <= body.Height, "a última linha de Mais opções ficou fora da vista a " + width + "/" + scale);
                             if (!string.IsNullOrEmpty(output))
                             {
                                 using (var image = new Bitmap(page.Width, page.Height))
                                 {
                                     page.DrawToBitmap(image, new Rectangle(Point.Empty, image.Size));
-                                    image.Save(Path.Combine(output, (int)(scale * 100) + "-" + width + "-avancado.png"), System.Drawing.Imaging.ImageFormat.Png);
+                                    image.Save(Path.Combine(output, (int)(scale * 100) + "-" + width + "-mais-opcoes.png"), System.Drawing.Imaging.ImageFormat.Png);
                                 }
                             }
-                            ClickControl(PageField<IconButton>(editor, "_cancel"));
-                            PageField<TabStrip>(page, "_paneTabs").SelectedIndex = FlowsPage.TabOf(0); PumpFor(20);
-                            CheckLayout(page, "Como rodar " + width + "/" + scale);
+                            ShowPaneTab3515(page, 0); PumpFor(20);
+                            Assert(OptionsNow36(page) == null, "Mais opções sem mudança ficou aberto por trás dos Ajustes");
+                            CheckLayout(page, "Ajustes " + width + "/" + scale);
                             if (!string.IsNullOrEmpty(output))
                                 using (var image = new Bitmap(page.Width, page.Height))
                                 {
                                     page.DrawToBitmap(image, new Rectangle(Point.Empty, image.Size));
-                                    image.Save(Path.Combine(output, (int)(scale * 100) + "-" + width + "-como-rodar.png"), System.Drawing.Imaging.ImageFormat.Png);
+                                    image.Save(Path.Combine(output, (int)(scale * 100) + "-" + width + "-ajustes.png"), System.Drawing.Imaging.ImageFormat.Png);
                                 }
-                            PageField<TabStrip>(page, "_paneTabs").SelectedIndex = FlowsPage.TabOf(1);
+                            ShowPaneTab3515(page, 1);
                         }
                     });
                 }

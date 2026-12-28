@@ -378,7 +378,7 @@ namespace MacroTouch
                     var lacking = new List<string>();
                     if (!string.IsNullOrEmpty(f.Main) && !r.AvailableFlowMacros.Contains(f.Main))
                     {
-                        lacking.Add("o principal " + Path.GetFileNameWithoutExtension(f.Main));
+                        lacking.Add("o macro da etapa 1, " + Path.GetFileNameWithoutExtension(f.Main));
                         f.Main = "";
                     }
                     foreach (var re in f.AllReactions())
@@ -676,7 +676,7 @@ namespace MacroTouch
                 {
                     string brought;
                     if (r.AvailableFlows.TryGetValue(Flow.CleanFileName(value), out brought)) return brought;
-                    r.Failed.Add(key + ": fluxo não trazido; a referência da vaga foi removida para não usar outro daqui");
+                    r.Failed.Add(key + ": fluxo não trazido; o Controle não aponta mais para ele, para não usar outro daqui");
                     return "";
                 }
                 string normal = value.Replace('/', '\\');
@@ -783,7 +783,7 @@ namespace MacroTouch
             sb.Append("Encontrei outra cópia do MacroTouch neste PC: ").Append(best.Describe()).Append('.');
             if (found.Count > 1) sb.Append("\n(Há mais ").Append(found.Count - 1).Append(found.Count == 2 ? " cópia" : " cópias")
                                   .Append("; a de uso mais recente é esta.)");
-            sb.Append("\n\nCopiar os macros").Append(best.HasSettings ? " e as configurações (teclas, janela, aparência, vagas)" : "")
+            sb.Append("\n\nCopiar os macros").Append(best.HasSettings ? " e as configurações (teclas, janela, aparência e o que está no Controle)" : "")
               .Append(" para esta versão? Nada é movido nem apagado: a outra cópia continua funcionando como está.")
               .Append("\n\nDá para fazer isso depois também, em Ajuda > Trazer de outra versão.");
             if (!ask(sb.ToString())) return null;

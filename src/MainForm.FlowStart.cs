@@ -75,7 +75,7 @@ namespace MacroTouch
             _askedFromPage[index] = null;
             if (path == null || !slot.HasFlow || !SamePath(slot.FlowPath, path)) return;
             ReturnFlowSession(false);
-            BackToFlowPage(path, headline + (string.IsNullOrEmpty(detail) ? "" : ": " + detail), culprit ?? "");
+            BackToFlowPage(path, headline, detail, culprit);
         }
 
         // The wait for BlueStacks ended without the run (Rodar again, the
@@ -83,13 +83,13 @@ namespace MacroTouch
         // the page's ask goes with it, or a later Rodar would pass for it.
         private void LetGoOfPageAsk(int index) { _askedFromPage[index] = null; }
 
-        private void BackToFlowPage(string flowPath, string said, string culprit)
+        private void BackToFlowPage(string flowPath, string headline, string detail, string culprit)
         {
             if (RunningCount > 0 || _recording) return;
             if (_compact) ExitCompact();
             pageFlows.OpenOn(flowPath, null, false);
             GoToPage("fluxos");
-            if (_page == "fluxos") pageFlows.Refused(said, culprit);
+            if (_page == "fluxos") pageFlows.Refused(headline, detail, culprit);
         }
 
         // StartFlow went ahead: what this run is followed with. Any new run of
@@ -195,32 +195,29 @@ namespace MacroTouch
 
         // ---- the strip's line ----
 
-        // What the strip says under this slot (null: nothing, it is no flow's run).
-        private FlowLineText FlowLineFor(Slot slot)
+        // What the strip says under this row (null: its name and its time say
+        // all). 3.6: a macro's row too, and the recording's.
+        private FlowLineText StripLineFor(int row)
         {
-            if (slot.Running && slot.Track != null)
+            if (_recording && row == _sel) return RecordingLine();
+            var slot = StripSlot(row);
+            if (slot.Running)
             {
-                string countdown = slot.State == PlayerState.Countdown ? slot.Status : null;
-                string pause = null;
-                if (slot.State == PlayerState.Paused)
-                {
-                    const string prefix = "Pausado: ";
-                    string st = slot.Status ?? "";
-                    pause = st.StartsWith(prefix, StringComparison.Ordinal) ? st.Substring(prefix.Length) : "";
-                }
+                bool mouse = slot.Macro.IsDesktop || slot.Macro.IsAutoClick;
+                if (slot.State == PlayerState.Countdown) return StripWords.Starting(mouse, slot.Macro.IsAutoClick);
+                if (slot.State == PlayerState.Paused) return StripWords.Paused(slot.Status, mouse ? slot.Macro.AppName : "BlueStacks");
+                if (slot.Track == null) return null;
                 string observation = slot.Player.FlowObservation;
-                if (countdown == null && pause == null && !string.IsNullOrEmpty(observation))
-                    return new FlowLineText("alert", observation, "", true);
-                return slot.Track.Line(countdown, pause, Environment.TickCount);
+                return !string.IsNullOrEmpty(observation) ? new FlowLineText("alert", observation, "", true) : slot.Track.Line(Environment.TickCount);
             }
-            // A recording has the strip: a stopped flow's words wait (a flow that runs keeps its line).
+            // A recording has the strip: what stopped waits (what runs keeps its line).
             if (_recording) return null;
-            // Its start refused: why, whole (the row has no room for it).
-            if (!slot.Running && slot.HasFlow && slot.RefusedWhy.Length > 0)
-                return new FlowLineText("alert", slot.RefusedWhy, slot.RefusedDetail, true);
+            // Its start refused, or it stopped by itself: why, whole.
+            if (slot.RefusedWhy.Length > 0) return new FlowLineText("alert", slot.RefusedWhy, slot.RefusedDetail.TrimEnd('.'), true);
             var r = slot.LastResult;
-            if (!slot.Running && r != null) return new FlowLineText(r.Problem ? "alert" : "stop", r.LineBold, r.LineRest, r.Problem);
-            return null;
+            if (r != null) return new FlowLineText(r.Problem ? "alert" : "info", r.LineBold, r.LineRest, r.Problem);
+            if (slot.EndedBadly) return new FlowLineText("alert", StripWords.Stopped(slot.EndedStatus), slot.EndedInfo.TrimEnd('.'), true);
+            return slot.Ended && !CompactTwoRows ? new FlowLineText("info", EndOf(slot), "") : null;
         }
 
         private void BuildFlowLines()
@@ -237,16 +234,16 @@ namespace MacroTouch
             flowLine2.MouseDown += drag;
         }
 
-        // The lines under the strip's rows: the slots' in order (with two
-        // slots each says its number). Width: the strip's, past its margins.
+        // The lines under the strip's rows, in order (with two rows each says
+        // its number). Width: the strip's, past its margins.
         private int FlowLinesHeight(int stripWidth)
         {
             int h = 0;
-            int w = stripWidth - Px(StripLayout.TextLeft(CompactTwoRows)) - Px(StripLayout.LinesRight);
+            int w = stripWidth - Px(StripLayout.LinesLeft(CompactTwoRows)) - Px(StripLayout.LinesRight);
             for (int i = 0; i < 2; i++)
             {
                 if (i == 1 && !CompactTwoRows) continue;
-                var t = FlowLineFor(StripSlot(i));
+                var t = StripLineFor(i);
                 if (t == null) continue;
                 var line = i == 0 ? flowLine1 : flowLine2;
                 if (line == null) continue;
@@ -257,7 +254,7 @@ namespace MacroTouch
             return h;
         }
 
-        // 3.5.9: what each row's words take, whole (a flow's; 0: none asked).
+        // 3.5.9: what each row's words take, whole (a name's; 0: none asked).
         private readonly int[] _rowNeed = new int[2];
 
         // The strip's width for a row's words whole: from its left to the end of
@@ -275,11 +272,11 @@ namespace MacroTouch
         // 3.5.9: the strip's width for every line on one line (its margins too).
         private int FlowLinesNaturalWidth()
         {
-            int w = 0, margins = Px(StripLayout.TextLeft(CompactTwoRows)) + Px(StripLayout.LinesRight);
+            int w = 0, margins = Px(StripLayout.LinesLeft(CompactTwoRows)) + Px(StripLayout.LinesRight);
             for (int i = 0; i < 2; i++)
             {
                 if (i == 1 && !CompactTwoRows) continue;
-                var t = FlowLineFor(StripSlot(i));
+                var t = StripLineFor(i);
                 var line = i == 0 ? flowLine1 : flowLine2;
                 if (t == null || line == null) continue;
                 line.Value = t;
@@ -294,20 +291,20 @@ namespace MacroTouch
             get
             {
                 for (int i = 0; i < 2; i++)
-                    if ((i == 0 || CompactTwoRows) && FlowLineFor(StripSlot(i)) != null) return true;
+                    if ((i == 0 || CompactTwoRows) && StripLineFor(i) != null) return true;
                 return false;
             }
         }
 
-        // Placed under the rows (and under the recording's line, when there is one).
-        private void LayoutFlowLines(int top)
+        // Placed under the rows.
+        private void LayoutFlowLines()
         {
             if (flowLine1 == null) return;
-            int x = Px(StripLayout.TextLeft(CompactTwoRows)), w = ClientSize.Width - x - Px(StripLayout.LinesRight), y = top;
+            int x = Px(StripLayout.LinesLeft(CompactTwoRows)), w = ClientSize.Width - x - Px(StripLayout.LinesRight), y = Px(StripLayout.LinesTop(CompactTwoRows));
             for (int i = 0; i < 2; i++)
             {
                 var line = i == 0 ? flowLine1 : flowLine2;
-                var t = (i == 0 || CompactTwoRows) ? FlowLineFor(StripSlot(i)) : null;
+                var t = (i == 0 || CompactTwoRows) ? StripLineFor(i) : null;
                 line.Visible = t != null && _compact;
                 if (t == null) continue;
                 line.Value = t;

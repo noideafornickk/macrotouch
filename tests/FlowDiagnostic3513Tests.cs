@@ -105,7 +105,7 @@ namespace MacroTouch.Tests
                 var detail = PageField<TextLabel>(form, "_detail");
                 var history = PageField<TextLabel>(form, "_history");
                 Assert(!detail.Text.Contains("93%") && !detail.Text.Contains("Rodada encerrada"), "histórico contaminou a execução atual");
-                Assert(history.Text.Contains("93%") && history.Text.Contains("não representam uma leitura atual") && history.Text.Contains("A configuração mudou"), "histórico não recebeu limites explícitos");
+                Assert(history.Text.Contains("93%") && history.Text.Contains("não representam uma leitura atual") && history.Text.Contains("Ela mudou desde aquele teste"), "histórico não recebeu limites explícitos");
                 Assert(!history.Visible && PageField<Card>(form, "_historyCard").Visible, "registros não começaram recolhidos");
                 ClickControl(PageField<IconButton>(form, "_historyToggle"));
                 Assert(history.Visible, "não expandiu registro anterior");

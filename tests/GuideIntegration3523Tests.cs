@@ -30,7 +30,7 @@ namespace MacroTouch.Tests
             macro = new Macro(); macro.Resolution = "inválida";
             macro.Steps.Add(new Step { X = 1, Y = 1 });
             Assert(MainForm.RecordedGuideSize(macro, null).IsEmpty, "macro sem geometria assumiu tamanho atual");
-            StringContains(MainForm.ReferenceCaptureSizeReason(macro, new Size(64, 40)), "Grave o macro novamente",
+            StringContains(MainForm.ReferenceCaptureSizeReason(macro, new Size(64, 40)), "Falta o tamanho da janela neste macro. Grave de novo",
                 "a captura sugeriu redimensionar o jogo para uma resolução ausente");
             Assert(MainForm.RecordedGuideSize(macro, ReferenceFixtureForTests()).IsEmpty,
                 "passos sem geometria foram liberados pela foto");

@@ -71,7 +71,7 @@ namespace MacroTouch.Tests
                             node.GlobalToggled += delegate { events++; };
                             node.Fill("Início › Posicionamento › Boss final com um nome comprido", "macro · 15 passos · Roblox", false,
                                 "Repete os passos até uma reação tirar o fluxo daqui. A espera é aplicada apenas ao entrar por reação, nunca entre os ciclos.", false, false, true, true, "", 3500, false);
-                            node.ShowGlobals(new List<GlobalHere> { new GlobalHere { Id = "g", Name = "Desconectou do servidor com uma mensagem muito comprida", On = false } });
+                            node.ShowLooks(new List<StageLook> { new StageLook { Id = "g", Name = "Desconectou do servidor com uma mensagem muito comprida", Line = "Não olha nesta etapa", Global = true, On = false } });
                             CheckCardControls3511(node, when);
                             Equal(node.HeightAt(node.Width), node.Height, when + ": altura do macro não bate");
                             Assert(node.OnceControl.CutReport() == null, when + ": modo de repetir cortado");

@@ -73,6 +73,10 @@ namespace MacroTouch.Ui
         public const string Maximize = "maximize";
         public const string Restore = "restore";
         public const string Import = "import";    // a page with an arrow coming in (the tray is "put in the slot")
+        // 3.6: the flow's map: on to the next stage, again from the first step; testing in the game.
+        public const string Next = "next";
+        public const string Restart = "restart";
+        public const string Flask = "flask";
 
         public static void Paint(Graphics g, string name, Rectangle bounds, Color color)
         {
@@ -247,6 +251,29 @@ namespace MacroTouch.Ui
                                                  new PointF(13.5f, 13.5f), new PointF(6f, 13.5f), new PointF(6f, 10.5f) });
                         g.DrawLine(pen, 1.5f, 8f, 9.5f, 8f);
                         g.DrawLines(pen, new[] { new PointF(7f, 5.5f), new PointF(9.5f, 8f), new PointF(7f, 10.5f) });
+                        break;
+                    case Next:
+                        g.DrawLine(pen, 8f, 2.8f, 8f, 12.4f);
+                        g.DrawLines(pen, new[] { new PointF(4.2f, 8.8f), new PointF(8f, 12.6f), new PointF(11.8f, 8.8f) });
+                        break;
+                    case Restart:
+                        g.DrawArc(pen, 3f, 3f, 10f, 10f, 0f, 312f);
+                        g.DrawLines(pen, new[] { new PointF(13f, 2.6f), new PointF(13f, 5.4f), new PointF(10.2f, 5.4f) });
+                        break;
+                    case Flask:
+                        g.DrawLine(pen, 6f, 2.5f, 10f, 2.5f);
+                        g.DrawLine(pen, 5.3f, 10f, 10.7f, 10f);
+                        using (var p = new GraphicsPath())
+                        {
+                            p.AddLine(7f, 2.5f, 7f, 6.4f);
+                            p.AddLine(7f, 6.4f, 3.6f, 12.4f);
+                            p.AddBezier(3.6f, 12.4f, 3.2f, 13.2f, 3.7f, 14f, 4.6f, 14f);
+                            p.AddLine(4.6f, 14f, 11.4f, 14f);
+                            p.AddBezier(11.4f, 14f, 12.3f, 14f, 12.8f, 13.2f, 12.4f, 12.4f);
+                            p.AddLine(12.4f, 12.4f, 9f, 6.4f);
+                            p.AddLine(9f, 6.4f, 9f, 2.5f);
+                            g.DrawPath(pen, p);
+                        }
                         break;
                     case Restore:
                         DrawRounded(g, pen, 3.5f, 5.5f, 7f, 7f, 1f);

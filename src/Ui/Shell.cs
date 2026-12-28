@@ -36,17 +36,11 @@ namespace MacroTouch.Ui
             CornerRadius = 10;
         }
 
-        // 3.5.18: the wide Controle's lower tiles: icon and caption side by
-        // side, the key after them in a small box when it fits.
-        private bool _horizontal;
-        public bool Horizontal { get { return _horizontal; } set { if (_horizontal == value) return; _horizontal = value; Invalidate(); } }
-
         public override int MinimumWidthForCaption
         {
             get
             {
                 if (string.IsNullOrEmpty(Caption)) return 0;
-                if (_horizontal) return Draw.MeasureText(Caption, Fonts.Tile, 0f).Width + Dp.Of(this, 6 + 16 + 8 + 6) + 2;
                 int w = Draw.MeasureText(Caption, Fonts.Tile, 0f).Width;
                 if (!string.IsNullOrEmpty(Hint)) w = Math.Max(w, Draw.MeasureText(Hint, Fonts.Tiny, 0f).Width);
                 return w + Dp.Of(this, 12);
@@ -60,11 +54,11 @@ namespace MacroTouch.Ui
             Color back, fore, border;
             switch (Role)
             {
-                case ButtonRole.Accent: back = T.Accent; fore = T.AccentText; border = Color.Empty; break;
-                case ButtonRole.Success: back = T.Success; fore = T.AccentText; border = Color.Empty; break;
-                case ButtonRole.Danger: back = T.Danger; fore = Color.White; border = Color.Empty; break;
-                case ButtonRole.DangerOutline: back = T.Surface; fore = Theme.Lighten(T.Danger, 0.15); border = Color.FromArgb(140, T.Danger); break;
-                default: back = T.Surface; fore = T.Text; border = T.Border; break;
+                case ButtonRole.Accent: back = T.AccentFill; fore = T.AccentText; border = Color.Empty; break;
+                case ButtonRole.Success: back = T.Success; fore = Theme.On(T.Success); border = Color.Empty; break;
+                case ButtonRole.Danger: back = T.DangerFill; fore = Color.White; border = Color.Empty; break;
+                case ButtonRole.DangerOutline: back = T.Raised; fore = T.DangerInk; border = Color.FromArgb(140, T.Danger); break;
+                default: back = T.Raised; fore = T.Text; border = T.RaisedBorder; break;
             }
             if (!Enabled)
             {
@@ -73,15 +67,14 @@ namespace MacroTouch.Ui
                 if (border != Color.Empty) border = Color.FromArgb(border.A, Theme.Blend(border, T.Background, 0.5));
             }
             else if (Pressed) back = Theme.Darken(back, 0.12);
-            else if (Hover) back = Role == ButtonRole.Neutral || Role == ButtonRole.DangerOutline ? T.SurfaceHover : Theme.Lighten(back, 0.10);
+            else if (Hover) back = Role == ButtonRole.Neutral || Role == ButtonRole.DangerOutline ? (T.IsDark ? Theme.Lighten(back, 0.045) : T.SurfaceHover)
+                                 : Role == ButtonRole.Accent ? T.AccentFillHover : Theme.Luminance(fore) > 0.5 ? Theme.Darken(back, 0.11) : Theme.Lighten(back, 0.11);
 
             int radius = (int)Math.Round(CornerRadius * u);
             var rect = new Rectangle(0, 0, Width - 1, Height - 1);
             Draw.FillRounded(g, rect, radius, back);
             if (border != Color.Empty) Draw.StrokeRounded(g, rect, radius, border, 1f);
             if (Focused && ShowFocusCues) Draw.StrokeRounded(g, rect, radius, Color.FromArgb(160, T.Accent), 1f);
-
-            if (_horizontal) { PaintInLine(g, u, fore); return; }
 
             int ic = (int)Math.Round(18 * u);
             int top = (int)Math.Round((string.IsNullOrEmpty(Hint) ? 12 : 9) * u);
@@ -92,26 +85,6 @@ namespace MacroTouch.Ui
             if (!string.IsNullOrEmpty(Hint))
                 Draw.Text(g, Hint, Fonts.Tiny, Color.FromArgb(Enabled ? 190 : 150, fore),
                     new Rectangle(2, capY + capH - (int)Math.Round(3 * u), Width - 4, (int)Math.Round(13 * u)), ContentAlignment.MiddleCenter);
-        }
-
-        // Icon, caption and (room allowing) the key's box, centred on one line.
-        private void PaintInLine(Graphics g, float u, Color fore)
-        {
-            int ic = (int)Math.Round(16 * u), gap = (int)Math.Round(8 * u);
-            int capW = Draw.MeasureText(Caption, Fonts.Tile, 0f).Width;
-            int hintW = string.IsNullOrEmpty(Hint) ? 0 : Draw.MeasureText(Hint, Fonts.Tiny, 0f).Width + (int)Math.Round(10 * u);
-            int total = ic + gap + capW + (hintW > 0 ? gap + hintW : 0);
-            if (hintW > 0 && total > Width - (int)Math.Round(16 * u)) { hintW = 0; total = ic + gap + capW; }
-            int x = Math.Max((int)Math.Round(6 * u), (Width - total) / 2);
-            Icons.Paint(g, Icon, new Rectangle(x, (Height - ic) / 2, ic, ic), fore);
-            x += ic + gap;
-            Draw.Text(g, Caption, Fonts.Tile, fore, new Rectangle(x, 0, capW + 4, Height), ContentAlignment.MiddleLeft);
-            if (hintW == 0) return;
-            x += capW + gap;
-            int hb = (int)Math.Round(18 * u);
-            var box = new Rectangle(x, (Height - hb) / 2, hintW, hb);
-            Draw.StrokeRounded(g, box, (int)Math.Round(5 * u), Color.FromArgb(110, fore), 1f);
-            Draw.Text(g, Hint, Fonts.Tiny, Color.FromArgb(Enabled ? 190 : 150, fore), box, ContentAlignment.MiddleCenter);
         }
     }
 
@@ -126,12 +99,16 @@ namespace MacroTouch.Ui
             Role = ButtonRole.Accent;
         }
 
+        // 3.6: the wide Controle's, in larger letters.
+        public bool Large { get; set; }
+        private Font WordsFont { get { return Large ? Fonts.Page : Fonts.Play; } }
+
         public override int MinimumWidthForCaption
         {
             get
             {
                 if (string.IsNullOrEmpty(Caption)) return 0;
-                return Draw.MeasureText(Caption, Fonts.Play, 0f).Width + Dp.Of(this, 20 + 8 + 28);
+                return Draw.MeasureText(Caption, WordsFont, 0f).Width + Dp.Of(this, 20 + 8 + 28);
             }
         }
 
@@ -139,32 +116,27 @@ namespace MacroTouch.Ui
         {
             var g = Prep(e);
             float u = Dp.U(this);
-            bool danger = Role == ButtonRole.Danger;
-            Color back = danger ? T.Danger : T.Accent;
-            Color fore = danger ? Color.White : T.AccentText;
+            // (Neutral: a wait that this lets go of; it neither runs nor stops.)
+            bool danger = Role == ButtonRole.Danger, quiet = Role == ButtonRole.Neutral;
+            Color back = danger ? T.DangerFill : quiet ? T.Raised : T.AccentFill;
+            Color fore = danger ? Color.White : quiet ? T.Text : T.AccentText;
             if (!Enabled)
             {
                 back = Theme.Blend(back, T.Background, 0.55);
                 fore = Theme.Blend(fore, T.Background, 0.5);
             }
             else if (Pressed) back = Theme.Darken(back, 0.12);
-            else if (Hover) back = Theme.Lighten(back, 0.08);
+            else if (Hover) back = danger ? Theme.Darken(back, 0.11) : quiet ? T.SurfaceHover : T.AccentFillHover;
 
             int radius = (int)Math.Round(CornerRadius * u);
             var rect = new Rectangle(0, 0, Width - 1, Height - 1);
-            using (var path = Draw.Rounded(rect, radius))
-            {
-                Color top = Enabled ? Theme.Lighten(back, danger ? 0.04 : 0.10) : back;
-                using (var lg = new LinearGradientBrush(new Rectangle(0, 0, Width, Height), top, back, 90f))
-                    g.FillPath(lg, path);
-                if (Enabled)
-                    using (var p = new Pen(Color.FromArgb(58, Color.White))) g.DrawLine(p, radius, 1, Width - radius, 1);
-            }
+            Draw.FillRounded(g, rect, radius, back);   // 3.6: flat, as every other filled button
+            if (quiet) Draw.StrokeRounded(g, rect, radius, T.RaisedBorder, 1f);
             if (Focused && ShowFocusCues) Draw.StrokeRounded(g, rect, radius, Color.FromArgb(200, T.Text), 1f);
 
             int ic = (int)Math.Round(20 * u);
             int gap = (int)Math.Round(10 * u);
-            int capW = Draw.MeasureText(Caption, Fonts.Play, 0f).Width;
+            int capW = Draw.MeasureText(Caption, WordsFont, 0f).Width;
             int hintW = 0, hintGap = (int)Math.Round(12 * u);
             if (!string.IsNullOrEmpty(Hint)) hintW = Draw.MeasureText(Hint, Fonts.PlayHint, 0f).Width + (int)Math.Round(18 * u);
             int total = ic + gap + capW + (hintW > 0 ? hintGap + hintW : 0);
@@ -172,14 +144,15 @@ namespace MacroTouch.Ui
             int x = (Width - total) / 2;
             Icons.Paint(g, Icon, new Rectangle(x, (Height - ic) / 2, ic, ic), fore);
             x += ic + gap;
-            Draw.Text(g, Caption, Fonts.Play, fore, new Rectangle(x, 0, capW + 4, Height), ContentAlignment.MiddleLeft);
+            Draw.Text(g, Caption, WordsFont, fore, new Rectangle(x, 0, capW + 4, Height), ContentAlignment.MiddleLeft);
             x += capW + hintGap;
             if (hintW > 0)
             {
                 int hb = (int)Math.Round(24 * u);
                 var box = new Rectangle(x, (Height - hb) / 2, hintW, hb);
-                Draw.StrokeRounded(g, box, (int)Math.Round(6 * u), Color.FromArgb(110, fore), 1f);
-                Draw.Text(g, Hint, Fonts.PlayHint, Color.FromArgb(200, fore), box, ContentAlignment.MiddleCenter);
+                // 3.6: the key on a darker paper, its words in the button's full ink.
+                Draw.FillRounded(g, box, (int)Math.Round(5 * u), Theme.Blend(back, Theme.Luminance(fore) > 0.5 ? Color.Black : Color.White, 0.24));
+                Draw.Text(g, Hint, Fonts.PlayHint, fore, box, ContentAlignment.MiddleCenter);
             }
         }
     }
@@ -194,11 +167,7 @@ namespace MacroTouch.Ui
         private string _markKey = "";
         public Control Glow;        // the control whose glow is painted under it
 
-        // How far above the card the picture starts, in pixels at 100%. The
-        // wide Controle's card is lower and its buttons sit under the picture,
-        // so it starts higher there (3.5.18).
-        private int _markTop = -46;
-        public int MarkTop { get { return _markTop; } set { if (_markTop == value) return; _markTop = value; Invalidate(); } }
+        private const int MarkTop = -46;   // above the card, in pixels at 100%
 
         public HeroCard() { Radius = 10; }
 
@@ -307,7 +276,7 @@ namespace MacroTouch.Ui
                 {
                     var state = g.Save();
                     g.SetClip(path);
-                    g.DrawImage(mark, Width - size + (int)Math.Round(54 * u), (int)Math.Round(_markTop * u), size, size);
+                    g.DrawImage(mark, Width - size + (int)Math.Round(54 * u), (int)Math.Round(MarkTop * u), size, size);
                     g.Restore(state);
                 }
                 PaintGlow(g, u);
@@ -741,7 +710,7 @@ namespace MacroTouch.Ui
             int x = Pad, y = (int)Math.Round(8 * u), w = Width - Pad * 2;
             if (Caption.Length > 0)
             {
-                Draw.Text(g, Caption.ToUpperInvariant(), Fonts.Eyebrow, T.Muted, new Rectangle(x, y, w, (int)Math.Round(14 * u)), ContentAlignment.MiddleLeft, 0.6f, false);
+                Draw.Text(g, Caption, Fonts.Eyebrow, T.Muted, new Rectangle(x, y, w, (int)Math.Round(16 * u)), ContentAlignment.MiddleLeft);
                 y += (int)Math.Round(16 * u);
             }
             if (Value.Length > 0 || KeyChip.Length > 0)
@@ -772,232 +741,49 @@ namespace MacroTouch.Ui
         }
     }
 
-    // 3.5.18: a button drawn as a card. An icon in a soft box, the caption
-    // beside it and a line under them (the wide Controle's empty slot: "Gravar
-    // um macro"); or, Centered and Dashed, the "+ 2ª vaga" place beside the
-    // first slot. With CardStyle off it is the plain button it always was
-    // (the "+ 2ª vaga" row of the small window).
-    public class ActionCard : IconButton, ICutCheck
+    // The second side's place in the small window ("Rodar outro junto"): its
+    // edge in dashes, the sign and the words in the middle.
+    public class DashedButton : IconButton
     {
-        private bool _card = true;
-        public bool CardStyle { get { return _card; } set { if (_card == value) return; _card = value; Invalidate(); } }
-        public bool Centered;
-        public bool Dashed;
-        public string Note = "";
-        public bool DangerTone;   // the icon in the theme's red (Gravar) instead of the accent
-
         private int U(float v) { return Dp.Of(this, v); }
-        private int Pad { get { return U(16); } }
-        private int Box { get { return U(32); } }
 
         public override int MinimumWidthForCaption
         {
             get
             {
-                if (!_card) return base.MinimumWidthForCaption;
                 if (string.IsNullOrEmpty(Caption)) return 0;
-                int lead = Centered ? (string.IsNullOrEmpty(Icon) ? 0 : U(16 + 8)) : Box + U(10);
-                return Draw.MeasureText(Caption, Fonts.Semi, 0f).Width + lead + Pad * 2 + 2;
+                return Draw.MeasureText(Caption, Fonts.Semi, 0f).Width + (string.IsNullOrEmpty(Icon) ? 0 : U(16 + 8)) + U(16) * 2 + 2;
             }
-        }
-
-        // Centred, the line under the caption stays one line, and shows only
-        // when it fits whole (its words are also the tooltip of "+ 2ª vaga").
-        private bool CenteredNoteFits
-        {
-            get { return Note.Length > 0 && Draw.MeasureText(Note, Fonts.Capsule, 0f).Width <= Width - Pad * 2; }
-        }
-
-        // The height that shows the caption beside the icon's box and the
-        // whole line wrapped under them, `width` wide.
-        public int PreferredHeightFor(int width)
-        {
-            int h = Pad + Box + U(10);
-            if (Note.Length > 0) h += U(8) + Draw.MeasureWrappedHeight(Note, Fonts.Capsule, Math.Max(1, width - Pad * 2));
-            return h;
-        }
-
-        // The caption sits beside the icon's box; the line under them wraps
-        // across the card.
-        public string CutReport()
-        {
-            if (!_card || Note.Length == 0 || Centered) return null;
-            int w = Width - Pad * 2;
-            int top = Pad + Box + U(8);
-            int room = Height - top - U(10);
-            return Draw.FitsBox(Note, Fonts.Capsule, new Size(Math.Max(1, w), Math.Max(1, room)), true) ? null
-                : "nota \"" + Note + "\" não cabe em " + w + "×" + room;
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            if (!_card) { base.OnPaint(e); return; }
             var g = Prep(e);
             int radius = U(12);
             var rect = new Rectangle(0, 0, Width - 1, Height - 1);
-            Color tone = DangerTone ? T.Danger : T.Accent;
-            Color text = Enabled ? T.Text : Theme.Blend(T.Text, T.Background, 0.5);
-            Color muted = Enabled ? T.Muted : Theme.Blend(T.Muted, T.Background, 0.5);
-            if (Dashed)
-            {
-                if (Enabled && (Hover || Pressed)) Draw.FillRounded(g, rect, radius, Color.FromArgb(Pressed ? 110 : 70, T.Ghost));
-                using (var path = Draw.Rounded(rect, radius))
-                using (var pen = new Pen(Theme.Blend(T.Border, T.Muted, Hover ? 0.55 : 0.3), 1f) { DashStyle = DashStyle.Dash })
-                    g.DrawPath(pen, path);
-            }
-            else
-            {
-                Color back = !Enabled ? Theme.Blend(T.Surface, T.Background, 0.55) : Pressed ? Theme.Darken(T.Surface, 0.08) : Hover ? T.SurfaceHover : T.Surface;
-                using (var fill = Draw.Rounded(rect, radius)) Draw.FillCard(g, this, fill, back);
-                Draw.StrokeRounded(g, rect, radius, T.Border, 1f);
-            }
+            Color ink = Enabled ? T.TextSecondary : Theme.Blend(T.Muted, T.Background, 0.5);
+            if (Enabled && (Hover || Pressed)) Draw.FillRounded(g, rect, radius, Color.FromArgb(Pressed ? 110 : 70, T.Ghost));
+            using (var path = Draw.Rounded(rect, radius))
+            using (var pen = new Pen(Theme.Blend(T.Border, T.Muted, Hover ? 0.55 : 0.3), 1f) { DashStyle = DashStyle.Dash })
+                g.DrawPath(pen, path);
             if (Focused && ShowFocusCues) Draw.StrokeRounded(g, rect, radius, Color.FromArgb(160, T.Accent), 1f);
 
-            if (Centered)
+            int ic = string.IsNullOrEmpty(Icon) ? 0 : U(16);
+            int capW = Draw.MeasureText(Caption, Fonts.Semi, 0f).Width;
+            int x = (Width - (ic > 0 ? ic + U(8) : 0) - capW) / 2;
+            if (ic > 0)
             {
-                int ic = string.IsNullOrEmpty(Icon) ? 0 : U(16);
-                int capW = Draw.MeasureText(Caption, Fonts.Semi, 0f).Width;
-                int lineH = U(20), noteH = CenteredNoteFits ? U(17) : 0;
-                int y = (Height - lineH - noteH) / 2;
-                int x = (Width - (ic > 0 ? ic + U(8) : 0) - capW) / 2;
-                if (ic > 0)
-                {
-                    Icons.Paint(g, Icon, new Rectangle(x, y + (lineH - ic) / 2, ic, ic), Enabled ? T.TextSecondary : muted);
-                    x += ic + U(8);
-                }
-                Draw.Text(g, Caption, Fonts.Semi, Enabled ? T.TextSecondary : muted, new Rectangle(x, y, capW + 4, lineH), ContentAlignment.MiddleLeft);
-                if (noteH > 0)
-                    Draw.Text(g, Note, Fonts.Capsule, muted, new Rectangle(Pad, y + lineH, Width - Pad * 2, noteH), ContentAlignment.MiddleCenter);
-                return;
+                Icons.Paint(g, Icon, new Rectangle(x, (Height - ic) / 2, ic, ic), ink);
+                x += ic + U(8);
             }
-
-            var box = new Rectangle(Pad, Pad, Box, Box);
-            Draw.FillRounded(g, box, U(9), Color.FromArgb(Enabled ? 40 : 20, tone));
-            int bi = U(18);
-            Icons.Paint(g, Icon, new Rectangle(box.X + (Box - bi) / 2, box.Y + (Box - bi) / 2, bi, bi),
-                        Enabled ? tone : Theme.Blend(tone, T.Background, 0.5));
-            int cx = box.Right + U(10);
-            Draw.Text(g, Caption, Fonts.Semi, text, new Rectangle(cx, box.Y, Math.Max(4, Width - cx - Pad), Box), ContentAlignment.MiddleLeft);
-            if (Note.Length > 0)
-            {
-                int ny = box.Bottom + U(8);
-                Draw.Text(g, Note, Fonts.Capsule, muted, new Rectangle(Pad, ny, Width - Pad * 2, Math.Max(4, Height - ny - U(8))), ContentAlignment.TopLeft, 0f, true);
-            }
-        }
-    }
-
-    // 3.5.18: "Como roda" in the middle of the wide Controle's card while the
-    // panel is put away: a line for each choice (its icon, name and value),
-    // the keys of the slot, and the button that brings the panel back.
-    public class RunSummaryBox : ThemedControl, ICutCheck
-    {
-        public sealed class Line
-        {
-            public string Icon = "";
-            public string Name = "";
-            public string Value = "";
-            public string[] Keys;      // shown as key boxes instead of Value
-        }
-
-        public readonly List<Line> Lines = new List<Line>();
-        public readonly IconButton Open = new IconButton
-        {
-            Icon = Icons.PanelRight, Caption = "Mostrar Como rodar", CaptionFont = Fonts.Control, Role = ButtonRole.Neutral
-        };
-
-        public RunSummaryBox()
-        {
-            TabStop = false;
-            Size = new Size(250, 188);
-            Controls.Add(Open);
-        }
-
-        private int U(float v) { return Dp.Of(this, v); }
-        private int Left0 { get { return U(20); } }          // after the line on the left
-        private int LineH { get { return U(24); } }
-        private int Top0 { get { return U(14 + 10); } }       // under "COMO RODA"
-
-        private int NameWidth()
-        {
-            int w = 0;
-            foreach (var l in Lines) w = Math.Max(w, Draw.MeasureText(l.Name, Fonts.Capsule, 0f).Width);
-            return w;
-        }
-
-        private int ValueX { get { return Left0 + U(15 + 8) + NameWidth() + U(10); } }
-
-        private static int KeysWidth(string[] keys, Control c)
-        {
-            int w = 0;
-            foreach (var k in keys) w += Draw.MeasureText(k, Fonts.SmallBold, 0f).Width + Dp.Of(c, 12 + 6);
-            return w;
-        }
-
-        // A shortcut can contain several modifiers: reserve its real width,
-        // including the emergency key, instead of silently cutting the row.
-        internal int PreferredSummaryWidth
-        {
-            get
-            {
-                int need = 0;
-                foreach (var line in Lines)
-                    need = Math.Max(need, line.Keys != null ? KeysWidth(line.Keys, this) : Draw.MeasureText(line.Value, Fonts.SemiSmall, 0f).Width);
-                return ValueX + need + U(2);
-            }
-        }
-
-        protected override void OnLayout(LayoutEventArgs e)
-        {
-            base.OnLayout(e);
-            int h = U(34);
-            Open.Bounds = new Rectangle(Left0, Height - h, Math.Min(Width - Left0, Math.Max(Open.NaturalWidth, U(176))), h);
-        }
-
-        public string CutReport()
-        {
-            if (Top0 + Lines.Count * LineH > Open.Top) return "o resumo precisa de " + (Top0 + Lines.Count * LineH) + " px acima do botão, tem " + Open.Top;
-            int room = Width - ValueX;
-            foreach (var l in Lines)
-            {
-                int need = l.Keys != null ? KeysWidth(l.Keys, this) : Draw.MeasureText(l.Value, Fonts.SemiSmall, 0f).Width;
-                if (need > room) return "valor de " + l.Name + " precisa de " + need + " px, tem " + room;
-            }
-            return null;
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = Prep(e);
-            using (var p = new Pen(T.Divider)) g.DrawLine(p, 0, 0, 0, Height);
-            Draw.Text(g, "COMO RODA", Fonts.Eyebrow, T.Muted, new Rectangle(Left0, 0, Width - Left0, U(14)), ContentAlignment.MiddleLeft, 0.6f, false);
-            int y = Top0, vx = ValueX, ic = U(15);
-            foreach (var l in Lines)
-            {
-                Icons.Paint(g, l.Icon, new Rectangle(Left0, y + (LineH - ic) / 2, ic, ic), T.Accent);
-                Draw.Text(g, l.Name, Fonts.Capsule, T.Muted, new Rectangle(Left0 + ic + U(8), y, vx - Left0 - ic - U(8), LineH), ContentAlignment.MiddleLeft);
-                if (l.Keys != null)
-                {
-                    int kx = vx, kh = U(20);
-                    foreach (var k in l.Keys)
-                    {
-                        int kw = Draw.MeasureText(k, Fonts.SmallBold, 0f).Width + U(12);
-                        var kb = new Rectangle(kx, y + (LineH - kh) / 2, kw, kh);
-                        Draw.FillRounded(g, kb, U(5), T.Input);
-                        Draw.StrokeRounded(g, kb, U(5), T.Border, 1f);
-                        Draw.Text(g, k, Fonts.SmallBold, T.Text, kb, ContentAlignment.MiddleCenter);
-                        kx = kb.Right + U(6);
-                    }
-                }
-                else Draw.Text(g, l.Value, Fonts.SemiSmall, T.Text, new Rectangle(vx, y, Math.Max(4, Width - vx), LineH), ContentAlignment.MiddleLeft);
-                y += LineH;
-            }
+            Draw.Text(g, Caption, Fonts.Semi, ink, new Rectangle(x, 0, capW + 4, Height), ContentAlignment.MiddleLeft);
         }
     }
 
     // A word that acts like a link ("mudar em Teclas").
     public class LinkText : TextLabel
     {
-        private static readonly Font LinkFont = new Font("Segoe UI", 8.6f, FontStyle.Underline);
+        private static readonly Font LinkFont = new Font("Segoe UI", 9f, FontStyle.Underline);
 
         public LinkText()
         {
@@ -1023,7 +809,7 @@ namespace MacroTouch.Ui
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            var c = Hover || ShowsFocus ? T.Text : T.Accent;
+            var c = Hover || ShowsFocus ? T.Text : T.AccentInk;
             Draw.Text(e.Graphics, Text, Font, c, ClientRectangle, TextAlign);
             // Reached with Tab, the link had no mark at all.
             if (ShowsFocus)
@@ -1051,7 +837,7 @@ namespace MacroTouch.Ui
         public string CutReport()
         {
             float u = Dp.U(this);
-            int titleW = Draw.MeasureText(Title, Fonts.Page, 0f).Width + (Badge.Length > 0 ? Draw.MeasureText(Badge.ToUpperInvariant(), Fonts.Tiny, 0.6f).Width + (int)Math.Round(26 * u) : 0);
+            int titleW = Draw.MeasureText(Title, Fonts.Page, 0f).Width + (Badge.Length > 0 ? Draw.MeasureText(Badge, Fonts.Tiny, 0f).Width + (int)Math.Round(26 * u) : 0);
             if (titleW > Width) return "título \"" + Title + "\" precisa de " + titleW + " px, tem " + Width;
             int subW = Draw.MeasureText(Subtitle, Fonts.Info, 0f).Width;
             int room = Width - LiveWidth() - (int)Math.Round(8 * u);
@@ -1070,12 +856,12 @@ namespace MacroTouch.Ui
             Draw.Text(g, Title, Fonts.Page, T.Text, new Rectangle(0, 0, tw + 4, titleH), ContentAlignment.MiddleLeft);
             if (Badge.Length > 0)
             {
-                string b = Badge.ToUpperInvariant();
-                int bw = Draw.MeasureText(b, Fonts.Tiny, 0.6f).Width + (int)Math.Round(14 * u);
+                string b = Badge;
+                int bw = Draw.MeasureText(b, Fonts.Tiny, 0f).Width + (int)Math.Round(14 * u);
                 int bh = (int)Math.Round(18 * u);
                 var box = new Rectangle(tw + (int)Math.Round(10 * u), (titleH - bh) / 2, bw, bh);
                 Draw.StrokeRounded(g, box, bh / 2, Color.FromArgb(110, T.Warning), 1f);
-                Draw.Text(g, b, Fonts.Tiny, T.Warning, box, ContentAlignment.MiddleCenter, 0.6f, false);
+                Draw.Text(g, b, Fonts.Tiny, T.WarningInk, box, ContentAlignment.MiddleCenter);
             }
             int subY = titleH + (int)Math.Round(2 * u);
             Draw.ArtShade(g, this, T, Subtitle, Fonts.Info, new Rectangle(0, subY, Width - LiveWidth(), Height - subY), ContentAlignment.TopLeft, 0f, false);

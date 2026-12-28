@@ -565,8 +565,8 @@ namespace MacroTouch
             {
                 // 3.5.1: what it does, complete.
                 if (_actNow == "macro" && _actFile.Length == 0 && !_actRecordNew)
-                    return _actMacros.Count == 0 ? (_actRecordOffered ? "Não há na Biblioteca um macro do mesmo tipo do principal: escolha Gravar um macro novo, na lista."
-                                                                      : "Não há na Biblioteca um macro do mesmo tipo do principal: escolha outra ação.")
+                    return _actMacros.Count == 0 ? (_actRecordOffered ? "Não há na Biblioteca um macro que sirva neste fluxo: escolha Gravar um macro novo, na lista."
+                                                                      : "Não há na Biblioteca um macro que sirva neste fluxo: escolha outra ação.")
                                                  : "Nenhum macro escolhido ainda.";
                 if (_actNow == "clicks" && _freeze.Clicks.Count == 0)
                     return "Nenhum clique ainda: clique na imagem onde o fluxo deve clicar. Para não clicar, escolha Só olhar.";
@@ -684,7 +684,7 @@ namespace MacroTouch
                 if (_actNow == "macro")
                 {
                     _head.Text = "Escolha o macro que a reação roda";
-                    _detail.Text = "A lista tem os macros do mesmo tipo do principal, como a do cartão.";
+                    _detail.Text = "A lista tem os macros que servem neste fluxo.";
                     _verdict.Set(problem == null ? VerdictChip.Kind.Ok : VerdictChip.Kind.Warn,
                                  problem ?? (_actRecordNew ? "Ao salvar, o app vai ao Controle gravar o macro novo. A reação só muda quando ele estiver gravado: se você desistir, ela fica como estava."
                                            : m != null ? "Roda o " + m.Name + " quando a tela aparecer." : "Macro escolhido."));
@@ -692,7 +692,7 @@ namespace MacroTouch
                 else
                 {
                     _head.Text = "A reação não clica";
-                    _detail.Text = "Quando a tela aparecer, o Depois decide se fica nesta caixa, passa para outra ou para o fluxo.";
+                    _detail.Text = "Quando a tela aparecer, o Depois decide se fica nesta etapa, avança ou termina o fluxo.";
                     _verdict.Set(problem == null ? VerdictChip.Kind.Ok : VerdictChip.Kind.Warn, problem ?? "Nada é clicado.");
                 }
                 _thumb.Picture = _small != null ? new Bitmap(_small) : null;

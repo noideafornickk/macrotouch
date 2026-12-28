@@ -209,7 +209,7 @@ namespace MacroTouch
             }
             _left.Invalidate(); _right.Invalidate();
             if (_mode.SelectedIndex == 2)
-                _instruction.Text = _targets.Count == 0 ? "Esta referência ainda não tem pontos nomeados. Volte ao enquadramento para adicioná-los."
+                _instruction.Text = _targets.Count == 0 ? "Esta referência ainda não tem pontos nomeados. Volte à foto do jogo para marcá-los."
                     : "Alvo T" + (_selectedTarget + 1) + ": " + _targets[_selectedTarget].Name + ". Marque seu destino verdadeiro na foto atual. Para escolher outro alvo, clique perto dele na referência.";
             else if (_pending.HasValue)
                 _instruction.Text = "Agora marque o mesmo canto na foto atual (à direita). Desfazer cancela esta marca.";
@@ -231,8 +231,8 @@ namespace MacroTouch
                     "Escolha as reservas antes de medir. Use novas fotos/partidas para uma validação independente; remarcar até encaixar a mesma foto não é validação.\r\n" +
                     "Alvos nomeados são projetados só dentro da área do ajuste. Em Alvos, marque também a posição verdadeira para ver seu erro. O limite do ensaio não autoriza cliques.";
             var text = new StringBuilder();
-            text.Append(_result.State == ReferenceProjectionState.Measured ? "MEDIÇÃO DISPONÍVEL" :
-                _result.State == ReferenceProjectionState.Mismatch ? "DIVERGÊNCIA NAS MARCAS" : "AINDA NÃO VERIFICADO");
+            text.Append(_result.State == ReferenceProjectionState.Measured ? "Medição disponível" :
+                _result.State == ReferenceProjectionState.Mismatch ? "Divergência nas marcas" : "Ainda não verificado");
             text.Append("\r\n").Append(_result.Reason).Append("\r\n");
             foreach (var e in _result.FitErrors) text.Append(e.Name).Append(" · erro de ajuste ").Append(Pixels(e.ErrorPixels)).Append(" px\r\n");
             foreach (var e in _result.ReservedErrors)

@@ -19,17 +19,17 @@ namespace MacroTouch.Tests
     {
         private static void RegisterTrocar3519Tests()
         {
-            Run("3.5.19 Trocar: os macros de um fluxo ficam dentro dele, fechado, e os soltos em cima; o › abre com o principal primeiro e um macro de dentro vai sozinho para a vaga", TestTrocarGroups3519);
-            Run("3.5.19 Trocar: o nome do fluxo põe o fluxo na vaga e o › só abre e fecha; → abre, ← fecha e, de um macro de dentro, volta ao fluxo", TestTrocarFlowRow3519);
-            Run("3.5.19 Trocar: a ordem é a do que entrou na vaga por último, com o da vaga primeiro; macro de fluxo usado na vaga não volta para cima depois", TestTrocarRecentOrder3519);
-            Run("3.5.19 Ordem de uso: settings antigo começa pelo que as vagas lembram; fora de Macros, repetido e excesso saem calados; renomear e Lixeira mantêm o lugar", TestRecentSettings3519);
-            Run("3.5.19 Ordem de uso: só conta a vaga que mudou; reabrir, rodar o fluxo pela página e esperar um macro novo para o fluxo não contam", TestRecentOnlyChanges3519);
-            Run("3.5.19 Trocar: 'Também mostrar em Macros' e o macro da vaga ficam em cima também; fluxo cinza (principal na outra vaga) ainda abre e não entra", TestTrocarAlsoOnTop3519);
-            Run("3.5.19 Trocar: fluxo ainda sem principal guarda os macros dele (gravados lá também) e só abre; fluxo na Lixeira não guarda nada", TestTrocarDraftFlow3519);
+            Run("3.5.19 Trocar: os macros de um fluxo ficam dentro dele, fechado, e os soltos em cima; o › abre com o da etapa 1 primeiro e um macro de dentro vai sozinho para o Controle", TestTrocarGroups3519);
+            Run("3.5.19 Trocar: o nome do fluxo põe o fluxo no Controle e o › só abre e fecha; → abre, ← fecha e, de um macro de dentro, volta ao fluxo", TestTrocarFlowRow3519);
+            Run("3.5.19 Trocar: a ordem é a do que entrou no Controle por último, com o que está lá primeiro; macro de fluxo usado lá não volta para cima depois", TestTrocarRecentOrder3519);
+            Run("3.5.19 Ordem de uso: settings antigo começa pelo que o Controle lembra; fora de Macros, repetido e excesso saem calados; renomear e Lixeira mantêm o lugar", TestRecentSettings3519);
+            Run("3.5.19 Ordem de uso: só conta o lado que mudou; reabrir, rodar o fluxo pela página e esperar um macro novo para o fluxo não contam", TestRecentOnlyChanges3519);
+            Run("3.5.19 Trocar: 'Mostrar também em Macros' e o macro do Controle ficam em cima também; fluxo cinza (o primeiro macro dele do outro lado) ainda abre e não entra", TestTrocarAlsoOnTop3519);
+            Run("3.5.19 Trocar: fluxo ainda sem o primeiro macro guarda os macros dele (gravados lá também) e só abre; fluxo na Lixeira não guarda nada", TestTrocarDraftFlow3519);
             Run("3.5.19 Lista: abrir um fluxo cresce até 5 linhas dentro da área, para cima quando abriu em cima; fechar volta; os macros dele aparecem com o fluxo", TestPickerGrowth3519);
             Run("3.5.19 Trocar: abrir um fluxo enquanto a lista ainda desenrola termina de desenrolar e cresce do tamanho certo", TestTrocarToggleWhileUnrolling3519);
             Run("3.5.19 Página Fluxos: a lista do macro da reação abre com este fluxo aberto em cima, o outro fluxo só abre, e Seus fluxos não muda", TestFlowsPageGroups3519);
-            Run("3.5.19 Avançado, gravação e captura: a lista do macro da reação abre com o fluxo dela aberto, e o Depois também", TestReactionWindowsGroup3519);
+            Run("3.5.19 Janela da reação, fotos da rodada e captura: a lista do macro da reação abre com o fluxo dela aberto, e o Depois também (na página inclusive)", TestReactionWindowsGroup3519);
             Run("3.5.19 Trazer de outra versão: a ordem de uso vem com os nomes daqui, e o que não veio sai sem virar falha", TestImportRecent3519);
             if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MT_TROCAR_3519_QA")))
                 Run("3.5.19 QA: capturas da lista agrupada (Trocar fechado e aberto, página Fluxos)", TestTrocarPictures3519);
@@ -182,7 +182,7 @@ namespace MacroTouch.Tests
                     rows = Rows3519(picker);
                     flow = shown.IndexOf("Fluxo3519 ⌄");
                     Assert(flow >= 0 && flow + 3 < shown.Count, "o › não abriu o fluxo: " + rows);
-                    Equal("  Principal3519 [principal]", shown[flow + 1], "o principal não veio primeiro dentro do fluxo: " + rows);
+                    Equal("  Principal3519 [etapa 1]", shown[flow + 1], "o macro da etapa 1 não veio primeiro dentro do fluxo: " + rows);
                     Equal("  Reacao3519 Um", shown[flow + 2], "os macros das reações não vieram na ordem do fluxo: " + rows);
                     Equal("  Reacao3519 Dois", shown[flow + 3], "os macros das reações não vieram na ordem do fluxo: " + rows);
                     Assert(!picker.RowBoundsForTests("Fluxo3519", false).IsEmpty && !picker.RowBoundsForTests("Reacao3519 Dois", true).IsEmpty,
@@ -220,7 +220,7 @@ namespace MacroTouch.Tests
                     Key(picker, Keys.Down, false);
                     Equal("Fluxo3519", picker.KeyboardItem, "o primeiro ↓ não parou no fluxo da vaga");
                     Key(picker, Keys.Right, false);
-                    Equal("  Principal3519 [principal]", picker.ShownForTests[1], "→ não abriu o fluxo: " + Rows3519(picker));
+                    Equal("  Principal3519 [etapa 1]", picker.ShownForTests[1], "→ não abriu o fluxo: " + Rows3519(picker));
                     Equal("Fluxo3519", picker.KeyboardItem, "→ tirou o cursor do fluxo");
                     Key(picker, Keys.Down, false);
                     Equal("Principal3519", picker.KeyboardItem, "↓ não entrou nos macros do fluxo aberto");
@@ -470,14 +470,14 @@ namespace MacroTouch.Tests
                     var picker = OpenTrocar3519(form);
                     var shown = picker.ShownForTests;
                     Equal("Principal3519", shown[0], "o macro da vaga, que o fluxo usa, não ficou em cima: " + Rows3519(picker));
-                    Assert(shown.Contains("Reacao3519 Um"), "'Também mostrar em Macros' não deixou o macro em cima: " + Rows3519(picker));
+                    Assert(shown.Contains("Reacao3519 Um"), "'Mostrar também em Macros' não deixou o macro em cima: " + Rows3519(picker));
                     Assert(!shown.Contains("Reacao3519 Dois"), "um macro organizado no fluxo ficou solto: " + Rows3519(picker));
                     CursorTo3519(picker, "Fluxo3519");
                     Key(picker, Keys.Right, false);
                     shown = picker.ShownForTests;
                     int flow = shown.IndexOf("Fluxo3519 ⌄");
                     Assert(flow >= 0 && flow + 3 < shown.Count, "o fluxo não abriu: " + Rows3519(picker));
-                    Equal("  Principal3519 [principal]|  Reacao3519 Um|  Reacao3519 Dois", string.Join("|", shown.GetRange(flow + 1, 3).ToArray()),
+                    Equal("  Principal3519 [etapa 1]|  Reacao3519 Um|  Reacao3519 Dois", string.Join("|", shown.GetRange(flow + 1, 3).ToArray()),
                           "dentro do fluxo faltou um dos macros que também estão em cima");
                     picker.Close();
                 });
@@ -505,7 +505,7 @@ namespace MacroTouch.Tests
                     PumpFor(20);
                     Assert(picker.Visible, "o clique no fluxo cinza fechou a lista");
                     var shown = picker.ShownForTests;
-                    Assert(shown.Contains("Fluxo3519 ⌄ (cinza)") && shown.Contains("  Principal3519 [principal] (cinza)"),
+                    Assert(shown.Contains("Fluxo3519 ⌄ (cinza)") && shown.Contains("  Principal3519 [etapa 1] (cinza)"),
                            "o clique no fluxo cinza não o abriu: " + Rows3519(picker));
                     Key(picker, Keys.Enter, false);
                     Assert(picker.Visible && picker.ShownForTests.Contains("Fluxo3519 › (cinza)"), "Enter no fluxo cinza não o fechou: " + Rows3519(picker));
@@ -537,9 +537,9 @@ namespace MacroTouch.Tests
                     var shown = picker.ShownForTests;
                     string rows = Rows3519(picker);
                     int at = shown.IndexOf("Rascunho3519 ›");
-                    Assert(at >= 0, "o fluxo sem principal não guardou os macros dele (ou ficou cinza): " + rows);
-                    Assert(!shown.Contains("Rascunho3519 A") && !shown.Contains("Rascunho3519 B"), "um macro do fluxo sem principal ficou solto: " + rows);
-                    Equal("fluxo sem principal · 2 macros · hoje", picker.SubForTests(at), "a linha do fluxo sem principal não diz por que só abre");
+                    Assert(at >= 0, "o fluxo sem o primeiro macro não guardou os macros dele (ou ficou cinza): " + rows);
+                    Assert(!shown.Contains("Rascunho3519 A") && !shown.Contains("Rascunho3519 B"), "um macro do fluxo sem o primeiro macro ficou solto: " + rows);
+                    Equal("fluxo sem o primeiro macro · 2 macros · hoje", picker.SubForTests(at), "a linha do fluxo sem o primeiro macro não diz por que só abre");
                     Assert(shown.Contains("Solto3519 Antigo"), "o macro do fluxo da Lixeira sumiu de cima: " + rows);
                     Assert(!shown.Exists(x => x.StartsWith("Velho3519")), "o fluxo da Lixeira apareceu: " + rows);
                     // Its name only opens it (it cannot go in a slot); a macro of it can.
@@ -547,11 +547,11 @@ namespace MacroTouch.Tests
                     MouseDown3518(picker, OnName3519(picker, picker.RowBoundsForTests("Rascunho3519", false)));
                     PumpFor(20);
                     Assert(picker.Visible && picker.ShownForTests.Contains("Rascunho3519 ⌄") && picker.ShownForTests.Contains("  Rascunho3519 A"),
-                           "o clique no fluxo sem principal não o abriu: " + Rows3519(picker));
+                           "o clique no fluxo sem o primeiro macro não o abriu: " + Rows3519(picker));
                     MouseDown3518(picker, OnName3519(picker, picker.RowBoundsForTests("Rascunho3519 A", true)));
                     PumpFor(30);
-                    Assert(!picker.Visible, "escolher o macro do fluxo sem principal não fechou a lista");
-                    Equal(a, SelectedPath(form), "o macro do fluxo sem principal não foi para a vaga");
+                    Assert(!picker.Visible, "escolher o macro do fluxo sem o primeiro macro não fechou a lista");
+                    Equal(a, SelectedPath(form), "o macro do fluxo sem o primeiro macro não foi para a vaga");
                 });
             });
         }
@@ -664,8 +664,7 @@ namespace MacroTouch.Tests
                         Motion.Enabled = true;
                         InvokeForm(form, "OpenPicker", new Type[0]);   // starts unrolling
                         KeyNow3519(picker, Keys.End);
-                        KeyNow3519(picker, Keys.Up);
-                        KeyNow3519(picker, Keys.Up);
+                        for (int i = 0; i < 4 && picker.KeyboardItem != "Fluxo3519"; i++) KeyNow3519(picker, Keys.Up);   // over the list's foot
                         Equal("Fluxo3519", picker.KeyboardItem, "o teclado não chegou ao fluxo");
                         KeyNow3519(picker, Keys.Right);
                         PumpFor(Motion.OpenMs + 300);
@@ -713,7 +712,7 @@ namespace MacroTouch.Tests
                     Assert(picker.Visible, "a lista do macro da reação não abriu");
                     var shown = picker.ShownForTests;
                     string rows = Rows3519(picker);
-                    Equal("Fluxo3519 ⌄|  Principal3519 [principal]|  Reacao3519 Um|  Reacao3519 Dois", string.Join("|", shown.GetRange(0, Math.Min(4, shown.Count)).ToArray()),
+                    Equal("Fluxo3519 ⌄|  Principal3519 [etapa 1]|  Reacao3519 Um|  Reacao3519 Dois", string.Join("|", shown.GetRange(0, Math.Min(4, shown.Count)).ToArray()),
                           "este fluxo não abriu em cima com os macros dele: " + rows);
                     Equal("Jogo de teste · este fluxo · 3 macros", picker.SubForTests(0), "a linha deste fluxo não diz que é ele");
                     Assert(shown.Contains("Outro3519 ›") && !shown.Contains("  Outro3519 Reacao"), "o outro fluxo não ficou fechado: " + rows);
@@ -746,12 +745,12 @@ namespace MacroTouch.Tests
                            "Seus fluxos mudou: " + Rows3519(picker));
                     picker.Close();
 
-                    // Macro principal: this flow open, its main chosen inside it.
+                    // The first stage's macro: this flow open, that one chosen inside it.
                     CallHidden(page, "OpenMainList");
                     PumpFor(30);
                     shown = picker.ShownForTests;
-                    Assert(shown.Count > 1 && shown[0] == "Fluxo3519 ⌄" && shown[1] == "  Principal3519 [principal]",
-                           "o Macro principal não abriu com este fluxo aberto em cima: " + Rows3519(picker));
+                    Assert(shown.Count > 1 && shown[0] == "Fluxo3519 ⌄" && shown[1] == "  Principal3519 [etapa 1]",
+                           "a lista do macro da etapa 1 não abriu com este fluxo aberto em cima: " + Rows3519(picker));
                     picker.Close();
                 });
             });
@@ -801,21 +800,14 @@ namespace MacroTouch.Tests
                 {
                     CallHidden(page, "Select", fx.FlowPath, ReactionId3519(fx.FlowPath, 0));
                     PumpFor(30);
-                    // The Avançado inside the page: the page tells it the flow.
-                    CallHidden(page, "DoEditReaction");
-                    PumpFor(80);
-                    var inPage = PageField<MacroField>(PageField<ReactionEditor>(page, "_editor"), "_macro");
-                    if (!string.Equals(inPage.FlowPath, fx.FlowPath, StringComparison.OrdinalIgnoreCase))
-                        problems.Add("Avançado da página: a caixa do macro não recebeu o fluxo: '" + inPage.FlowPath + "'");
-                    else
-                    {
-                        inPage.OpenList();
-                        PumpFor(30);
-                        if (inPage.Picker.ShownForTests.Count == 0 || inPage.Picker.ShownForTests[0] != "Fluxo3519 ⌄")
-                            problems.Add("Avançado da página: a lista não abriu com o fluxo aberto: " + Rows3519(inPage.Picker));
-                        inPage.CloseList();
-                    }
-                    CallHidden(page, "DropEditor", false);
+                    // On the page the card has both lists (the macro's:
+                    // TestFlowsPageGroups3519); its Depois opens this flow too.
+                    CallHidden(page, "ChangeThen", "switch");
+                    PumpFor(30);
+                    var next = PageField<MacroPicker>(page, "_picker");
+                    if (!next.Visible || next.ShownForTests.Count == 0 || next.ShownForTests[0] != "Fluxo3519 ⌄")
+                        problems.Add("Depois, na página: a lista não abriu com o fluxo aberto: " + Rows3519(next));
+                    next.Close();
                     PumpFor(30);
                     FlowsPage.CaptureForTests = delegate(CaptureRequest q) { asked = q; return null; };
                     CallHidden(page, "DoCaptureLive", false);

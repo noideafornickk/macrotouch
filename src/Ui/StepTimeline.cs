@@ -79,8 +79,8 @@ namespace MacroTouch.Ui
             lanesH = (lanes.Count + 1) * laneH;
 
             Icons.Paint(g, Icons.Clock, new Rectangle(S(12), S(9), S(14), S(14)), T.Muted);
-            Draw.Text(g, "LINHA DO TEMPO", Fonts.Eyebrow, T.Muted, new Rectangle(S(30), S(6), S(200), S(20)), ContentAlignment.MiddleLeft, 0.6f, false);
-            string cap = "um ciclo, " + Seconds(total) + " · a barra é o tempo que a tecla fica apertada";
+            Draw.Text(g, "Linha do tempo", Fonts.Eyebrow, T.Muted, new Rectangle(S(30), S(6), S(200), S(20)), ContentAlignment.MiddleLeft);
+            string cap = "uma volta, " + Seconds(total) + " · a barra é o tempo que a tecla fica apertada";
             Draw.Text(g, cap, Fonts.Small, T.Muted, new Rectangle(S(200), S(6), Width - S(214), S(20)), ContentAlignment.MiddleRight);
 
             float span = Math.Max(1, total);

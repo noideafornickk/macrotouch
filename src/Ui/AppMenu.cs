@@ -16,6 +16,7 @@ namespace MacroTouch.Ui
         internal sealed class Look
         {
             public string Icon = "";
+            public string Sub = "";      // 3.6: what it means, under its words
             public bool Danger;
         }
 
@@ -37,7 +38,8 @@ namespace MacroTouch.Ui
 
         // A row: its words, its icon ("" none), what it does. `chosen`: the
         // current one of a list (a check, and the stronger font).
-        public static ToolStripMenuItem Add(ContextMenuStrip menu, string text, string icon, Action act, bool enabled = true, bool danger = false, bool chosen = false)
+        // `keys`: its shortcut, at the end of the row.
+        public static ToolStripMenuItem Add(ContextMenuStrip menu, string text, string icon, Action act, bool enabled = true, bool danger = false, bool chosen = false, string keys = "")
         {
             var item = new ToolStripMenuItem(text)
             {
@@ -47,6 +49,7 @@ namespace MacroTouch.Ui
                 AccessibleName = text
             };
             if (chosen) { item.Checked = true; item.Font = Fonts.Control; }
+            if (keys.Length > 0) { item.ShortcutKeyDisplayString = keys; item.ShowShortcutKeys = true; }
             if (!string.IsNullOrEmpty(icon) || chosen)
             {
                 // Windows lays the text out after the picture: a blank one of
@@ -56,6 +59,21 @@ namespace MacroTouch.Ui
             }
             if (act != null) item.Click += delegate { act(); };
             menu.Items.Add(item);
+            return item;
+        }
+
+        // 3.6: a row that says what it means, in a second line.
+        public static ToolStripMenuItem Explained(ContextMenuStrip menu, string text, string sub, string icon, Action act, bool enabled = true)
+        {
+            var item = Add(menu, text, icon, act, enabled);
+            ((Look)item.Tag).Sub = sub ?? "";
+            item.AccessibleDescription = sub;
+            Size a = Draw.MeasureText(text, Fonts.Control, 0f), b = Draw.MeasureText(sub, Fonts.Small, 0f);
+            int w = Math.Max(a.Width, b.Width) + 34 + 26;
+            item.AutoSize = false;
+            item.Size = new Size(w, a.Height + b.Height + 15);
+            // Windows makes the menu as wide as the first line only.
+            menu.MinimumSize = new Size(Math.Max(menu.MinimumSize.Width, w + menu.Padding.Horizontal + 2), 0);
             return item;
         }
 
@@ -120,6 +138,7 @@ namespace MacroTouch.Ui
             var mi = e.Item as ToolStripMenuItem;
             var r = e.ImageRectangle;
             if (r.Width <= 0) return;
+            r.Y = (e.Item.Height - r.Height) / 2;   // on the words' line (Windows sets it lower)
             Color c = !e.Item.Enabled ? Theme.Blend(_t.Muted, _t.Surface, 0.4) : look != null && look.Danger ? _t.Danger : _t.TextSecondary;
             if (mi != null && mi.Checked && (look == null || look.Icon.Length == 0))
             {
@@ -134,10 +153,25 @@ namespace MacroTouch.Ui
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
             var look = LookOf(e.Item);
-            e.TextColor = !e.Item.Enabled ? Theme.Blend(_t.Muted, _t.Surface, 0.3)
-                        : look != null && look.Danger ? Theme.Lighten(_t.Danger, _t.IsDark ? 0.12 : 0)
-                        : _t.Text;
-            base.OnRenderItemText(e);
+            if (look != null && look.Sub.Length > 0)
+            {
+                var g = e.Graphics;
+                int x = e.TextRectangle.X, w = e.Item.Width - x - 6, h = Draw.MeasureText(e.Item.Text, Fonts.Control, 0f).Height;
+                var ink = e.Item.Enabled ? _t.Text : Theme.Blend(_t.Muted, _t.Surface, 0.3);
+                Draw.Text(g, e.Item.Text, Fonts.Control, ink, new Rectangle(x, 6, w, h + 2), ContentAlignment.TopLeft);
+                Draw.Text(g, look.Sub, Fonts.Small, e.Item.Enabled ? _t.Muted : ink, new Rectangle(x, 7 + h, w, e.Item.Height - 8 - h), ContentAlignment.TopLeft);
+                return;
+            }
+            // The shortcut comes in its own call, with its own words.
+            var mi = e.Item as ToolStripMenuItem;
+            bool keys = mi != null && !string.IsNullOrEmpty(mi.ShortcutKeyDisplayString) && e.Text == mi.ShortcutKeyDisplayString;
+            var tone = !e.Item.Enabled ? Theme.Blend(_t.Muted, _t.Surface, 0.3) : keys ? _t.Muted
+                     : look != null && look.Danger ? _t.DangerInk : _t.Text;
+            // 3.6: the app's own lettering, as in the rest of the window.
+            var at = e.TextRectangle;
+            Draw.Text(e.Graphics, e.Text.Replace("&&", "&"), e.TextFont, tone,
+                      keys ? new Rectangle(at.X - 8, 0, at.Width + 8, e.Item.Height) : new Rectangle(at.X, 0, at.Width + 10, e.Item.Height),
+                      keys ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft);
         }
 
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)

@@ -24,18 +24,18 @@ namespace MacroTouch
         private readonly Card _pointCard = new Card();
         private readonly Dropdown _points = new Dropdown();
         private readonly TextField _name = new TextField { MaxLength = VisualReference.MaxNameLength, Placeholder = "Nome do ponto" };
-        private readonly TextLabel _pointLabel = new TextLabel { Text = "PONTOS DE REFERÊNCIA", Font = Fonts.Eyebrow, Muted = true };
+        private readonly TextLabel _pointLabel = new TextLabel { Text = "Pontos de referência", Font = Fonts.Eyebrow, Muted = true };
         private readonly TextLabel _xLabel = new TextLabel { Text = "X", Font = Fonts.Small, Muted = true };
         private readonly TextLabel _yLabel = new TextLabel { Text = "Y", Font = Fonts.Small, Muted = true };
         private readonly Stepper _x = new Stepper { Minimum = 0 }, _y = new Stepper { Minimum = 0 };
         private readonly IconButton _add = new IconButton { Icon = Icons.Plus, Caption = "Novo ponto", Role = ButtonRole.Neutral };
-        private readonly IconButton _removePoint = new IconButton { Icon = Icons.Trash, Caption = "Remover ponto", Role = ButtonRole.DangerOutline };
+        private readonly IconButton _removePoint = new IconButton { Icon = Icons.Trash, Caption = "Tirar o ponto", Role = ButtonRole.DangerOutline };
         private readonly IconButton _captureButton = new IconButton { Icon = Icons.Image, Caption = "Guardar referência", Role = ButtonRole.Accent };
         private readonly IconButton _chooseRecording = new IconButton { Icon = Icons.Image, Caption = "Escolher na gravação", Role = ButtonRole.Accent };
         private readonly TextLabel _recordingNote = new TextLabel { Font = Fonts.Small, Secondary = true, Wrap = true, TextAlign = ContentAlignment.TopLeft };
         private readonly IconButton _guide = new IconButton { Icon = Icons.Eye, Caption = "Ver no jogo", Role = ButtonRole.Neutral };
         private readonly IconButton _compare = new IconButton { Icon = Icons.Image, Caption = "Comparar com o jogo", Role = ButtonRole.Neutral };
-        private readonly IconButton _remove = new IconButton { Icon = Icons.Trash, Caption = "Remover referência", Role = ButtonRole.DangerOutline };
+        private readonly IconButton _remove = new IconButton { Icon = Icons.Trash, Caption = "Tirar a foto", Role = ButtonRole.DangerOutline };
         private readonly IconButton _cancel = new IconButton { Caption = "Cancelar", Role = ButtonRole.Neutral };
         private readonly IconButton _save = new IconButton { Caption = "Salvar", Role = ButtonRole.Accent };
         private bool _ready, _layout, _updating, _accepted, _discardConfirmed;
@@ -52,11 +52,11 @@ namespace MacroTouch
             {
                 if (_simplePhotoMode == value) return;
                 _simplePhotoMode = value;
-                Text = value ? "Foto do macro" : "Enquadramento";
+                Text = value ? "Foto do macro" : "Foto do jogo";
                 Bar.Subtitle = Text;
                 _notice.Text = value
-                    ? "Escolha uma foto da gravação para lembrar o enquadramento. Você também pode capturar a tela atual; a troca só é guardada ao salvar."
-                    : "Veja a imagem, os passos ou ambos sobre o jogo para preparar a câmera manualmente. O visualizador deixa o mouse passar e não executa o macro.";
+                    ? "Escolha uma foto da gravação para lembrar como o jogo estava, ou tire uma agora. A troca só vale ao salvar."
+                    : "Veja a foto, os passos ou ambos por cima do jogo e acerte a câmera. O mouse passa por eles, e o macro não roda.";
                 _picture.ReadOnly = value;
                 _picture.AccessibleName = value ? "Foto inteira do macro" : "Foto de referência e pontos nomeados";
                 RefreshAvailability(); PerformLayout();
@@ -96,12 +96,12 @@ namespace MacroTouch
         {
             _initial = initial == null ? null : initial.Clone();
             _capture = capture; _showGuide = showGuide;
-            Text = "Enquadramento";
-            Bar.Title = "MacroTouch"; Bar.Subtitle = "Enquadramento"; Bar.ShowAppDot = true;
+            Text = "Foto do jogo";
+            Bar.Title = "MacroTouch"; Bar.Subtitle = "Foto do jogo"; Bar.ShowAppDot = true;
             Frosted = true; SmokesOwner = true; AllowMinimize = false;
             ShowInTaskbar = false; KeyPreview = true;
             _title.Text = string.IsNullOrWhiteSpace(contextLabel) ? "Referência visual" : contextLabel;
-            _notice.Text = "Veja a imagem, os passos ou ambos sobre o jogo para preparar a câmera manualmente. O visualizador deixa o mouse passar e não executa o macro.";
+            _notice.Text = "Veja a foto, os passos ou ambos por cima do jogo e acerte a câmera. O mouse passa por eles, e o macro não roda.";
             _help.Text = "Clique na foto para marcar um ponto; clique em um marcador para selecioná-lo. Os pontos são lembretes visuais e não alteram os cliques do macro.";
             foreach (Control c in new Control[] { _title, _notice, _body, _status, _cancel, _save }) Controls.Add(c);
             foreach (Control c in new Control[] { _chooseRecording, _recordingNote, _captureButton, _guide, _compare, _remove, _picture, _help, _pointCard }) _body.Content.Controls.Add(c);
@@ -210,7 +210,7 @@ namespace MacroTouch
             }
             _working = copy;
             _picture.ReplaceImage(image, copy);
-            Say(why ?? (copy == null ? "Guarde uma foto do jogo no enquadramento desejado." : copy.Width + " × " + copy.Height + " px · use a mesma posição do personagem e o mesmo zoom."));
+            Say(why ?? (copy == null ? "Guarde uma foto do jogo com a câmera como você quer." : copy.Width + " × " + copy.Height + " px · use a mesma posição do personagem e o mesmo zoom."));
             RefreshPoints(0); RefreshAvailability(); PerformLayout();
         }
 
@@ -220,13 +220,13 @@ namespace MacroTouch
             _chooseRecording.Visible = _recordingNote.Visible = SimplePhotoMode;
             _chooseRecording.Enabled = SimplePhotoMode && _chooseFromRecording != null;
             _recordingNote.Text = _chooseFromRecording == null
-                ? "Não há imagens desta gravação neste PC. Nas novas gravações, ative Guardar imagens ao gravar em Janela."
+                ? "Não há fotos desta gravação neste PC. Para as próximas, ligue Guardar imagens ao gravar, em Janela."
                 : "A gravação fica neste PC. A foto escolhida será guardada no próprio macro ao salvar.";
             _guide.Visible = _compare.Visible = _help.Visible = _pointCard.Visible = !SimplePhotoMode;
             _captureButton.Caption = SimplePhotoMode ? "Capturar foto atual" : _working == null ? "Guardar referência" : "Substituir referência";
             _captureButton.Role = SimplePhotoMode ? ButtonRole.Neutral : ButtonRole.Accent;
             _captureButton.AccessibleName = _captureButton.Caption;
-            _remove.Caption = SimplePhotoMode ? "Remover foto" : "Remover referência";
+            _remove.Caption = SimplePhotoMode ? "Tirar a foto" : "Tirar a foto";
             _remove.AccessibleName = _remove.Caption;
             _captureButton.Enabled = _capture != null;
             _guide.Enabled = !SimplePhotoMode && (valid || _guideSteps.Count > 0) && _showGuide != null;
@@ -307,10 +307,9 @@ namespace MacroTouch
         private bool ConfirmRemove()
         {
             if (_working == null) return false;
-            string title = SimplePhotoMode ? "Remover foto?" : "Remover referência?";
-            string description = SimplePhotoMode ? "A foto deste macro será removida ao salvar. Os passos continuam disponíveis no guia."
-                : "A foto e os pontos desta referência serão removidos ao salvar. Os passos do macro não mudam.";
-            using (var ask = new ChoiceForm(T, S, title, description, new[] { "Cancelar", "Remover" }, new[] { ButtonRole.Neutral, ButtonRole.DangerOutline }, null, null))
+            string description = SimplePhotoMode ? "A foto deste macro sai ao salvar. Os passos continuam aparecendo na preparação."
+                : "A foto e os pontos dela saem ao salvar. Os passos do macro não mudam.";
+            using (var ask = new ChoiceForm(T, S, "Tirar a foto?", description, new[] { "Cancelar", "Tirar a foto" }, new[] { ButtonRole.Neutral, ButtonRole.DangerOutline }, null, null))
             { ask.PlaceOver(this); ask.ShowDialog(this); return ask.Choice == 1; }
         }
 

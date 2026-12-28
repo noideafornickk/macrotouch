@@ -25,6 +25,7 @@ namespace MacroTouch
         // picture's pixels: while the cut is being made, a new one leaves it
         // dashed beside, and the size says which of the two is marked.
         public Rectangle Reference = Rectangle.Empty;
+        public bool Sized = true;           // the size in pixels beside it (3.6: not on the photos of a round)
         public bool FaintClicks;            // the points are shown, dimmed (they are the next step's)
 
         private Rectangle _cut = Rectangle.Empty;
@@ -235,10 +236,10 @@ namespace MacroTouch
                     g.FillRegion(shade, dim);
                 }
                 using (var pen = new Pen(accent, px(2))) g.DrawRectangle(pen, r);
-                string size = _cut.Width + " × " + _cut.Height;
+                string size = Sized ? _cut.Width + " × " + _cut.Height : "";
                 bool before = AllowCut && !Reference.IsEmpty;
-                if (before) size = (_cut == Reference ? "recorte de antes · " : "recorte novo · ") + size;
-                Tag(g, size, r.Left, Math.Min(View.Bottom - 2, r.Bottom + 4));
+                if (before) size = (_cut == Reference ? "recorte de antes" : "recorte novo") + (Sized ? " · " + size : "");
+                if (size.Length > 0) Tag(g, size, r.Left, Math.Min(View.Bottom - 2, r.Bottom + 4));
                 if (before && _cut != Reference)
                 {
                     var o = ToView(Reference);

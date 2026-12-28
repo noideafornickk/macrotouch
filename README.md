@@ -1,8 +1,10 @@
 # MacroTouch
 
-Aplicativo portátil de macros, autoclique e fluxos visuais para Windows. Versão em validação local: **3.5.26**. O manual de uso está em [LEIA-ME.txt](LEIA-ME.txt).
+Aplicativo portátil de macros, autoclique e fluxos visuais para Windows. Versão em desenvolvimento: **3.6.0**, com a interface refeita; falta rodar os testes. O manual de uso está em [LEIA-ME.txt](LEIA-ME.txt).
 
-**Fluxos em validação local.** Com foco no mapa, use **Ctrl+L** para listar etapas e **Ctrl+P** para abrir a prévia da seleção, sem comandos no jogo. O painel **Detalhes** explica o item escolhido. Em **Como rodar**, ajuste o fluxo inteiro. Há um exemplo de partida em “Montar e rodar um fluxo” no manual. Antes de compartilhar, confira os recortes das reações e as referências escolhidas. Eles continuam no pacote. Os dados de ensaio ficam locais.
+**O que mudou na 3.6.0.** O **Controle** mostra um macro de cada vez, com os passos por cima da foto do jogo e, ao lado, o que muda a execução. Em **Fluxos**, o mapa cresce para baixo, o painel mostra o item escolhido e **Ajustes** reúne o que vale para o fluxo inteiro; a **Prévia** percorre o caminho no próprio mapa. Uma reação nasce de uma foto, em três passos. A **Biblioteca** junta macros, autocliques e fluxos, com a Lixeira na mesma página. O formato dos macros e dos fluxos e as regras de execução e gravação continuam os mesmos. Os nomes que aparecem nas notas das versões anteriores, abaixo, são os daquela época; os atuais estão no manual.
+
+Com o mapa em foco, **Ctrl+L** vai a uma etapa e **Ctrl+P** abre a prévia da seleção, sem comandos no jogo. Há um exemplo de partida em “Montar e rodar um fluxo” no manual. Antes de compartilhar um fluxo, confira as fotos das reações e as fotos do jogo: elas vão no pacote. Os dados dos testes no jogo ficam locais.
 
 No modo PC, o aplicativo usa o mouse e o teclado reais. No BlueStacks, envia comandos ao Android por ADB.
 
@@ -66,6 +68,8 @@ A ferramenta [tools/make-brand-assets.ps1](tools/make-brand-assets.ps1) recria o
 Comece pelos testes do domínio afetado e suas integrações. Execute uma validação por vez nesta cópia: os testes usam `tests/.bin` e removem sua própria pasta temporária ao terminar.
 
 O executor isolado registra resultados em `artifacts/test-isolated-*`, preserva falhas e encerra seus próprios processos em caso de timeout. Os testes de importação usam uma release temporária real, compilada pelo próprio runner; não abrem o aplicativo instalado.
+
+Validação da 3.6.0: até aqui, só leitura, compilação e fotos das telas num desktop separado, com dados fictícios. A suíte ainda não rodou; os testes do arranjo anterior foram adaptados e os novos têm “36” no nome.
 
 Validação incremental da 3.5.26 em 09/11/2026: **54/54 grupos do domínio e consumidores passaram**, com três provas opcionais de desktop ignoradas (`artifacts/test-isolated-20261109-175639-7f6dbd07`). Após corrigir a distribuição vertical do seletor em telas baixas a 200%, a seleção final terminou **34/34, sem ignorados** (`artifacts/test-isolated-20261109-181157-c6b2ef4d`); os quatro cenários de empacotamento passaram. Nesta rodada foram solicitados somente testes leves; a suíte abrangente e novas provas de captura na tela real ficam para depois do teste manual do usuário. Evidências e limites em [docs/enquadramento.md](docs/enquadramento.md).
 

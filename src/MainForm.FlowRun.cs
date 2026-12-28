@@ -56,15 +56,15 @@ namespace MacroTouch
             {
                 DropPendingRehearsal(index);
                 RefusePlay(slot, mine, "Câmera beta fora de Fluxos",
-                    "Use este perfil num macro individual. Fluxos exigem calibração por caixa.");
+                    "Use este perfil num macro sozinho. Num fluxo, cada etapa precisaria do próprio ajuste.");
                 return;
             }
             string conflict;
-            if (!CanUseInSlot(index, macro, slot.Path, out conflict)) { DropPendingRehearsal(index); RefusePlay(slot, mine, "Combinação incompatível", conflict); return; }
+            if (!CanUseInSlot(index, macro, slot.Path, out conflict)) { DropPendingRehearsal(index); RefusePlay(slot, mine, "Os dois não rodam juntos", conflict); return; }
             if (!IsFlowSession(slot) && !TwoSlots && macro.IsDesktop != Desktop)
             {
                 DropPendingRehearsal(index);
-                RefusePlay(slot, mine, "Fluxo de outro modo", "O macro principal deste fluxo é do " + macro.TargetLabel + ". Troque em \"Modo\".");
+                RefusePlay(slot, mine, "Fluxo de outro modo", "O primeiro macro deste fluxo agora é do " + macro.TargetLabel + ". Abra o fluxo de novo.");
                 return;
             }
 
@@ -103,7 +103,7 @@ namespace MacroTouch
                 {
                     DropPendingRehearsal(index);
                     RefusePlay(slot, mine, "Macro antigo no fluxo",
-                        "O " + macro.Name + " foi gravado sem estar preso à área do jogo (posições da tela). Regrave-o para usá-lo num fluxo.");
+                        "O " + macro.Name + " foi gravado sem seguir a janela do jogo. Grave de novo para usá-lo num fluxo.");
                     return;
                 }
                 if (!AppIsRunning(macro))
@@ -144,7 +144,7 @@ namespace MacroTouch
                     DropPendingRehearsal(index);
                     RefusePlay(slot, mine, "Janela noutra forma",
                         "Gravado com a janela em " + recorded.Width + "×" + recorded.Height + "; agora ela está " +
-                        locked.Width + "×" + locked.Height + ". Devolva essa forma à janela ou regrave.");
+                        locked.Width + "×" + locked.Height + ". Deixe a janela nessa forma ou grave de novo.");
                     return;
                 }
 
@@ -241,12 +241,12 @@ namespace MacroTouch
                     BeginPlayProbe(index, macro);
                     return;
                 }
-                if (probe.Adb == null || _adb == null) { DropPendingRehearsal(index); RefusePlay(slot, mine, "ADB não encontrado", Adb.LastLocateReason ?? AdbMissingInfo); return; }
+                if (probe.Adb == null || _adb == null) { DropPendingRehearsal(index); RefusePlay(slot, mine, "BlueStacks não encontrado", Adb.LastLocateReason ?? AdbMissingInfo); return; }
                 if (!probe.SizeOk)
                 {
                     DropPendingRehearsal(index);
                     RefusePlay(slot, mine, !probe.Running ? "BlueStacks fechado" : (probe.Problem ?? "Emulador não responde"),
-                        !probe.Running ? "Abra o BlueStacks e o jogo antes de rodar." : (probe.Error ?? "O BlueStacks não respondeu pelo ADB."));
+                        !probe.Running ? "Abra o BlueStacks e o jogo antes de rodar." : (probe.Error ?? "O BlueStacks não respondeu."));
                     return;
                 }
                 var android = new Size(probe.W, probe.H);
@@ -254,7 +254,7 @@ namespace MacroTouch
                 if (!string.IsNullOrEmpty(macro.Resolution) && now != macro.Resolution)
                 {
                     DropPendingRehearsal(index);
-                    RefusePlay(slot, mine, "Tela mudou", "Gravado em " + macro.Resolution + ", agora " + now + ". Regrave ou gire o jogo.");
+                    RefusePlay(slot, mine, "Tela mudou", "Gravado em " + macro.Resolution + ", agora " + now + ". Gire o jogo ou grave de novo.");
                     return;
                 }
                 var adb = _adb;
@@ -299,7 +299,7 @@ namespace MacroTouch
             {
                 string refusal;
                 recorder = RoundRecorder.Start(flow.Name, macro.Name, !mainPlays, macro.Target, macro.AppName, DateTime.Now, out refusal);
-                if (recorder == null) { DropPendingRehearsal(index); RefusePlay(slot, mine, "A gravação não começou", refusal); return; }
+                if (recorder == null) { DropPendingRehearsal(index); RefusePlay(slot, mine, "As fotos não começaram", refusal); return; }
                 if (IsFlowSession(slot)) _flowStartingRecorder = recorder;
             }
             DropPendingRehearsal(index);
@@ -317,13 +317,13 @@ namespace MacroTouch
             string leftNote = LeftNote(left, behind);
             if (leftNote.Length > 0) notes.Add(leftNote);
             if (!string.IsNullOrEmpty(runInstance)) notes.Add("em " + runInstance);
-            if (rehearsal != null) notes.Insert(0, mainPlays ? "ensaio" : "ensaio só olhando");
-            if (take != null) notes.Insert(0, mainPlays ? "gravando" : "gravando, você joga");
+            if (rehearsal != null) notes.Insert(0, mainPlays ? "teste" : "teste só olhando");
+            if (take != null) notes.Insert(0, mainPlays ? "fotografando" : "fotografando, você joga");
             MarkRunStarted(slot, mine, string.Join(" · ", notes.ToArray()), take == null);
             FlowRunBegan(index, slot, flow, macro, run, rehearsal == null && take == null);   // 3.5.8
             if (pinned != null) { pinned.Pin(pinPort, pinPid); slot.Pinned = pinned; }
             slot.Player.View = view;
-            LogLine(slot, (rehearsal != null ? "ensaio começou" : "fluxo começou") + " · " + string.Join(" · ", notes.ToArray()));
+            LogLine(slot, (rehearsal != null ? "teste começou" : "fluxo começou") + " · " + string.Join(" · ", notes.ToArray()));
             // 3.5.1: a recording or a rehearsal waits in the game for the record
             // key (the person chooses the moment); with no key to press, the
             // countdown of Ao rodar, as before.
@@ -378,8 +378,8 @@ namespace MacroTouch
             if (left == 0) return "";
             string note = left == 1 ? "1 reação incompleta ficou de fora" : left + " reações incompletas ficaram de fora";
             if (behind > 0)
-                note += left == 1 ? ", e a ramificação dela também"
-                                  : behind == 1 ? ", e a ramificação de uma delas também" : ", e as ramificações delas também";
+                note += left == 1 ? ", e a etapa seguinte dela também"
+                                  : behind == 1 ? ", e a etapa seguinte de uma delas também" : ", e as etapas seguintes delas também";
             return note;
         }
 
@@ -617,13 +617,13 @@ namespace MacroTouch
             if (node.IsWatch)
             {
                 rn.Watch = true;
-                rn.Name = "Espera a próxima reação";
+                rn.Name = "Espera a próxima tela";
             }
             else
             {
                 if (string.IsNullOrEmpty(node.Macro))
                 {
-                    refusal = "A reação \"" + from.Name + "\" passa para outro macro, e ele não foi escolhido (ou saiu da Biblioteca). Escolha um macro, ou \"Esperar a próxima reação\", na página Fluxos.";
+                    refusal = "A reação \"" + from.Name + "\" passa para outro macro, e ele não foi escolhido (ou saiu da Biblioteca). Escolha um macro, ou \"Só esperar a próxima tela\", na página Fluxos.";
                     return null;
                 }
                 List<Step> steps;
@@ -680,7 +680,7 @@ namespace MacroTouch
             }
             if (m.Camera != null)
             {
-                refusal = "O " + label + " tem câmera beta; ainda não pode rodar como reação ou caixa de um fluxo.";
+                refusal = "O " + label + " tem câmera beta; ainda não pode rodar dentro de um fluxo.";
                 return false;
             }
             if (m.IsAutoClick)
@@ -688,7 +688,7 @@ namespace MacroTouch
                 refusal = "A reação \"" + reactionName + "\" " + (node ? "passa para" : "aponta para") + " um autoclique; escolha um macro de passos.";
                 return false;
             }
-            if (m.Target != main.Target) { refusal = "O " + label + " (" + whose + ") é de outro modo que o macro principal."; return false; }
+            if (m.Target != main.Target) { refusal = "O " + label + " (" + whose + ") é de outro modo que o primeiro macro do fluxo."; return false; }
             name = string.IsNullOrEmpty(m.Name) ? label : m.Name;
             if (ctx.Rehearsing) version = m.ExecutionVersion();
             speed = m.Speed;
@@ -698,7 +698,7 @@ namespace MacroTouch
             {
                 if (!string.Equals(m.AppProcess, main.AppProcess, StringComparison.OrdinalIgnoreCase) || m.CoordinateMode != "client")
                 {
-                    refusal = "O " + label + " (" + whose + ") não foi gravado no mesmo jogo, preso à área dele. Regrave-o no " + main.AppName + ".";
+                    refusal = "O " + label + " (" + whose + ") não foi gravado neste jogo, seguindo a janela dele. Grave de novo no " + main.AppName + ".";
                     return false;
                 }
                 var rec = new Rectangle(m.WindowLeft, m.WindowTop, m.WindowWidth, m.WindowHeight);

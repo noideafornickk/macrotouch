@@ -71,19 +71,93 @@ namespace MacroTouch.Ui
     {
         public bool Warn;
         public string Icon = Icons.Check;   // a warning always has its own
-        // 3.5.15 (I14): opaque, for a note over the window's photo (the tint alone let it through).
-        public bool Solid;
+        // 3.6: what to do about it, as the last words of the note ("Escolher").
+        // The whole note is then a button.
+        private string _way = "";
+        private bool _down;
+
         public NoteBox() { TabStop = false; }
+
+        public string Way
+        {
+            get { return _way; }
+            set
+            {
+                _way = value ?? "";
+                bool on = _way.Length > 0;
+                SetStyle(ControlStyles.Selectable, on);
+                TabStop = on;
+                Cursor = on ? Cursors.Hand : Cursors.Default;
+                AccessibleRole = on ? AccessibleRole.PushButton : AccessibleRole.StaticText;
+                Say();
+                Invalidate();
+            }
+        }
+
+        private void Say() { AccessibleName = _way.Length > 0 ? (Text ?? "") + " " + _way : Text; }
 
         private int Px(int v) { return LogicalToDeviceUnits(v); }
 
-        protected override void OnTextChanged(EventArgs e) { Invalidate(); base.OnTextChanged(e); }
+        protected override void OnTextChanged(EventArgs e) { Say(); Invalidate(); base.OnTextChanged(e); }
+
+        private int WordsWidth(int width) { return Math.Max(1, width - Px(10) - Px(14) - Px(8) - Px(10)); }
 
         // How tall it is at `width` with its text.
         public int HeightFor(int width)
         {
             if (string.IsNullOrEmpty(Text)) return 0;
-            return Draw.MeasureWrappedHeight(Text, Fonts.Small, Math.Max(1, width - Px(10) - Px(14) - Px(8) - Px(10))) + Px(14);
+            if (_way.Length > 0) return LayWords(null, Point.Empty, WordsWidth(width)) + Px(15);
+            return Draw.MeasureWrappedHeight(Text, Fonts.Small, WordsWidth(width)) + Px(14);
+        }
+
+        // The words of the note, then the ones of its button, line by line
+        // (painted when `g` is given). The height they take.
+        private int LayWords(Graphics g, Point from, int width)
+        {
+            int line = Draw.MeasureText("Ág", Fonts.Small, 0f).Height + Px(1);
+            int space = Draw.MeasureText("a a", Fonts.Small, 0f).Width - Draw.MeasureText("aa", Fonts.Small, 0f).Width;
+            int x = 0, y = 0;
+            var ink = T.WarningInk;
+            for (int part = 0; part < 2; part++)
+            {
+                bool way = part == 1;
+                var f = way ? Fonts.SmallBold : Fonts.Small;
+                // The button's words stay together.
+                foreach (var word in way ? new[] { _way } : (Text ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    int w = Draw.MeasureText(word, f, 0f).Width;
+                    if (x > 0 && x + space + w > width) { x = 0; y += line; }
+                    else if (x > 0) x += space;
+                    if (g != null)
+                    {
+                        var at = new Rectangle(from.X + x, from.Y + y, w + Px(4), line);
+                        Draw.Text(g, word, f, way && Hover ? T.Text : ink, at, ContentAlignment.TopLeft);
+                        if (way)
+                            using (var pen = new Pen(Color.FromArgb(way && Hover ? 220 : 150, Hover ? T.Text : ink)))
+                                g.DrawLine(pen, at.X, at.Bottom - Px(1), at.X + w, at.Bottom - Px(1));
+                    }
+                    x += w;
+                }
+            }
+            return y + line;
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left && _way.Length > 0) { _down = true; Focus(); Invalidate(); }
+            base.OnMouseDown(e);
+        }
+        protected override void OnMouseUp(MouseEventArgs e) { _down = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnMouseLeave(EventArgs e) { _down = false; base.OnMouseLeave(e); }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (_way.Length > 0 && (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter))
+            {
+                if (!KeyRepeat) OnClick(EventArgs.Empty);
+                e.Handled = true;
+            }
+            base.OnKeyDown(e);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -92,10 +166,21 @@ namespace MacroTouch.Ui
             var g = Prep(e);
             var c = Warn ? T.Warning : T.Accent;
             var box = new Rectangle(0, 0, Width - 1, Height - 1);
-            Draw.FillRounded(g, box, Px(8), Solid ? Theme.Blend(T.Surface, c, 0.08) : Color.FromArgb(20, c));
+            if (Warn)
+            {
+                // 3.6: a warning says it by its own colour, without a frame.
+                Draw.FillRounded(g, box, Px(9), Theme.Blend(T.Surface, T.Warning, _down ? 0.16 : Hover && _way.Length > 0 ? 0.14 : 0.10));
+                if (ShowsFocus) Draw.StrokeRounded(g, box, Px(9), Color.FromArgb(190, T.Warning), 1.5f);
+                Icons.Paint(g, Icons.Warning, new Rectangle(Px(10), Px(8), Px(14), Px(14)), T.WarningInk);
+                var at = new Point(Px(10) + Px(14) + Px(8), Px(7));
+                if (_way.Length > 0) LayWords(g, at, WordsWidth(Width));
+                else Draw.Text(g, Text, Fonts.Small, T.WarningInk, new Rectangle(at.X, at.Y, WordsWidth(Width), Height - Px(12)), ContentAlignment.TopLeft, 0f, true);
+                return;
+            }
+            Draw.FillRounded(g, box, Px(8), Color.FromArgb(20, c));
             Draw.StrokeRounded(g, box, Px(8), Color.FromArgb(110, c), 1f);
             int icon = Px(14), x = Px(10);
-            Icons.Paint(g, Warn ? Icons.Warning : Icon, new Rectangle(x, Px(8), icon, icon), c);
+            Icons.Paint(g, Icon, new Rectangle(x, Px(8), icon, icon), c);
             x += icon + Px(8);
             Draw.Text(g, Text, Fonts.Small, T.TextSecondary, new Rectangle(x, Px(7), Width - x - Px(10), Height - Px(12)), ContentAlignment.TopLeft, 0f, true);
         }
@@ -161,7 +246,7 @@ namespace MacroTouch.Ui
                 }
                 int d = Px(16);
                 var dot = new Rectangle(x + Px(3), (h - d) / 2, d, d);
-                using (var b = new SolidBrush(on ? T.Accent : done ? Color.FromArgb(56, T.Accent) : T.Surface)) g.FillEllipse(b, dot);
+                using (var b = new SolidBrush(on ? T.AccentFill : done ? Color.FromArgb(56, T.Accent) : T.Surface)) g.FillEllipse(b, dot);
                 if (done) Icons.Paint(g, Icons.Check, Rectangle.Inflate(dot, -Px(3), -Px(3)), T.Accent);
                 else Draw.Text(g, (i + 1).ToString(), Fonts.Tiny, on ? T.AccentText : T.TextSecondary, dot, ContentAlignment.MiddleCenter);
                 int tx = dot.Right + Px(5);
@@ -195,7 +280,9 @@ namespace MacroTouch.Ui
                 if (s[i] == '*' && i + 1 < s.Length && s[i + 1] == '*') { flush(); bold = !bold; i++; continue; }
                 if (s[i] == '\r') continue;
                 plain.Append(s[i]);
-                if (s[i] == ' ') { flush(); _pieces.Add(new Piece { Space = true }); }
+                // 3.6: a number and what it counts stay on one line ("2 s").
+                bool counted = s[i] == ' ' && i > 0 && char.IsDigit(s[i - 1]) && i + 1 < s.Length && char.IsLetter(s[i + 1]);
+                if (s[i] == ' ' && !counted) { flush(); _pieces.Add(new Piece { Space = true }); }
                 else if (s[i] == '\n') { flush(); _pieces.Add(new Piece { Break = true }); }
                 else word.Append(s[i]);
             }
@@ -382,7 +469,7 @@ namespace MacroTouch.Ui
                     {
                         var p = new Point(dest.Left + (int)((Clicks[i].X + 0.5) * k), dest.Top + (int)((Clicks[i].Y + 0.5) * k));
                         var cr = new Rectangle(p.X - d / 2, p.Y - d / 2, d, d);
-                        using (var fill = new SolidBrush(T.Accent)) g.FillEllipse(fill, cr);
+                        using (var fill = new SolidBrush(T.AccentFill)) g.FillEllipse(fill, cr);
                         using (var ring = new Pen(Color.White, 1f)) g.DrawEllipse(ring, cr);
                     }
                     g.Restore(state);

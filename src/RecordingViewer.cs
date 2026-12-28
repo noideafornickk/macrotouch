@@ -32,6 +32,23 @@ namespace MacroTouch
         // it is what is cut again, and what is chosen goes back to that window
         // (Picked) instead of into the flow: its OK keeps it, its Cancelar not.
         private readonly Reaction _working;
+        // 3.6: making one, the window asks one thing at a time, over the photo;
+        // `_guide`: the page asked for a new reaction, so it opens on the photo
+        // to use and closes once that reaction is saved. `_stage`: it is for
+        // the next stage (its screen is only looked at: the macro comes next).
+        internal const string NewTarget = "!", StageTarget = "&";
+        // Of a reaction that is there: where it clicks, or one more photo.
+        internal const string PointsTarget = "points", MoreTarget = "more";
+        private bool _guide, _stage, _points, _more;
+        private bool _straight;                   // it opened on the clicks: no step before them
+        private readonly TextLabel _ask, _askNote, _stripCap;
+        private readonly GuideStep _stepPhoto = new GuideStep { Number = 1, Title = "Escolha a foto", Words = "Nas fotos da rodada, clique na que mostra a tela." };
+        private readonly GuideStep _stepCut = new GuideStep { Number = 2, Title = "Marque o que importa", Words = "Arraste na foto. Ele procura só o que está dentro do retângulo." };
+        private readonly GuideStep _stepName = new GuideStep { Number = 3, Title = "Dê um nome" };
+        private readonly IconButton _live;
+        private string _said = "";                // why it could not be saved, until something changes
+        private string _placeWords = "";
+        private bool _verdictOn, _undoOn, _nameOn, _actOn, _actListOn, _liveOn;   // Visible answers for the window too
         private readonly NoteBox _from = new NoteBox { Icon = Icons.Info };
         private bool _fromWanted;
         private readonly Theme _theme;
@@ -65,6 +82,24 @@ namespace MacroTouch
         internal const string LineTarget = "+";   // TargetNode's prefix: the line's end, when that stops no macro
         internal const string StepTarget = "#";   // TargetNode's prefix: the line's next step, asked for
         internal const string GlobalPlace = "*";
+        // 3.6: right after a reaction that has nothing after it yet (its id
+        // follows; the page checked it): any one, not only the line's last.
+        internal const string AfterTarget = "@";
+        private string _after = "";
+        // 3.6: a screen of a recovery, in the wait whose id follows: one to
+        // close on the way (looked for, and clicked once), or the one that says
+        // the flow is back at its start (only looked at). The window closes
+        // once it is saved.
+        internal const string WayTarget = "~", StartTarget = "^";
+        private string _teach = "";
+        private Func<Reaction, string> _teachScreen;
+
+        internal void UseTeachingDraft(Flow draft, Func<Reaction, string> accept)
+        {
+            _flow = draft;
+            _line = draft.Line(true);
+            _teachScreen = accept;
+        }
         private FlowLine _line;
         private string _place = "", _asked = "";
         private readonly TextLabel _targetCap;
@@ -84,12 +119,10 @@ namespace MacroTouch
         private readonly RoundStrip _strip = new RoundStrip();
         private readonly IconButton _btnPlay, _btnBack, _btnFwd;
         private readonly TextLabel _time, _hint;
-        private readonly TextLabel _head, _say, _note, _nameCap;
+        private readonly TextLabel _head, _say, _note;
         private readonly TextField _name = new TextField { MaxLength = 60, Placeholder = "Nome da reação" };
-        private readonly StepDots _steps = new StepDots();
-        // 3.5.1: the second step is the reaction's Ação, as on its card: clicks
-        // marked on the photo, a macro, or nothing (it only looks).
-        private readonly TextLabel _actCap;
+        // 3.5.1: what the reaction does, as on its card: clicks marked on the
+        // photo, a macro, or nothing (it only looks).
         private readonly Segmented _act = new Segmented { Fill = true };   // 3.5.2: as wide as the list under it
         private readonly MacroField _actMacro = new MacroField();   // 3.5.4: the list of Trocar
         private readonly List<LibraryEntry> _actMacros;
@@ -118,8 +151,11 @@ namespace MacroTouch
         // What was chosen for the reaction's window (null: nothing, or not asked).
         public ReactionPick Picked { get; private set; }
 
-        // "Gravar outra rodada" closed the window (3.3.1): the sheet comes next.
+        // "Fotografar outra rodada" closed the window (3.3.1): the sheet comes next.
         public bool RerecordRequested { get; private set; }
+
+        // 3.6: "Tirar uma foto agora" closed it: the game's screen, for the same place.
+        public bool LiveRequested { get; private set; }
 
         // A recording that stopped by itself while the flow had a good one:
         // this keeps it in the flow's place (null when done, else why not).
@@ -137,11 +173,34 @@ namespace MacroTouch
         internal void SetTarget(string target, string expectedAfter)
         {
             string v = target ?? "";
+            if (_editId.Length > 0)
+            {
+                _points = v == PointsTarget;
+                _more = v == MoreTarget;
+                if (_points || _more) { var r = EditingReaction(); if (r != null) BeginEdit(r); }
+                return;
+            }
+            _stage = v.StartsWith(StageTarget, StringComparison.Ordinal);
+            _guide = _stage || v.StartsWith(NewTarget, StringComparison.Ordinal);
+            if (_guide) v = v.Substring(1);
+            _teach = v.StartsWith(WayTarget, StringComparison.Ordinal) ? WayTarget : v.StartsWith(StartTarget, StringComparison.Ordinal) ? StartTarget : "";
+            v = v.Substring(_teach.Length);
             _asked = v.StartsWith(StepTarget, StringComparison.Ordinal) ? StepTarget
-                   : v.StartsWith(LineTarget, StringComparison.Ordinal) ? LineTarget : "";
+                   : v.StartsWith(LineTarget, StringComparison.Ordinal) ? LineTarget
+                   : v.StartsWith(AfterTarget, StringComparison.Ordinal) ? AfterTarget : "";
             _targetNode = v.Substring(_asked.Length);
+            _after = "";
+            if (_asked == AfterTarget)
+            {
+                _after = _targetNode;
+                _targetNode = _flow == null ? "" : _flow.NodeOf(_after) ?? "";
+            }
             _place = DefaultPlace(expectedAfter);
-            if (_built) { FillTargets(); ShowSide(); }
+            if (!_built) return;
+            FillTargets();
+            ShowSide();
+            // (One that stopped by itself says why first.)
+            if (_guide && !BannerWanted) StartCut();
         }
         private string _targetNode = "";
 
@@ -151,8 +210,11 @@ namespace MacroTouch
         // 3.5.6: a new reaction is extra, looked for in the whole flow.
         internal bool IsGlobal { get { return _place == GlobalPlace && _editId.Length == 0 && _working == null; } }
 
-        // The box a new reaction goes into, when it is neither ("" the main).
-        private string PlaceNode { get { return _place == StepTarget || _place == GlobalPlace ? "" : _place; } }
+        // 3.6: a new reaction comes right after `_after`.
+        internal bool IsAfter { get { return _place == AfterTarget && _editId.Length == 0 && _working == null; } }
+
+        // The box a new reaction goes into, when it is none of these ("" the main).
+        private string PlaceNode { get { return _place == StepTarget || _place == GlobalPlace || _place == AfterTarget ? "" : _place; } }
 
         // Where a new one goes before any choice: the line's next step when it
         // was asked for, or preferred and it stops no macro (a flow whose main
@@ -171,6 +233,7 @@ namespace MacroTouch
                 string end = _line.EndNode ?? _flow.NodeOf(_line.EndAfter.Id);
                 return (end ?? "") == _targetNode ? StepTarget : null;
             }
+            if (_asked == AfterTarget) return _flow != null && FlowsPage.OpenEnded(_flow.FindReaction(_after)) ? AfterTarget : null;
             if (_asked == LineTarget)
             {
                 if (open && !FlowsPage.LineEndStopsMacro(_flow, _line)) return StepTarget;
@@ -183,6 +246,7 @@ namespace MacroTouch
 
         // How many new reactions were saved here (the window stays open after each).
         public int SavedCount { get; private set; }
+        public bool PhotoAdded { get { return _more && SavedReactionId != null; } }   // 3.6
 
         // For the tests.
         internal PlaceList PlacesControl { get { return _places; } }
@@ -213,6 +277,12 @@ namespace MacroTouch
         // the window too, and a test's window is never shown).
         private bool BannerWanted { get { return _mode == Mode.Browse && _end != null && _end.Problem; } }
         internal string BannerText { get { return BannerWanted ? _banner.Head + " | " + _banner.Body + " | " + _banner.Keep : ""; } }
+        internal string AskText { get { return Making ? _ask.Text + " | " + _askNote.Text : ""; } }
+        internal string NextCaption { get { return _next.Caption; } }
+        internal bool NameAsked { get { return _nameOn; } }
+        internal bool ActAsked { get { return _actOn; } }
+        internal bool LiveShown { get { return _liveOn; } }
+        internal void AskLive() { LiveRequested = true; Close(); }
         internal string ToastText { get { return _frame.Toast ?? ""; } }
 
         public RecordingViewer(Theme theme, Settings settings, RoundRecording rec, string flowPath, string editReactionId, int startMs)
@@ -237,8 +307,8 @@ namespace MacroTouch
             try { _flow = Flow.Load(flowPath); } catch { _flow = null; }
             StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = true;
-            Text = "Gravação · " + FlowName;
-            Bar.Title = "Gravação · " + FlowName;
+            Text = "Fotos da rodada · " + FlowName;
+            Bar.Title = "Fotos da rodada · " + FlowName;
             Bar.Subtitle = Subtitle();
             Bar.ShowMinimize = true;
             Bar.ShowAppDot = false;
@@ -250,26 +320,33 @@ namespace MacroTouch
             _time = Label(Fonts.Small, false);
             _time.Muted = false;
             _hint = Label(Fonts.Small, false);
-            _hint.Text = "clique na tira para ir a qualquer ponto · ← e → andam uma foto";
+            _ask = Label(Fonts.Heading, false);
+            _ask.Muted = false;
+            _ask.Ellipsis = true;
+            _askNote = Label(Fonts.Body, false);
+            _askNote.Muted = false;
+            _askNote.Secondary = true;
+            _askNote.Ellipsis = true;
+            _stripCap = Label(Fonts.Body, false);
+            _stripCap.Muted = false;
+            _stripCap.Secondary = true;
+            _stripCap.Text = "Fotos da rodada";
             _head = Label(Fonts.Eyebrow, false);
             _say = Label(Fonts.Control, true);
             _say.Muted = false;
             _note = Label(Fonts.Small, true);
-            _nameCap = Label(Fonts.Eyebrow, false);
-            _nameCap.Text = "NOME DA REAÇÃO";
             _targetCap = Label(Fonts.Eyebrow, false);
-            _targetCap.Text = "ONDE A REAÇÃO NOVA ENTRA";
-            _actCap = Label(Fonts.Eyebrow, false);
-            _actCap.Text = "AÇÃO";
+            _targetCap.Text = "Onde a reação nova entra";
             _create = Btn(Icons.Plus, "Criar reação com esta tela", ButtonRole.Accent);
-            _test = Btn(Icons.Eye, "Testar as reações na gravação", ButtonRole.Neutral);
+            _test = Btn(Icons.Flask, "Testar as reações nestas fotos", ButtonRole.Neutral);
             _undo = Btn(Icons.Undo, "Desfazer", ButtonRole.Ghost);
-            _cancel = Btn(null, "Cancelar", ButtonRole.Neutral);
-            _next = Btn(Icons.Right, "Próximo", ButtonRole.Accent);
-            _backCut = Btn(Icons.Left, "Recorte", ButtonRole.Ghost);
-            _save = Btn(Icons.Save, "Salvar", ButtonRole.Accent);
-            _toBrowse = Btn(null, "Voltar à gravação", ButtonRole.Neutral);
-            _again = Btn(Icons.Record, "Gravar outra rodada", ButtonRole.Ghost);
+            _cancel = Btn(null, "Cancelar", ButtonRole.Ghost);
+            _next = Btn(null, "Usar esta tela", ButtonRole.Accent);
+            _live = Btn(Icons.Photo, "Tirar uma foto agora", ButtonRole.Neutral);
+            _backCut = Btn(Icons.Left, "Voltar", ButtonRole.Neutral);
+            _save = Btn(null, "Salvar", ButtonRole.Accent);
+            _toBrowse = Btn(null, "Voltar às fotos", ButtonRole.Neutral);
+            _again = Btn(Icons.Record, "Fotografar outra rodada", ButtonRole.Ghost);
             // The way out of the recording itself (3.4.4): the ✕ in the corner
             // and Esc did it, but nothing on the side said so, and opened by
             // mistake it looked as if a reaction had to be made to leave. (To
@@ -278,18 +355,22 @@ namespace MacroTouch
             // 3.5.6: from the page, it goes back to the flow (from the reaction's
             // window, to that window: it closes).
             if (working == null) _close.Caption = "Voltar ao fluxo";
-            foreach (Control c in new Control[] { _frame, _strip, _name, _steps, _act, _actMacro, _verdict, _moments, _results, _banner, _from, _places, _saved }) Controls.Add(c);
+            foreach (Control c in new Control[] { _frame, _strip, _stepPhoto, _stepCut, _stepName, _name, _act, _actMacro, _verdict, _moments, _results, _banner, _from, _places, _saved }) Controls.Add(c);
+            _name.AccessibleName = "Nome da reação";
+            _act.AccessibleName = "O que ele faz";
             _places.Chosen += delegate
             {
                 string key = _places.SelectedKey;
                 if (key == null || key == _place) return;
                 _place = key;
+                _stage = false;   // elsewhere than where the next stage was asked for
                 _savedSay = null;
                 ShowSide();
             };
+            _next.Middle = _save.Middle = _live.Middle = _backCut.Middle = _cancel.Middle = true;
             _saved.MoreClicked += delegate { StartCut(); };
             _saved.BackClicked += delegate { Back(); };
-            if (working != null) { _save.Caption = "Usar esta imagem"; _save.Icon = Icons.Check; }
+            if (working != null) _save.Caption = "Usar esta foto";
 
             // What it does: the reaction's own (a new one clicks, as before);
             // the macros are the card's, of the main's kind.
@@ -315,6 +396,7 @@ namespace MacroTouch
             _act.SelectedIndexChanged += delegate
             {
                 if (_actSyncing) return;
+                _said = "";
                 _actNow = _act.SelectedIndex == 1 ? "macro" : _act.SelectedIndex == 2 ? "none" : "clicks";
                 ApplyAct();
                 ShowSide();
@@ -322,6 +404,7 @@ namespace MacroTouch
             _actMacro.SelectedIndexChanged += delegate
             {
                 if (_actSyncing) return;
+                _said = "";
                 _actRecordNew = _actRecordOffered && _actMacro.SelectedIndex == 1;
                 int k = _actMacro.SelectedIndex - FirstMacroItem;
                 _actFile = !_actRecordNew && k >= 0 && k < _actMacros.Count ? FlowLibrary.MacroFileOf(_actMacros[k].Path) ?? "" : "";
@@ -354,6 +437,7 @@ namespace MacroTouch
             _undo.Click += delegate { _marks.Undo(); };
             _cancel.Click += delegate { Back(); };
             _next.Click += delegate { Next(); };
+            _live.Click += delegate { AskLive(); };
             _backCut.Click += delegate { BackToCut(); };
             _save.Click += delegate { Save(); };
             _toBrowse.Click += delegate { Back(); };
@@ -394,7 +478,7 @@ namespace MacroTouch
             if (QuietForTests) Native.TrySetCloaked(Handle, true);
         }
 
-        // ---- the end of a recording, "Gravar outra rodada", the app's keys (3.3.1) ----
+        // ---- the end of a recording, "Fotografar outra rodada", the app's keys (3.3.1) ----
 
         // Closes the window: the app opens the sheet of the flow again.
         internal void Rerecord()
@@ -403,7 +487,7 @@ namespace MacroTouch
             Close();
         }
 
-        // "Ficar com esta": this recording takes the flow's place (the one
+        // "Ficar com estas": this recording takes the flow's place (the one
         // before is deleted then).
         internal void Keep()
         {
@@ -411,7 +495,7 @@ namespace MacroTouch
             var err = KeepPending();
             if (err != null)
             {
-                _banner.Keep = "Não consegui pôr esta gravação no fluxo: " + err;
+                _banner.Keep = "Não consegui pôr estas fotos no fluxo: " + err;
                 LayoutSide();
                 return;
             }
@@ -427,7 +511,7 @@ namespace MacroTouch
             _banner.Head = "Parou sozinha em " + MainForm.TakeClock(_rec.DurationMs);
             _banner.Body = !string.IsNullOrEmpty(e.Detail) ? e.Detail : Explain(e.Reason);
             _banner.Keep = e.Pending
-                ? (_kept ? "Você ficou com esta gravação; a de antes saiu do fluxo." : "A gravação de antes (" + e.BeforeText + ") continua no fluxo até você escolher.")
+                ? (_kept ? "Você ficou com estas fotos; as de antes saíram do fluxo." : "As fotos de antes (" + e.BeforeText + ") continuam no fluxo até você escolher.")
                 : "";
             _banner.ShowKeep = e.Pending && !_kept;
         }
@@ -464,7 +548,7 @@ namespace MacroTouch
             string when = "";
             DateTime t;
             if (RoundRecording.TryParseTime(_rec.Started, out t)) when = t.ToString("dd/MM HH:mm") + " · ";
-            string who = _rec.WhoPlays == "person" ? "você jogou" : "o " + (string.IsNullOrEmpty(_rec.MainName) ? "principal" : _rec.MainName) + " jogou";
+            string who = _rec.WhoPlays == "person" ? "você jogou" : "o " + (string.IsNullOrEmpty(_rec.MainName) ? "macro" : _rec.MainName) + " jogou";
             return when + MainForm.TakeClock(_rec.DurationMs) + " · " + (_rec.Shots.Count == 1 ? "1 foto" : _rec.Shots.Count + " fotos") +
                    ", 1 por segundo · " + who;
         }
@@ -545,6 +629,7 @@ namespace MacroTouch
             if (shot == _shot && _frame.Photo != null) return;
             if (_mode == Mode.Cut) InvalidateSearch();
             _shot = shot;
+            _said = "";
             ShowShot();
             if (_mode == Mode.Cut) { ShowSide(); _debounce.Start(); }
             else if (_mode == Mode.Clicks || _mode == Mode.Test || _mode == Mode.Browse) ShowSide();
@@ -555,6 +640,7 @@ namespace MacroTouch
             var photo = Photo(_shot);
             _frame.Photo = photo;
             var s = _rec.Shots.Count > 0 ? _rec.Shots[_shot] : null;
+            var sizeBefore = _frame.PhotoSize;
             _frame.PhotoSize = s == null ? Size.Empty : new Size(s.W, s.H);
             _marks.Picture = _frame.PhotoSize;
             if (_mode == Mode.Clicks)
@@ -573,7 +659,16 @@ namespace MacroTouch
             _strip.Invalidate();
             _moments.Current = _shot;
             _moments.Invalidate();
-            _time.Text = (s == null ? "0:00" : MainForm.TakeClock(s.T)) + " / " + MainForm.TakeClock(_rec.DurationMs);
+            _time.Text = Making ? ShotWords(_shot) : (s == null ? "0:00" : MainForm.TakeClock(s.T)) + " / " + MainForm.TakeClock(_rec.DurationMs);
+            // While one is made, the frame is the photo's own size.
+            if (_built && Making && sizeBefore != _frame.PhotoSize) LayoutAll();
+        }
+
+        // "foto 12 de 42 · 0:20"
+        private string ShotWords(int shot)
+        {
+            if (shot < 0 || shot >= _rec.Shots.Count) return "";
+            return "foto " + (shot + 1) + " de " + _rec.Shots.Count + " · " + MainForm.TakeClock(_rec.Shots[shot].T);
         }
 
         internal void TogglePlay()
@@ -597,6 +692,83 @@ namespace MacroTouch
 
         // ---- the modes -------------------------------------------------------------
 
+        // 3.6: a reaction being made (or its photo, or where it clicks, changed).
+        private bool Making { get { return _mode == Mode.Cut || _mode == Mode.Clicks; } }
+
+        // During a recovery no macro runs: one click for each screen, and
+        // nothing else to choose.
+        private bool OneClick
+        {
+            get
+            {
+                if (_teach.Length > 0) return true;
+                if (_flow == null) return false;
+                if (_editId.Length > 0) return FlowScope.InRecovery(_flow, _flow.NodeOf(_editId));
+                return !OnLine && !IsGlobal && !IsAfter && FlowScope.InRecovery(_flow, PlaceNode);
+            }
+        }
+
+        // Another photo for one that does not click: nothing else of it changes.
+        private bool PhotoOnly
+        {
+            get
+            {
+                var r = _working != null ? null : EditingReaction();
+                return r != null && !_points && (_more || r.Act != "clicks");
+            }
+        }
+
+        // What this screen asks, over the photo, and what the answer is for.
+        private void Ask()
+        {
+            var r = EditingReaction();
+            string name = Flow.Clean(_name.Text, 60), when = name.Length == 0 || name == _autoName ? "essa tela" : name;
+            if (_mode == Mode.Clicks)
+            {
+                _ask.Text = _teach == WayTarget ? "Onde ele clica para fechar " + when + "?"
+                          : ActFixed ? "Onde ele clica quando " + when + " aparecer?"
+                          : "O que ele faz quando " + when + " aparecer?";
+                _askNote.Text = _teach == WayTarget ? "Um clique por tela, até voltar ao começo" : _placeWords;
+                return;
+            }
+            if (r != null)
+            {
+                string shown = _flow != null ? _flow.DisplayNameOf(r) : r.Name;
+                int n = r.Images.Count;
+                if (_points && n > 0)
+                {
+                    _ask.Text = "Marcar o clique de " + shown;
+                    _askNote.Text = "Mostre a tela de novo e marque o clique. A foto da reação não muda.";
+                    return;
+                }
+                _ask.Text = _more ? "Mais uma foto para " + shown : n == 0 ? "Qual tela " + shown + " deve reconhecer?" : "Trocar a foto de " + shown;
+                _askNote.Text = _more ? "Vale qualquer uma delas"
+                              : n > 1 ? (_editImage >= 0 ? "Foto " + (_editImage + 1) + " de " + n + ": as outras continuam" : "A foto nova toma o lugar das " + n + " que ela tem")
+                              : r.Act == "clicks" ? "Depois você confere onde ele clica" : "Só a foto e o recorte mudam";
+                return;
+            }
+            _ask.Text = _teach == WayTarget ? "Qual tela ele precisa fechar?" : _teach == StartTarget ? "Qual é a tela do começo?" : "Qual tela ele deve reconhecer?";
+            _askNote.Text = _teach == WayTarget ? "Um clique por tela, até voltar ao começo"
+                          : _teach == StartTarget ? "Quando ela aparecer, o fluxo recomeça, sem clicar"
+                          : _stage ? "Quando ela aparecer, o fluxo passa para outro macro"
+                          : _placeWords;
+        }
+
+        // It clicks, and that is not in question here.
+        private bool ActFixed { get { return _points || OneClick; } }
+
+        // "Para a etapa 2 · Colocar unidades": the place, as the map names it.
+        private string PlaceWords()
+        {
+            if (_flow == null || TargetGone) return "";
+            var r = EditingReaction();
+            if (r != null ? r.Everywhere : IsGlobal) return "Vale em qualquer etapa";
+            var after = r != null ? null : IsAfter ? _flow.FindReaction(_after) : OnLine && _line.Steps.Count > 0 ? _line.Steps[_line.Steps.Count - 1] : null;
+            if (after != null) return "Para vir depois de " + _flow.DisplayNameOf(after);
+            string at = new FlowPlaces(_flow, FlowWords.MacroName(_flow.Main)).Title(r != null ? _flow.NodeOf(r.Id) ?? "" : PlaceNode);
+            return at.Length == 0 ? "" : (r != null ? "Na " : "Para a ") + char.ToLowerInvariant(at[0]) + at.Substring(1);
+        }
+
         // Its place in the flow (an unnamed one is "Reação N" by it); -1: a new one.
         // 3.5: its place in its own list (the globals', the main's, a branch's).
         private int EditingIndex()
@@ -619,6 +791,7 @@ namespace MacroTouch
         {
             if (OnLine) return FlowsPage.CannotAddAtLineEnd(f) != null;   // 3.5.5
             if (IsGlobal) return FlowsPage.CannotAddGlobal(f) != null;   // 3.5.6
+            if (IsAfter) return FlowsPage.CannotFollow(f, _after) != null;   // 3.6
             var list = TargetList(f);
             if (list == null) return true;
             if (FlowsPage.TotalFull(f)) return true;   // 3.5: 200 in the whole flow
@@ -629,7 +802,7 @@ namespace MacroTouch
         // 3.5.15 (D3): the count of photos said in its singular when one.
         internal static string NearlyAlwaysText(int total)
         {
-            return (total == 1 ? "Este pedaço aparece na única foto da gravação" : "Este pedaço aparece em quase todas as " + total + " fotos da gravação") +
+            return (total == 1 ? "Este pedaço aparece na única foto da rodada" : "Este pedaço aparece em quase todas as " + total + " fotos da rodada") +
                    ": a reação agiria o tempo todo. Recorte o que só aparece nesta tela.";
         }
 
@@ -642,8 +815,9 @@ namespace MacroTouch
         // The number a new one gets there ("Reação N").
         private int NewNumber()
         {
-            if (OnLine) return _line.Steps.Count + 1;   // 3.5.5: "Passo N"
+            if (OnLine) return _line.Steps.Count + 1;   // 3.5.5
             if (IsGlobal) return _flow == null ? 1 : _flow.Reactions.FindAll(x => x.Everywhere).Count + 1;   // 3.5.6
+            if (IsAfter) return 1;   // the first of its place
             var list = TargetList(_flow);
             if (list == null) return 1;
             return (string.IsNullOrEmpty(PlaceNode) ? list.FindAll(x => !x.Everywhere).Count : list.Count) + 1;
@@ -655,13 +829,26 @@ namespace MacroTouch
         private void FillTargets()
         {
             var places = new List<PlaceList.Place>();
-            if (_flow != null)
+            if (_flow != null && _teach.Length > 0)
+            {
+                var wait = _flow.FindNode(_targetNode);
+                if (wait != null) places.Add(BoxPlace(wait));   // nowhere else
+            }
+            else if (_flow != null)
             {
                 bool lineOpen = _line != null && _line.Open;
-                if (lineOpen) places.Add(StepPlace());
+                var follows = _after.Length == 0 ? null : _flow.FindReaction(_after);
+                if (follows != null)
+                    places.Add(new PlaceList.Place
+                    {
+                        Key = AfterTarget, Icon = Icons.Next, Title = "Depois de " + _flow.DisplayNameOf(follows),
+                        Detail = "O fluxo espera esta tela depois que a de " + _flow.DisplayNameOf(follows) + " sair."
+                    });
+                // (Right after the last one and at the end of the way: one place.)
+                if (lineOpen && (follows == null || _line.Steps.Count == 0 || _line.Steps[_line.Steps.Count - 1] != follows)) places.Add(StepPlace());
                 places.Add(new PlaceList.Place
                 {
-                    Key = GlobalPlace, Icon = Icons.Flow, Title = "Reação extra, em todo o fluxo",
+                    Key = GlobalPlace, Icon = Icons.Flow, Title = "Em qualquer etapa",
                     Detail = "Se esta tela aparecer a qualquer hora, ela age e o fluxo segue de onde estava."
                 });
                 var node = _targetNode.Length == 0 ? null : _flow.FindNode(_targetNode);
@@ -684,43 +871,40 @@ namespace MacroTouch
 
         private PlaceList.Place StepPlace()
         {
-            int n = _line.Steps.Count + 1;
-            var place = new PlaceList.Place { Key = StepTarget, Icon = Icons.Right, Title = n == 1 ? "Primeiro passo" : "Próximo passo (" + n + ")" };
-            if (n == 1) { place.Detail = "O fluxo olha por esta tela desde o começo."; return place; }
-            var last = _line.Steps[n - 2];
-            string before = "passo " + (n - 1) + " (" + _flow.DisplayNameOf(last) + ")";
-            if (FlowsPage.LineEndStopsMacro(_flow, _line))
-            {
-                // Its last step continues a macro: that macro would stop there.
-                string at = _flow.NodeOf(last.Id) ?? "";
-                string macro = at.Length == 0 ? "o principal" : "o " + FlowsPage.NodeName(_flow.FindNode(at));
-                place.Detail = "Depois do " + before + ", " + macro + " não continua: o fluxo espera esta tela.";
-            }
-            else place.Detail = "O fluxo espera esta tela depois do " + before + ", quando a tela dele sair.";
+            var last = _line.Steps.Count == 0 ? null : _line.Steps[_line.Steps.Count - 1];
+            var place = new PlaceList.Place { Key = StepTarget, Icon = Icons.Right, Title = last == null ? "Na etapa 1" : "Depois de " + _flow.DisplayNameOf(last) };
+            if (last == null) place.Detail = "O fluxo olha por esta tela desde o começo.";
+            // Its last one continues a macro: that macro would stop there.
+            else if (FlowsPage.LineEndStopsMacro(_flow, _line)) place.Detail = "O macro da etapa não continua depois dela: o fluxo passa a esperar esta tela.";
+            else place.Detail = "O fluxo espera esta tela depois que a de " + _flow.DisplayNameOf(last) + " sair.";
             return place;
+        }
+
+        // The reaction the way leaves that box by, as its places name it.
+        private string BesideWords(string nodeId)
+        {
+            int k = StepIn(nodeId);
+            return k == 0 ? "" : "Olhada junto de " + _flow.DisplayNameOf(_line.Steps[k - 1]) + ", só enquanto o fluxo está ali.";
         }
 
         private PlaceList.Place BoxPlace(FlowNode node)
         {
-            int k = StepIn(node.Id);
+            string beside = BesideWords(node.Id);
             return new PlaceList.Place
             {
                 Key = node.Id, Icon = Icons.Eye,
-                Title = node.IsWatch ? (k > 0 ? "Reação extra, só na espera do passo " + k : "Reação extra, só nesta espera") : "Reação extra, só no " + FlowsPage.NodeName(node),
-                Detail = k > 0 ? "Olhada junto do passo " + k + ", só enquanto o fluxo está ali; ela age e ele continua ali."
-                               : "Olhada só enquanto o fluxo está ali, junto das reações de lá."
+                Title = node.IsWatch ? "Só nesta espera" : string.IsNullOrEmpty(node.Macro) ? "Só nesta etapa" : "Só na etapa do " + FlowsPage.NodeName(node),
+                Detail = beside.Length > 0 ? beside : "Olhada só enquanto o fluxo está ali, junto das reações de lá."
             };
         }
 
         private PlaceList.Place MainPlace()
         {
-            int k = StepIn("");
+            string beside = BesideWords("");
             return new PlaceList.Place
             {
-                Key = "", Icon = Icons.Play,
-                Title = k > 0 ? "Reação extra no principal" : "No principal",
-                Detail = k > 0 ? "Olhada junto do passo " + k + ", enquanto o principal roda."
-                               : "Olhada enquanto o principal roda, junto das outras dele (a de cima vence)."
+                Key = "", Icon = Icons.Play, Title = "Só na etapa 1",
+                Detail = beside.Length > 0 ? beside : "Olhada enquanto o fluxo está nela, junto das outras de lá (a de cima vence)."
             };
         }
 
@@ -743,6 +927,7 @@ namespace MacroTouch
 
         // Opened from the reaction's window (what is chosen goes back to it).
         internal bool ForReactionWindow { get { return _working != null; } }
+        internal bool MatchesPhoto(Flow before) { return ReactionPhoto.SameEdit(before, _flow, _editId); }
         internal string FromText { get { return _fromWanted ? _from.Text : ""; } }
 
         private Reaction EditingReaction()
@@ -764,24 +949,32 @@ namespace MacroTouch
             if (_flow == null || (_editId.Length == 0 && TargetFull(_flow))) return;
             StopPlaying();
             _mode = Mode.Cut;
+            _said = "";
+            _placeWords = PlaceWords();
+            _marks.MaxClicks = OneClick ? 1 : Flow.MaxClicks;
             _marks.AllowCut = true;
             _marks.AllowClicks = false;
+            _marks.FaintClicks = false;
             _marks.ShowCut = true;
             _marks.ForgetUndo();
             _marks.Reference = Rectangle.Empty;
             _marks.Set(Rectangle.Empty, null);
             _cutShot = -1;
             _cutFrame = null;
-            // Its place's number ("Passo 3", "Reação 4"), past any name another
-            // reaction of the flow already has (S1).
+            // Its place's number ("Reação 4"), past any name another reaction
+            // of the flow already has (S1).
             if (_name.Text.Length == 0 || _name.Text == _autoName)
-                _name.Text = _autoName = FlowsPage.NewReactionName(_flow, OnLine ? "Passo " : IsGlobal ? "Reação extra " : "Reação ", NewNumber());
+                _name.Text = _autoName = FlowsPage.NewReactionName(_flow, "Reação ", NewNumber());
             _savedSay = null;
             _verdictWarn = "Arraste na foto em volta do que só aparece nessa tela: um título, um aviso, um botão.";
             _frame.Cutting = true;
             ShowShot();
             ShowSide();
+            FocusPhotos();
         }
+
+        // The keyboard on the photos (← and →), not in the name.
+        private void FocusPhotos() { if (_btnFwd.CanSelect) ActiveControl = _btnFwd; }
 
         // "Escolher na gravação": the reaction's own cut and clicks, where it was cut.
         private void BeginEdit(Reaction r)
@@ -793,24 +986,28 @@ namespace MacroTouch
             _name.Text = string.IsNullOrEmpty(r.Name) ? FlowsPage.NewReactionName(_flow, "Reação ", at >= 0 ? at + 1 : NewNumber()) : r.Name;
             StartCut();
             var s = _rec.Shots[_shot];
-            if (r.Images.Count > 0)
+            if (r.Images.Count > 0 && !_more)
             {
                 var im = r.Images[_editImage > 0 && _editImage < r.Images.Count ? _editImage : 0];   // 3.5.2: the one it replaces
                 double kx = s.W / (double)Math.Max(1, im.RefW), ky = s.H / (double)Math.Max(1, im.RefH);
                 var cut = Rectangle.FromLTRB((int)Math.Round(im.X * kx), (int)Math.Round(im.Y * ky),
                                              (int)Math.Round((im.X + im.W) * kx), (int)Math.Round((im.Y + im.H) * ky));
-                var clicks = new List<Point>();
-                if (r.Act == "clicks" && r.ClickRefW > 0 && r.ClickRefH > 0)
-                    foreach (var c in r.Clicks)
-                        clicks.Add(new Point((int)Math.Round(c.X * s.W / (double)r.ClickRefW), (int)Math.Round(c.Y * s.H / (double)r.ClickRefH)));
-                _marks.Set(cut, clicks);
+                _marks.Set(cut, ReactionPhoto.PointsOn(r, new Size(s.W, s.H)));
                 _marks.ForgetUndo();
                 _marks.Reference = cut;   // a new cut leaves it dashed beside
+                // 3.6: only where it clicks, and this is the very photo it was
+                // cut from: straight to the clicks.
+                if (_points && r.Act == "clicks" && _editImage <= 0 && r.SourceRecording == _rec.Id && r.SourceMs >= 0 && _rec.ShotAt(r.SourceMs) == _shot)
+                {
+                    var frame = FramePixels();
+                    if (frame != null && CaptureSession.CutProblem(frame, _marks.Cut) == null) { _straight = true; ToClicks(); }
+                }
             }
         }
 
         private void MarksChanged()
         {
+            _said = "";
             if (_mode == Mode.Cut)
             {
                 InvalidateSearch();
@@ -885,7 +1082,7 @@ namespace MacroTouch
                     if (!CurrentSearch(gen, Mode.Cut)) return;
                     _counting = false;
                     _cutSearch = found;
-                    if (found == null || found.Cancelled) { _verdictWarn = "Não consegui contar nas fotos da gravação."; ShowSide(); return; }
+                    if (found == null || found.Cancelled) { _verdictWarn = "Não consegui contar nas fotos."; ShowSide(); return; }
                     int seconds = found.Seconds(0), total = _rec.Shots.Count;
                     _verdictWarn = RecordingSearch.NearlyAlways(seconds, total)
                         ? NearlyAlwaysText(total)
@@ -915,10 +1112,33 @@ namespace MacroTouch
         internal void Next()
         {
             if (!CanNext) return;
+            // The screen of the start and the one a stage comes after are only
+            // looked at, and another photo changes nothing else: saved here.
+            bool done = _teach == StartTarget || _stage || PhotoOnly;
+            if (!done) { ToClicks(); return; }
             _cutShot = _shot;
             _cutFrame = FramePixels();
             _cutRect = _marks.Cut;
             _mode = Mode.Clicks;
+            string act = _actNow;
+            if (!PhotoOnly) _actNow = "none";
+            if (Save() == null) return;
+            string said = _said;
+            _actNow = act;
+            BackToCut();
+            Say(said);   // not saved: said on the same screen
+        }
+
+        // From the photo and its cut to what the reaction does.
+        private void ToClicks()
+        {
+            _cutShot = _shot;
+            _cutFrame = FramePixels();
+            _cutRect = _marks.Cut;
+            InvalidateSearch();
+            _mode = Mode.Clicks;
+            _said = "";
+            if (ActFixed) _actNow = "clicks";
             _marks.AllowCut = false;
             ApplyAct();
             _marks.ClickInsideCut = false;
@@ -927,12 +1147,14 @@ namespace MacroTouch
             _frame.Cutting = false;
             ShowShot();
             ShowSide();
+            FocusPhotos();
         }
 
         private void BackToCut()
         {
             if (_mode != Mode.Clicks) return;
             _mode = Mode.Cut;
+            _said = "";
             if (_cutShot >= 0 && _cutShot != _shot) { _shot = _cutShot; }
             _marks.AllowCut = true;
             _marks.AllowClicks = false;
@@ -986,9 +1208,10 @@ namespace MacroTouch
         internal string SaveCaption { get { return _save.Caption; } }
         // 3.5.2: the reaction whose macro is recorded once the window closes.
         internal MacroForReaction RecordMacroFor { get; private set; }
-        internal IList<string> StepNames { get { return StepDots.Names; } }
+        internal IList<string> StepNames { get { return new[] { _stepPhoto.Title, _stepCut.Title, _stepName.Title }; } }
 
-        // Esc, Cancelar, Voltar: to the recording; from there, the window closes.
+        // Esc, Cancelar: to the photos of the round; from there, or when the
+        // page asked for this one reaction, the window closes.
         internal void Back()
         {
             if (_mode == Mode.Browse) { Close(); return; }
@@ -999,7 +1222,7 @@ namespace MacroTouch
             _marks.AllowClicks = false;
             _marks.Set(Rectangle.Empty, null);
             _marks.ForgetUndo();
-            if (_editId.Length > 0) { Close(); return; }
+            if (_editId.Length > 0 || (_guide && !BannerWanted)) { Close(); return; }
             ShowShot();
             ShowSide();
         }
@@ -1009,8 +1232,9 @@ namespace MacroTouch
         internal string Save()
         {
             if (_mode != Mode.Clicks || _cutFrame == null) return "nada para salvar";
+            bool photoOnly = PhotoOnly;   // 3.6: what it does stays as it is
             Flow f = null;
-            if (_actNow == "macro" && !_actRecordNew && _actFile.Length > 0)
+            if (!photoOnly && _actNow == "macro" && !_actRecordNew && _actFile.Length > 0)
             {
                 try { f = Flow.Load(_flowPath); }
                 catch (Exception ex) { Say("Não consegui ler o fluxo: " + ex.Message); return ex.Message; }
@@ -1018,18 +1242,22 @@ namespace MacroTouch
                 if (_actProblem != null) { ShowSide(); return _actProblem; }
             }
             // 3.5.1: what it does, complete (Salvar is off until it is).
-            if (!ActReady) { ShowSide(); return "ação incompleta"; }
+            if (!photoOnly && !ActReady) { ShowSide(); return "ação incompleta"; }
+            bool keepPhoto = _points && _working == null && EditingReaction() != null && EditingReaction().HasImage;
             string why;
-            var image = ReactionForm.ImageFrom(_cutFrame, _cutRect, out why);
-            if (image == null) { Say(why); return why; }
+            ReactionImage image = null;
+            if (!keepPhoto)
+            {
+                image = ReactionForm.ImageFrom(_cutFrame, _cutRect, out why);
+                if (image == null) { Say(why); return why; }
+            }
             if (_working != null)
             {
                 // Back to the reaction's window: nothing is written here.
                 var pick = new ReactionPick { Image = image, SourceRecording = _rec.Id, SourceMs = _rec.Shots[_cutShot].T, Photo = _cutFrame,
                                               ClickRefW = _cutFrame.Width, ClickRefH = _cutFrame.Height,
                                               Act = _actNow, Macro = _actNow == "macro" ? _actFile : "" };
-                if (_actNow == "clicks")
-                    foreach (var p in _marks.Clicks) pick.Clicks.Add(new ReactionClick { X = p.X, Y = p.Y, DelayAfterMs = 800 });
+                if (_actNow == "clicks") pick.Clicks = ReactionPhoto.ClicksAt(_working, _marks.Clicks);
                 Picked = pick;
                 Close();
                 return null;
@@ -1037,17 +1265,24 @@ namespace MacroTouch
             string name = Flow.Clean(_name.Text, 60);
             // 3.5.16 (S1): a new one is never saved without a name: its default,
             // unique in the flow (one edited keeps its own, below).
-            if (name.Length == 0 && _editId.Length == 0) name = FlowsPage.NewReactionName(_flow, OnLine ? "Passo " : IsGlobal ? "Reação extra " : "Reação ", NewNumber());
-            bool recordMacro = _actNow == "macro" && _actRecordNew;
+            if (name.Length == 0 && _editId.Length == 0) name = FlowsPage.NewReactionName(_flow, "Reação ", NewNumber());
+            bool recordMacro = !photoOnly && _actNow == "macro" && _actRecordNew;
             // A reaction made on a recording that stopped by itself keeps it:
             // it goes into the flow's place first (the reaction says where it came from).
-            if (Pending)
+            // Teaching only needs the crop. Replacing a previous recording
+            // is a separate, explicit choice in the interrupted-round banner.
+            if (Pending && _teach.Length == 0)
             {
-                string kept = KeepPending != null ? KeepPending() : "sem como guardar a gravação";
-                if (kept != null) { Say("Não consegui pôr esta gravação no fluxo: " + kept); return kept; }
+                string kept = KeepPending != null ? KeepPending() : "sem como guardar as fotos";
+                if (kept != null) { Say("Não consegui pôr estas fotos no fluxo: " + kept); return kept; }
                 _kept = true;
                 FillBanner();
                 f = null; // linking changed the flow on disk
+            }
+            if (_teach.Length > 0)
+            {
+                if (_teachScreen == null) { Say("Abra a recuperação outra vez para ensinar esta tela."); return "edição encerrada"; }
+                f = _flow;
             }
             try { if (f == null) f = Flow.Load(_flowPath); }
             catch (Exception ex) { Say("Não consegui ler o fluxo: " + ex.Message); return ex.Message; }
@@ -1058,6 +1293,11 @@ namespace MacroTouch
             {
                 r = f.FindReaction(_editId);
                 if (r == null) { Say("Essa reação não está mais no fluxo."); return "reação sumiu"; }
+                if (!MatchesPhoto(f) || _editImage >= r.Images.Count)
+                {
+                    Say(ReactionPhoto.Changed);
+                    return ReactionPhoto.Changed;
+                }
                 // An old one with no name, edited with the field emptied: a name of its own.
                 if (name.Length == 0 && string.IsNullOrWhiteSpace(r.Name)) name = FlowsPage.NewReactionName(f, "Reação ", f.NumberOf(r));
                 if (recordMacro)
@@ -1079,7 +1319,16 @@ namespace MacroTouch
                     Close();
                     return null;
                 }
-                one = FlowsPage.PutImage(r, image, _editImage);   // 3.5.2: of several, the one on show
+                if (_more)
+                {
+                    if (r.Images.Count >= Flow.MaxImagesPerReaction)
+                    {
+                        Say(_flow.DisplayNameOf(r) + " já tem " + Flow.MaxImagesPerReaction + " fotos, o máximo. Troque ou tire uma delas.");
+                        return "cheia";
+                    }
+                    r.Images.Add(image);
+                }
+                else if (!keepPhoto) one = FlowsPage.PutImage(r, image, _editImage);   // 3.5.2: of several, the one on show
                 r.ClearCheck();
             }
             else
@@ -1090,32 +1339,43 @@ namespace MacroTouch
                 {
                     if (!FlowsPage.SameRoute(_line, f.Line(true)))
                     {
-                        Say("O fim do fluxo mudou. Abra a gravação novamente e escolha onde criar a reação.");
+                        Say("O fluxo mudou. Abra as fotos de novo e escolha onde criar a reação.");
                         return "linha alterada";
                     }
                     string lineWhy = FlowsPage.CannotAddAtLineEnd(f);
                     if (lineWhy != null) { Say(lineWhy); return "cheio"; }
-                    if (!f.AddAtLineEnd(r)) { Say("A linha do fluxo não tem mais fim (ela mudou na página)."); return "linha sem fim"; }
+                    if (!f.AddAtLineEnd(r)) { Say("O caminho do fluxo não tem mais um fim só (ele mudou na página)."); return "linha sem fim"; }
+                }
+                else if (IsAfter)
+                {
+                    string afterWhy = FlowsPage.PutAfter(f, _after, r);
+                    if (afterWhy != null) { Say(afterWhy); return "caminho alterado"; }
                 }
                 else
                 {
                     // 3.5: into the branch chosen on the page (the main's list when none).
                     var list = TargetList(f);
-                    if (list == null) { Say("A ramificação escolhida na página não está mais no fluxo."); return "ramificação sumiu"; }
+                    if (list == null) { Say("A etapa escolhida na página não está mais no fluxo."); return "etapa sumiu"; }
                     if (TargetFull(f)) { Say(FullText()); return "cheio"; }
                     if (IsGlobal) { r.Everywhere = true; list.Add(r); }   // 3.5.6: a reaction extra, in the whole flow
-                    else f.AddBeside(PlaceNode, r);   // 3.5.6: beside a step, the line keeps its end
+                    else if (_teach.Length == 0) f.AddBeside(PlaceNode, r);
                 }
             }
-            if (name.Length > 0) r.Name = name;
+            if (!keepPhoto && name.Length > 0) r.Name = name;
+            if (_teach == StartTarget) { r.Then = "back"; r.BackTo = ""; }
             // 3.5.1: what it does, as chosen in the step (the clicks only when it clicks).
-            if (_actNow == "clicks")
+            if (photoOnly) { }
+            else if (_actNow == "clicks")
             {
+                r.Clicks = ReactionPhoto.ClicksAt(r, _marks.Clicks);
                 r.Act = "clicks";
-                r.Clicks = new List<ReactionClick>();
-                foreach (var p in _marks.Clicks) r.Clicks.Add(new ReactionClick { X = p.X, Y = p.Y, DelayAfterMs = 800 });
                 r.ClickRefW = _cutFrame.Width;
                 r.ClickRefH = _cutFrame.Height;
+                if (keepPhoto)
+                {
+                    why = ReactionPhoto.PointsProblem(r, _editImage, FlowPreviewSession.ResolveLocalMacro(f.Main));
+                    if (why != null) { Say(why); return why; }
+                }
             }
             else
             {
@@ -1123,10 +1383,17 @@ namespace MacroTouch
                 if (_actNow == "macro") r.Macro = recordMacro ? "" : _actFile;   // 3.5.2: its macro comes next
                 r.Clicks = new List<ReactionClick>();
             }
-            if (!one || _editImage == 0)   // the recording's photo is the first picture's
+            if (!Pending && !_more && !keepPhoto && (!one || _editImage == 0))   // the recording's photo is the first picture's
             {
                 r.SourceRecording = _rec.Id;
                 r.SourceMs = _rec.Shots[_cutShot].T;
+            }
+            if (_teach.Length > 0)
+            {
+                string refused = _teachScreen(r);
+                if (refused != null) { Say(refused); return refused; }
+                Close();
+                return null;
             }
             try { FlowLibrary.SaveOver(f, _flowPath); }
             catch (Exception ex) { Say("Não consegui salvar o fluxo: " + ex.Message); return ex.Message; }
@@ -1137,17 +1404,16 @@ namespace MacroTouch
                 ReactionId = r.Id, NewReaction = true, Expected = FlowRecordTarget.ReactionBinding(f, r)
             };
             // 3.5.5: a new one (not one cut again, nor one whose macro is
-            // recorded next): the window stays, for the next step.
-            if (_editId.Length > 0 || recordMacro) { Close(); return null; }
+            // recorded next): the window stays, for the next step. 3.6: unless
+            // the page asked for this one: it goes back there, chosen.
+            if (_editId.Length > 0 || recordMacro || _guide) { Close(); return null; }
             SavedCount++;
             // A saved reaction is already on disk. The exit now completes this
             // visit; it must not read like Cancelar or discarding the work.
             _close.Caption = "Concluir";
             _close.Icon = Icons.Check;
             _close.Role = ButtonRole.Success;
-            int step = f.Line(true).NumberOf(r);
-            AfterNewSaved(f, step > 0 ? "Passo " + step + " salvo" + (name.Length > 0 && name != "Passo " + step ? " (" + name + ")" : "")
-                           : (r.Everywhere ? "Reação extra salva" : "Reação salva") + (name.Length > 0 ? " (" + name + ")" : ""));
+            AfterNewSaved(f, "Reação salva" + (name.Length > 0 ? " (" + name + ")" : ""));
             return null;
         }
 
@@ -1173,24 +1439,25 @@ namespace MacroTouch
             try { _actNow = "clicks"; _act.SelectedIndex = 0; _actRecordNew = false; }
             finally { _actSyncing = false; }
             _strip.Pins = Pins();
+            if (_place == AfterTarget && FlowsPage.OpenEnded(f.FindReaction(SavedReactionId))) _after = SavedReactionId;   // the next one, after this one
             FillTargets();
             bool more = !TargetFull(f);
             // 3.5.6: said in a box with the way on and the way back to the flow.
             _savedSay = what;
             _saved.Head = what;
             _saved.Body = !more ? FullText() + " Conclua para voltar ao fluxo."
-                        : OnLine ? "Ande na tira até a tela do passo " + NewNumber() + " e crie-o, ou conclua."
+                        : OnLine ? "Ande na tira até a próxima tela e crie outra, ou conclua."
                         : "Ande na tira até outra tela e crie mais uma, ou conclua.";
-            _saved.MoreCaption = OnLine ? "Criar o passo " + NewNumber() : "Criar outra";
+            _saved.MoreCaption = "Criar outra";
             _saved.ShowMore = more;
             ShowShot();
             ShowSide();
         }
 
-        private void Say(string text) { _note.Text = text ?? ""; LayoutSide(); }
+        private void Say(string text) { _said = text ?? ""; ShowSide(); }
 
         // The branch chosen on the page is no longer in the flow.
-        private bool TargetGone { get { return _place == null || (!OnLine && !IsGlobal && !string.IsNullOrEmpty(PlaceNode) && (_flow == null || _flow.FindNode(PlaceNode) == null)); } }
+        private bool TargetGone { get { return _place == null || (IsAfter && !FlowsPage.OpenEnded(_flow == null ? null : _flow.FindReaction(_after))) || (!OnLine && !IsGlobal && !string.IsNullOrEmpty(PlaceNode) && (_flow == null || _flow.FindNode(PlaceNode) == null)); } }
 
         // Why no other reaction fits where the new ones go.
         private string FullText()
@@ -1198,11 +1465,12 @@ namespace MacroTouch
             if (_place == null) return "O destino mudou. Escolha onde criar a reação.";
             if (OnLine) return FlowsPage.CannotAddAtLineEnd(_flow) ?? "";   // 3.5.5
             if (IsGlobal) return FlowsPage.CannotAddGlobal(_flow) ?? "";   // 3.5.6
+            if (IsAfter) return FlowsPage.CannotFollow(_flow, _after) ?? "";   // 3.6
             if (FlowsPage.TotalFull(_flow)) return "O fluxo já tem " + Flow.MaxAllReactions + " reações, o máximo de um fluxo.";
-            if (string.IsNullOrEmpty(PlaceNode)) return "O fluxo já tem " + Flow.MaxReactions + " reações no principal, o máximo.";
+            if (string.IsNullOrEmpty(PlaceNode)) return "O fluxo já tem " + Flow.MaxReactions + " reações na etapa 1, o máximo.";
             var n = _flow == null ? null : _flow.FindNode(PlaceNode);
-            if (n == null) return "Essa ramificação não está mais no fluxo. Escolha onde criar a reação.";
-            return "O " + FlowsPage.NodeName(n) + " já tem " + Flow.MaxReactions + " reações, contando as que valem no fluxo todo: o máximo.";
+            if (n == null) return "Essa etapa não está mais no fluxo. Escolha onde criar a reação.";
+            return FlowsPage.NodeSaid(n) + " já tem " + Flow.MaxReactions + " reações, contando as que valem em qualquer etapa: o máximo.";
         }
 
         // 3.5: whether two reactions are looked for at the same time (the same
@@ -1235,7 +1503,7 @@ namespace MacroTouch
         // 3.5.16 (S1): a reaction of the file as the map says it (an old unnamed one too).
         private string ShownName(Reaction r) { return _flow != null ? _flow.DisplayNameOf(r) : r.Name ?? ""; }
 
-        // ---- "Testar as reações na gravação" -------------------------------------------
+        // ---- "Testar as reações nestas fotos" -------------------------------------------
 
         internal void StartTest()
         {
@@ -1306,8 +1574,8 @@ namespace MacroTouch
                 s.Range(i, out low, out high);
                 var parts = new List<string>();
                 bool unsearchable = s.NeverSearchable(i);
-                parts.Add(unsearchable ? "não dá para procurar nesta gravação: a imagem foi recortada numa janela de outra forma"
-                        : acts.Count == 0 ? "não apareceu na gravação"
+                parts.Add(unsearchable ? "não dá para procurar nestas fotos: a imagem foi recortada numa janela de outra forma"
+                        : acts.Count == 0 ? "não apareceu nas fotos"
                         : "agiria " + (acts.Count == 1 ? "1 vez" : acts.Count + " vezes") + " (" + (low == high ? high + "%" : low + "% a " + high + "%") + ")");
                 if (near.Count > 0)
                 {
@@ -1327,7 +1595,7 @@ namespace MacroTouch
                     conflict = true;
                     bool upperWins = !(r.Everywhere && !_tested[j].Everywhere);
                     parts.Add("aparece junto com " + TestName(_tested[j]) + " em " + (both == 1 ? "1 foto" : both + " fotos") +
-                              (upperWins ? "; a de cima vence" : "; esta vence: as que valem no fluxo todo são olhadas antes"));
+                              (upperWins ? "; a de cima vence" : "; esta vence: as que valem em qualquer etapa são olhadas antes"));
                 }
                 // Almost acting, or seen with another: to check, even when it never acted.
                 string status = unsearchable ? "não dá" : near.Count > 0 || conflict ? "confira" : acts.Count == 0 ? "não apareceu" : "certo";
@@ -1362,6 +1630,8 @@ namespace MacroTouch
 
         // ---- the side ----------------------------------------------------------------------
 
+        private bool _wasMaking;
+
         private void ShowSide()
         {
             bool browse = _mode == Mode.Browse, cut = _mode == Mode.Cut, clicks = _mode == Mode.Clicks, test = _mode == Mode.Test;
@@ -1370,124 +1640,150 @@ namespace MacroTouch
             _saved.Visible = saved;
             _create.Visible = browse && !saved;
             _test.Visible = browse;
-            // How it ended, when it stopped by itself (it has its own "Gravar outra rodada").
+            // How it ended, when it stopped by itself (it has its own "Fotografar outra rodada").
             _banner.Visible = BannerWanted;
             _again.Visible = AgainShown;
             _close.Visible = browse && !saved;
-            _steps.Visible = cut || clicks;
-            // From the reaction's window the name is that window's: not asked here.
-            _nameCap.Visible = cut && _working == null;
-            _name.Visible = cut && _working == null;
-            var edited = cut || clicks ? EditingReaction() : null;
-            _fromWanted = edited != null;
+            var edited = Making ? EditingReaction() : null;
+            // 3.6: one question at a time: the photo and its cut, then what it does.
+            _ask.Visible = _askNote.Visible = _stripCap.Visible = Making;
+            if (Making) Ask();
+            _stepPhoto.Visible = _stepCut.Visible = cut;
+            // Only a new one is named here.
+            _nameOn = cut && edited == null;
+            _stepName.Visible = _name.Visible = _nameOn;
+            _btnPlay.Visible = !Making;
+            _hint.Text = !Making ? "clique na tira para ir a qualquer ponto · ← e → andam uma foto"
+                       : _rec.Moments.Count > 0 ? "▲ onde a tela mudou muito" : "";
+            _strip.PlainFoot = Making;
+            _frame.Plain = Making;
+            string about = Making ? "" : Subtitle();
+            if (Bar.Subtitle != about) { Bar.Subtitle = about; Bar.Invalidate(); }
+            _fromWanted = edited != null && _working != null;
             _from.Visible = _fromWanted;
-            if (edited != null)
-                _from.Text = "Imagem da " + (_flow != null ? _flow.DisplayNameOf(edited) : edited.Name) + ". " +
-                             (_working != null ? "Cancelar volta para ela sem mudar nada." : "Salvar troca a imagem dela; Cancelar não muda nada.");
-            _verdict.Visible = cut || clicks || (test && _counting);
-            _undo.Visible = cut || clicks;
+            if (_fromWanted)
+                _from.Text = "Imagem da " + (_flow != null ? _flow.DisplayNameOf(edited) : edited.Name) + ". Cancelar volta para ela sem mudar nada.";
+            _undoOn = Making && _marks.CanUndo;
+            _undo.Visible = _undoOn;
             // Cancelar in every step of making a reaction: from the clicks the
             // only way out was Salvar (or back to the cut, to find it there).
-            _cancel.Visible = cut || clicks;
+            _cancel.Visible = Making;
             _next.Visible = cut;
-            _backCut.Visible = clicks;
+            _liveOn = cut && !Pending && (edited == null ? _guide : _more);
+            _live.Visible = _liveOn;
+            _backCut.Visible = clicks && !_straight;
             _save.Visible = clicks;
-            _actCap.Visible = _act.Visible = clicks;
-            _actMacro.Visible = clicks && _actNow == "macro";
+            _actOn = clicks && !ActFixed;
+            _act.Visible = _actOn;
+            _actListOn = _actOn && _actNow == "macro";
+            _actMacro.Visible = _actListOn;
             _save.Enabled = !clicks || ActReady;
             if (_working == null) _save.Caption = clicks && _actNow == "macro" && _actRecordNew ? "Salvar e gravar o macro" : "Salvar";   // 3.5.2
             _results.Visible = test && !_counting;
             _toBrowse.Visible = test;
-            _undo.Enabled = _marks.CanUndo;
             _frame.Hits = test ? HitsAt(_shot) : null;
             _strip.ShowLanes = test && _testSearch != null;
             if (browse)
             {
-                _head.Text = "MOMENTOS EM QUE A TELA MUDOU MUITO";
+                _head.Text = "Momentos em que a tela mudou muito";
                 bool full = _flow != null && _editId.Length == 0 && TargetFull(_flow);
                 // 3.5.2: here the photo is only chosen (the cut comes after).
                 // 3.5.5: the line's next step says its number.
-                _create.Caption = OnLine ? "Criar o passo " + NewNumber() + " com esta tela" : "Criar reação com esta tela";
+                _create.Caption = _teach.Length > 0 ? "Usar esta tela" : "Criar reação com esta tela";
                 _say.Text = _flow == null || full || saved ? "" : "Escolha a foto na tira e aperte " + _create.Caption + ": o recorte vem depois.";
                 _create.Enabled = _flow != null && !full;
                 _test.Enabled = ReadyReactions() > 0;
                 // 3.5.6: where it goes is said by the places (with what each means).
-                _note.Text = _flow == null ? "O fluxo desta gravação não pôde ser lido: dá para olhar, não para criar reações."
-                           : full ? FullText() + (OnLine || IsGlobal || TargetGone ? "" : " Apague uma na página do fluxo para criar outra.")
-                           : _rec.Moments.Count == 0 ? "Nenhum momento: a tela não mudou de repente nesta gravação. Ande pela tira."
+                _note.Text = _flow == null ? "O fluxo destas fotos não pôde ser lido: dá para olhar, não para criar reações."
+                           : full ? FullText() + (OnLine || IsGlobal || IsAfter || TargetGone ? "" : " Apague uma na página do fluxo para criar outra.")
+                           : _rec.Moments.Count == 0 ? "Nenhum momento: a tela não mudou de repente nestas fotos. Ande pela tira."
                            : "O app só marca onde a tela mudou de repente de uma foto para a seguinte. O que aconteceu ali, você vê na foto.";
             }
             else if (cut)
             {
-                _steps.At = 0;
-                _head.Text = "";
-                _say.Text = "Arraste na foto em volta do que só aparece nessa tela.";
+                _head.Text = _say.Text = "";   // the steps say it
+                bool marked = !_marks.Cut.IsEmpty;
                 if (_counting) _verdict.Set(VerdictBox.Kind.Wait, "Contando em quantas fotos ele aparece" + (_total > 0 ? ": " + _done + " de " + _total + "..." : "..."));
                 else if (_verdictWarn == null && _cutSearch != null)
                 {
-                    var cutNow = _marks.Cut;
-                    int seconds = _cutSearch.Seconds(0);
-                    _verdict.Set(VerdictBox.Kind.Ok, "Recorte " + cutNow.Width + " × " + cutNow.Height + ". Aparece em " + seconds + " das " + _rec.Shots.Count +
-                                 " fotos: " + _cutSearch.SpansText(0, 3) + ". É o que a reação vai procurar na tela do jogo.");
+                    // Few photos tell little (NearlyAlways asks for 20): in all of
+                    // them, it is said, and left to the person.
+                    int seen = _cutSearch.Seconds(0), shots = _rec.Shots.Count;
+                    bool all = seen >= shots && shots > 1;
+                    _verdict.Set(all ? VerdictBox.Kind.Hint : VerdictBox.Kind.Ok, "Aparece em " + seen + " das " + shots + " fotos: " +
+                                 (all ? "confira se é só dessa tela." : _cutSearch.SpansText(0, 3) + "."));
                 }
                 else if (string.IsNullOrEmpty(_verdictWarn)) _verdict.Set(VerdictBox.Kind.Wait, "Solte o mouse para eu contar em quantas fotos ele aparece.");
-                else _verdict.Set(_marks.Cut.IsEmpty ? VerdictBox.Kind.Hint : VerdictBox.Kind.Warn, _verdictWarn);
-                _next.Enabled = CanNext;
-                var editing = EditingReaction();
-                _note.Text = editing != null && editing.Images.Count > 1
-                    ? "A imagem nova toma o lugar das " + editing.Images.Count + " imagens de " + editing.Name + "."
-                    : "Pode andar na tira para outra foto antes de recortar: o recorte vale para a foto que está na tela.";
+                else _verdict.Set(marked ? VerdictBox.Kind.Warn : VerdictBox.Kind.Hint, _verdictWarn);
+                _verdictOn = marked || _marks.Pressed;
+                bool ready = CanNext;
+                _next.Enabled = ready;
+                _next.Caption = _points ? "Marcar o clique" : _stage ? "Usar e escolher o macro" : edited != null ? "Usar esta foto" : "Usar esta tela";
+                _stepPhoto.State = marked ? GuideStep.Done : GuideStep.Now;
+                _stepCut.State = ready ? GuideStep.Done : marked ? GuideStep.Now : GuideStep.Later;
+                _stepName.State = ready ? GuideStep.Now : GuideStep.Later;
+                _note.Text = _said;
             }
             else if (clicks)
             {
                 // 3.5.1: the reaction's Ação, as on its card.
-                _steps.At = 1;
-                string name = Flow.Clean(_name.Text, 60);
-                string when = name.Length == 0 ? "essa tela" : name;
-                _head.Text = name.ToUpperInvariant();
+                _head.Text = "";
+                _verdictOn = true;
                 if (_actNow == "macro")
                 {
                     var m = ChosenActMacro();
-                    _say.Text = "Escolha o macro que a reação roda quando " + when + " aparecer.";
+                    _say.Text = "";
                     // 3.5.2: its macro recorded next, and what stays if that is given up.
                     if (_actRecordNew)
                         _verdict.Set(VerdictBox.Kind.Ok, _editId.Length > 0
                             ? "Ao salvar, o app vai ao Controle gravar o macro novo. A reação só muda quando ele estiver gravado: se você desistir, ela fica como estava."
                             : "Ao salvar, a reação entra no fluxo e o app vai ao Controle gravar o macro dela. Se você desistir, ela fica sem macro.");
                     else if (_actProblem != null) _verdict.Set(VerdictBox.Kind.Warn, _actProblem);
-                    else if (m != null) _verdict.Set(VerdictBox.Kind.Ok, "Quando " + when + " aparecer, a reação roda o " + m.Name + ".");
+                    else if (m != null) _verdict.Set(VerdictBox.Kind.Ok, "Roda o " + m.Name + " uma vez, quando ela aparecer.");
                     else if (_actMacros.Count == 0) _verdict.Set(VerdictBox.Kind.Warn, _actRecordOffered
-                        ? "Não há na Biblioteca um macro do mesmo tipo do principal: escolha Gravar um macro novo, na lista."
-                        : "Não há na Biblioteca um macro do mesmo tipo do principal. Escolha outra ação, ou grave um macro pelo cartão da reação depois de salvar.");
+                        ? "Não há na Biblioteca um macro que sirva neste fluxo: escolha Gravar um macro novo, na lista."
+                        : "Não há na Biblioteca um macro que sirva neste fluxo. Escolha outra ação, ou grave um macro pelo painel da reação depois de salvar.");
                     else _verdict.Set(VerdictBox.Kind.Hint, "Nenhum macro escolhido ainda.");
                 }
                 else if (_actNow == "none")
                 {
-                    _say.Text = "A reação não clica. Quando " + when + " aparecer, o Depois decide se fica nesta caixa, passa para outra ou para o fluxo.";
-                    _verdict.Set(VerdictBox.Kind.Ok, "Nada é clicado.");
+                    _say.Text = "";
+                    _verdict.Set(VerdictBox.Kind.Ok, "Nada é clicado. No fluxo, você escolhe o que vem depois dela: ficar na etapa, avançar, voltar ou terminar.");
                 }
                 else
                 {
-                    _say.Text = "Clique na foto onde o fluxo deve clicar quando " + when + " aparecer, na ordem.";
+                    _say.Text = "Clique na foto onde ele deve clicar.";
                     int n = _marks.Clicks.Count;
                     bool sameSize = _cutFrame != null && _frame.PhotoSize == _cutFrame.Size;
                     if (!sameSize) _verdict.Set(VerdictBox.Kind.Warn, "Esta foto tem outro tamanho (a janela mudou): marque os cliques numa foto do tamanho da do recorte.");
-                    else if (n == 0) _verdict.Set(VerdictBox.Kind.Hint, "Nenhum clique ainda: clique na foto onde o fluxo deve clicar. Para não clicar, escolha Só olhar.");
-                    else _verdict.Set(VerdictBox.Kind.Ok, (n == 1 ? "1 clique marcado" : n + " cliques marcados") +
-                                      ". O botão pode aparecer umas fotos depois: ande na tira e marque nele.");
+                    else if (n == 0) _verdict.Set(VerdictBox.Kind.Hint, "Nenhum clique ainda." + (_shot == _cutShot ? " O botão pode aparecer umas fotos depois: ande na tira." : "") +
+                                                  (_actOn ? " Para não clicar, escolha Só olhar." : ""));
+                    else
+                    {
+                        bool top = n >= _marks.MaxClicks;
+                        _verdict.Set(VerdictBox.Kind.Ok, (n == 1 ? "1 clique marcado" : n + " cliques marcados" + (top ? ", o máximo" : "")) +
+                                     ". Arraste o número para ajustar" + (top ? "." : ", ou clique em outro ponto para mais um."));
+                    }
                 }
-                _note.Text = "";
+                _note.Text = _said;
             }
             else
             {
-                _head.Text = "TESTAR AS REAÇÕES NA GRAVAÇÃO";
+                _head.Text = "Testar as reações nestas fotos";
                 _say.Text = "";
                 if (_counting) _verdict.Set(VerdictBox.Kind.Wait, "Procurando cada reação nas fotos: " + _done + " de " + _total + "...");
                 _note.Text = _counting ? ""
-                           : _testSearch == null ? "Não consegui procurar as reações nas fotos da gravação."
+                           : _testSearch == null ? "Não consegui procurar as reações nestas fotos."
                            : PassedText(_rec.Shots.Count);
             }
-            LayoutSide();
+            if (!Making) _verdictOn = test && _counting;
+            else if (_said.Length > 0) { _verdict.Set(VerdictBox.Kind.Warn, _said); _verdictOn = true; }
+            _verdict.Visible = _verdictOn;
+            if (_wasMaking == Making) { LayoutSide(); return; }
+            // The question over the photo comes and goes with it.
+            _wasMaking = Making;
+            ShowShot();
+            LayoutAll();
         }
 
         // ---- layout ---------------------------------------------------------------------------
@@ -1504,15 +1800,19 @@ namespace MacroTouch
             int pad = Px(14), W = ClientSize.Width, H = ClientSize.Height;
             int top = Bar.Bottom + pad;
             int sideW = Px(260);
+            if (Making) { LayoutPhoto(pad, top, W - pad * 2 - Px(18) - sideW, H - pad); LayoutSide(); return; }
             int timeH = Px(30) + Px(8) + Px(46) + Px(4) + Px(14) + Px(2) + Px(30);
             int frameW = W - pad * 3 - sideW;
             int frameH = H - top - pad - timeH - Px(10);
             _frame.Bounds = new Rectangle(pad, top, Math.Max(Px(200), frameW), Math.Max(Px(120), frameH));
+            _sideX = _frame.Right + pad;
+            _sideY = _frame.Top;
             int ty = _frame.Bottom + Px(10);
             int b = Px(30);
             _btnPlay.Bounds = new Rectangle(pad, ty, b, b);
             _btnBack.Bounds = new Rectangle(_btnPlay.Right + Px(6), ty, b, b);
             _btnFwd.Bounds = new Rectangle(_btnBack.Right + Px(6), ty, b, b);
+            _time.TextAlign = ContentAlignment.MiddleLeft;
             _time.Bounds = new Rectangle(_btnFwd.Right + Px(10), ty, Px(96), b);
             int hintW = Draw.MeasureText(_hint.Text, _hint.Font, 0f).Width + Px(4);
             _hint.Bounds = new Rectangle(_frame.Right - hintW, ty, hintW, b);
@@ -1520,6 +1820,47 @@ namespace MacroTouch
             _strip.Bounds = new Rectangle(pad, ty + b + Px(8), _frame.Width, Px(46) + Px(4) + Px(14) + Px(2) + Px(30));
             _strip.StripHeight = Px(46);
             LayoutSide();
+        }
+        private int _sideX, _sideY;   // where the side begins
+
+        // 3.6: while one is made: the question, the photo at its own shape,
+        // and the round's photos in a row under it.
+        private void LayoutPhoto(int pad, int top, int room, int bottom)
+        {
+            int wide = ClientSize.Width - pad * 2;
+            _ask.Bounds = new Rectangle(pad, top - Px(2), wide, Px(23));
+            _askNote.Bounds = new Rectangle(pad, _ask.Bottom, wide, Px(19));
+            top = _askNote.Bottom + Px(10);
+            bool marks = _rec.Moments.Count > 0;
+            int row = Px(28), strip = Px(46) + (marks ? Px(14) : 0);
+            int tall = Math.Max(Px(120), bottom - top - Px(8) - row - Px(6) - strip);
+            room = Math.Max(Px(200), room);
+            var s = _frame.PhotoSize;
+            int fw = room, fh = tall;
+            if (s.Width > 0 && s.Height > 0)
+            {
+                double k = Math.Min(room / (double)s.Width, tall / (double)s.Height);
+                fw = Math.Max(1, (int)Math.Round(s.Width * k));
+                fh = Math.Max(1, (int)Math.Round(s.Height * k));
+            }
+            _frame.Bounds = new Rectangle(pad + (room - fw) / 2, top, fw, fh);
+            _sideX = pad + room + Px(18);
+            _sideY = top;
+            // The row right under the photo, whatever its shape.
+            int y = top + fh + Px(8), right = pad + room, sq = Px(28);
+            _btnFwd.Bounds = new Rectangle(right - sq, y, sq, row);
+            _btnBack.Bounds = new Rectangle(_btnFwd.Left - Px(4) - sq, y, sq, row);
+            // As wide as the last photo's words: nothing moves while one walks them.
+            int tw = Draw.MeasureText(ShotWords(_rec.Shots.Count - 1), _time.Font, 0f).Width + Px(10);
+            _time.TextAlign = ContentAlignment.MiddleRight;
+            _time.Bounds = new Rectangle(_btnBack.Left - Px(8) - tw, y, tw, row);
+            int cw = Draw.MeasureText(_stripCap.Text, _stripCap.Font, 0f).Width + Px(4);
+            _stripCap.Bounds = new Rectangle(pad, y, cw, row);
+            int hw = Draw.MeasureText(_hint.Text, _hint.Font, 0f).Width + Px(4);
+            _hint.Bounds = new Rectangle(_stripCap.Right + Px(14), y, hw, row);
+            _hint.Visible = _hint.Text.Length > 0 && _hint.Right + Px(10) < _time.Left;
+            _strip.StripHeight = Px(46);
+            _strip.Bounds = new Rectangle(pad, y + row + Px(6), room, strip);
         }
 
         private void LayoutSide() { LayoutSide(false, false); }
@@ -1531,9 +1872,11 @@ namespace MacroTouch
         {
             if (!_built) return;
             int pad = Px(14), W = ClientSize.Width, H = ClientSize.Height;
-            int x = _frame.Right + pad, w = W - pad - x;
-            int y = _frame.Top, bottom = H - pad;
+            int x = _sideX, w = W - pad - x;
+            int y = _sideY, bottom = H - pad;
             int gap = Px(10);
+            _targetCap.Visible = _places.Visible = TargetsShown && !noTarget;
+            if (Making) { LayoutMaking(x, y, w, bottom); return; }
             if (BannerWanted)
             {
                 int h = _banner.HeightFor(w);
@@ -1546,10 +1889,7 @@ namespace MacroTouch
                 _saved.Bounds = new Rectangle(x, y, w, sh);
                 y += sh + gap;
             }
-            if (_fromWanted) { int fh = _from.HeightFor(w); _from.Bounds = new Rectangle(x, y, w, fh); y += fh + gap; }
-            if (_steps.Visible) { _steps.Bounds = new Rectangle(x, y, w, Px(22)); y += Px(22) + gap; }
             bool targets = TargetsShown && !noTarget;
-            _targetCap.Visible = _places.Visible = targets;
             if (targets)
             {
                 _targetCap.Bounds = new Rectangle(x, y, w, Px(16));
@@ -1560,26 +1900,6 @@ namespace MacroTouch
             }
             if (_head.Text.Length > 0) { _head.Bounds = new Rectangle(x, y, w, Px(16)); y += Px(16) + Px(6); _head.Visible = true; }
             else _head.Visible = false;
-            // 3.5.1: the Ação, and its macro when it runs one.
-            if (_act.Visible)
-            {
-                _actCap.Bounds = new Rectangle(x, y, w, Px(16));
-                y += Px(18);
-                _act.Bounds = new Rectangle(x, y, w, Px(32));   // 3.5.2: the list's width (Fill: no empty band)
-                y += Px(32) + gap;
-                if (_actMacro.Visible)
-                {
-                    _actMacro.Bounds = new Rectangle(x, y, w, Px(32));
-                    y += Px(32) + gap;
-                }
-            }
-            if (_nameCap.Visible)
-            {
-                _nameCap.Bounds = new Rectangle(x, y, w, Px(16));
-                y += Px(18);
-                _name.Bounds = new Rectangle(x, y, w, Px(30));
-                y += Px(30) + gap;
-            }
             if (_say.Text.Length > 0 && !noSay)
             {
                 int h = Draw.MeasureWrappedHeight(_say.Text, _say.Font, w) + Px(2);
@@ -1588,7 +1908,7 @@ namespace MacroTouch
                 y += h + gap;
             }
             else _say.Visible = false;
-            if (_verdict.Visible)
+            if (_verdictOn)
             {
                 _verdict.Width = w;
                 int h = _verdict.HeightFor(w);
@@ -1607,7 +1927,7 @@ namespace MacroTouch
             }
             else if (_mode == Mode.Browse)
             {
-                // The way out at the very bottom; "Gravar outra rodada" beside it
+                // The way out at the very bottom; "Fotografar outra rodada" beside it
                 // when both fit, above it when not.
                 int half = (w - Px(6)) / 2;
                 bool pair = AgainShown && _again.MinimumWidthForCaption <= half && _close.MinimumWidthForCaption <= half;
@@ -1627,35 +1947,12 @@ namespace MacroTouch
                 _create.Bounds = new Rectangle(x, by - bh - Px(6), w, bh);
                 by = _create.Top;
             }
-            else if (_mode == Mode.Cut)
-            {
-                int half = (w - Px(6)) / 2;
-                _cancel.Bounds = new Rectangle(x, by, half, bh);
-                _next.Bounds = new Rectangle(x + w - half, by, half, bh);
-                by -= bh + Px(6);
-                _undo.Bounds = new Rectangle(x, by, Math.Min(_undo.WidthForIconAndCaption, w), bh);
-            }
-            else if (_mode == Mode.Clicks)
-            {
-                int half = (w - Px(6)) / 2, backW = _backCut.WidthForIconAndCaption, undoW = _undo.WidthForIconAndCaption;
-                // 3.5.2: Salvar grows for "Salvar e gravar o macro", never taking
-                // Cancelar below its own words.
-                int saveW = Math.Min(w - Px(6) - _cancel.WidthForIconAndCaption, Math.Max(half, _save.WidthForIconAndCaption));
-                _cancel.Bounds = new Rectangle(x, by, w - Px(6) - saveW, bh);
-                _save.Bounds = new Rectangle(x + w - saveW, by, saveW, bh);
-                by -= bh + Px(6);
-                _undo.Bounds = new Rectangle(x, by, Math.Min(undoW, w / 2 - Px(3)), bh);
-                _backCut.Bounds = new Rectangle(x + w - Math.Min(backW, w / 2 - Px(3)), by, Math.Min(backW, w / 2 - Px(3)), bh);
-            }
             else
             {
                 _toBrowse.Bounds = new Rectangle(x, by, w, bh);
             }
-            // Tab as the side reads (3.3.3): from the cut, Cancelar came before
-            // Recorte; the name first, then the row above, then the one below.
-            int tab = 90;
-            foreach (Control c in new Control[] { _saved, _places, _name, _act, _actMacro, _create, _test, _again, _close, _undo, _backCut, _cancel, _next, _save, _toBrowse }) c.TabIndex = tab++;
-            int listBottom = (_mode == Mode.Browse ? by : _mode == Mode.Test ? _toBrowse.Top : by) - gap;
+            Tabs();
+            int listBottom = (_mode == Mode.Browse ? by : _toBrowse.Top) - gap;
             if (_note.Text.Length > 0)
             {
                 int h = Math.Min(Draw.MeasureWrappedHeight(_note.Text, _note.Font, w) + Px(2), Math.Max(Px(16), listBottom - y));
@@ -1682,6 +1979,107 @@ namespace MacroTouch
             Invalidate(true);
         }
 
+        // Tab as the side reads (3.3.3): what is asked, from the top, then the
+        // way on and the quieter ones under it.
+        private void Tabs()
+        {
+            int tab = 90;
+            foreach (Control c in new Control[] { _saved, _places, _act, _actMacro, _undo, _name, _create, _test, _again, _close, _next, _save, _live, _backCut, _cancel, _toBrowse }) c.TabIndex = tab++;
+        }
+
+        // 3.6: the side while one is made: the numbered steps, or what it does,
+        // from the top; at the foot one way on, and the others under it.
+        private void LayoutMaking(int x, int y, int w, int bottom)
+        {
+            int gap = Px(14), near = Px(8), inner = Px(GuideStep.Indent), top = y;
+            _head.Visible = _note.Visible = false;   // (what could not be done is in the box)
+            // The foot, from the bottom up.
+            int by = bottom, bh = Px(32);
+            if (_mode == Mode.Clicks && !_straight)
+            {
+                int half = (w - Px(6)) / 2;
+                by -= bh;
+                _backCut.Bounds = new Rectangle(x, by, half, bh);
+                _cancel.Bounds = new Rectangle(x + w - half, by, half, bh);
+            }
+            else { by -= bh; _cancel.Bounds = new Rectangle(x, by, w, bh); }
+            by -= Px(8);
+            if (_liveOn) { by -= Px(34); _live.Bounds = new Rectangle(x, by, w, Px(34)); by -= Px(8); }
+            by -= Px(38);
+            (_mode == Mode.Cut ? _next : _save).Bounds = new Rectangle(x, by, w, Px(38));
+            // A small screen at a big scale: what is done keeps only its title.
+            _stepPhoto.Brief = _stepCut.Brief = false;
+            if (LayoutAsked(x, top, w, gap, near, inner) > by - near)
+            {
+                _stepPhoto.Brief = true;
+                if (LayoutAsked(x, top, w, gap, near, inner) > by - near) { _stepCut.Brief = true; LayoutAsked(x, top, w, gap, near, inner); }
+            }
+            Tabs();
+            SayDropped = TargetDropped = false;
+            // Nothing moved: what changed paints itself (a cut being dragged
+            // comes here at each move of the mouse).
+            int laid = 17;
+            foreach (Control c in Controls) laid = unchecked(laid * 31 + c.Bounds.GetHashCode() * (c.Visible ? 3 : 1));
+            if (laid == _laid) return;
+            _laid = laid;
+            Invalidate(true);
+        }
+        private int _laid;
+
+        // What is asked, from the top; where it ends.
+        private int LayoutAsked(int x, int y, int w, int gap, int near, int inner)
+        {
+            if (_fromWanted) { int fh = _from.HeightFor(w); _from.Bounds = new Rectangle(x, y, w, fh); y += fh + gap; }
+            int tx = x, tw = w;   // the count and Desfazer: under the words of the step they are about
+            if (_mode == Mode.Cut)
+            {
+                tx = x + inner;
+                tw = w - inner;
+                foreach (var s in new[] { _stepPhoto, _stepCut })
+                {
+                    int h = s.HeightFor(w);
+                    s.Bounds = new Rectangle(x, y, w, h);
+                    y += h + gap;
+                }
+                y -= gap - near;
+            }
+            else
+            {
+                if (_actOn) { _act.Bounds = new Rectangle(x, y, w, Px(34)); y += Px(34) + gap; }
+                if (_actListOn) { _actMacro.Bounds = new Rectangle(x, y, w, Px(34)); y += Px(34) + gap; }
+            }
+            _say.Visible = _say.Text.Length > 0;
+            if (_say.Visible)
+            {
+                int h = Draw.MeasureWrappedHeight(_say.Text, _say.Font, w) + Px(2);
+                _say.Bounds = new Rectangle(x, y, w, h);
+                y += h + near;
+            }
+            if (_verdictOn)
+            {
+                int h = _verdict.HeightFor(tw);
+                _verdict.Bounds = new Rectangle(tx, y, tw, h);
+                y += h + near;
+            }
+            if (_undoOn)
+            {
+                // (Its icon under the words' edge.)
+                int uw = Math.Min(tw, _undo.WidthForIconAndCaption);
+                _undo.Bounds = new Rectangle(tx, y, uw, Px(28));
+                y += Px(28) + near;
+            }
+            if (_nameOn)
+            {
+                y += gap - near;
+                int h = _stepName.HeightFor(w);
+                _stepName.Bounds = new Rectangle(x, y, w, h);
+                y += h + Px(2);
+                _name.Bounds = new Rectangle(x + inner, y, w - inner, Px(32));
+                y += Px(32) + near;
+            }
+            return y - near;
+        }
+
         // ---- keys ---------------------------------------------------------------------------------
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -1690,16 +2088,23 @@ namespace MacroTouch
             if (_actMacro.ListOpen) return base.ProcessCmdKey(ref msg, keyData);
             bool typing = _name.ContainsFocus;
             if (keyData == Keys.Escape) { Back(); return true; }
+            if (typing && keyData == Keys.Enter && _mode == Mode.Cut) { Next(); return true; }   // the name is the last thing asked
             if (!typing)
             {
                 if (keyData == Keys.Left) { StopPlaying(); GoTo(_shot - 1); return true; }
                 if (keyData == Keys.Right) { StopPlaying(); GoTo(_shot + 1); return true; }
                 if (keyData == Keys.Home) { StopPlaying(); GoTo(0); return true; }
                 if (keyData == Keys.End) { StopPlaying(); GoTo(_rec.Shots.Count - 1); return true; }
-                if (keyData == Keys.Space) { TogglePlay(); return true; }
+                if (keyData == Keys.Space && !Making) { TogglePlay(); return true; }   // (making one, the button in focus takes it)
                 if (keyData == (Keys.Control | Keys.Z) && (_mode == Mode.Cut || _mode == Mode.Clicks)) { _marks.Undo(); return true; }
             }
             return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (Making) FocusPhotos();
         }
 
         protected override void OnFormClosed(FormClosedEventArgs e)
@@ -1752,12 +2157,19 @@ namespace MacroTouch
             public string Badge = "";
             public bool Missing;
             public bool Cutting;
+            // 3.6: the photo alone, at its own shape, with round corners (no tag over it).
+            private bool _plain;
+            public bool Plain
+            {
+                get { return _plain; }
+                set { if (_plain == value) return; _plain = value; BackColor = value ? Color.Transparent : Color.Black; Invalidate(); }
+            }
             public List<HitBox> Hits;
             public string Toast;         // a note over the photo's foot, for a few seconds (a key pressed)
             // 3.3.3: the badge steps aside while the mouse is near it: it covered
             // the photo's corner, where one may cut or click.
             private bool _pointerNearBadge;
-            internal bool BadgeShown { get { return Badge.Length > 0 && !_pointerNearBadge; } }
+            internal bool BadgeShown { get { return Badge.Length > 0 && !_pointerNearBadge && !Plain; } }
 
             private Rectangle BadgeBox()
             {
@@ -1783,6 +2195,49 @@ namespace MacroTouch
             {
                 BackColor = Color.Black;
                 TabStop = false;
+            }
+
+            // The photo at the size it is shown, made once: a cut dragged over
+            // it paints it again at each move of the mouse.
+            private Bitmap _made, _madeOf;
+            private bool _madePlain;
+
+            private Bitmap Made(Size size)
+            {
+                if (_made != null && ReferenceEquals(_madeOf, Photo) && _made.Size == size && _madePlain == _plain) return _made;
+                Forget();
+                _made = new Bitmap(size.Width, size.Height, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                _madeOf = Photo;
+                _madePlain = _plain;
+                using (var g = Graphics.FromImage(_made))
+                {
+                    g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                    g.PixelOffsetMode = PixelOffsetMode.Half;
+                    var box = new Rectangle(Point.Empty, size);
+                    if (!_plain) { g.DrawImage(Photo, box); return _made; }
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    using (var brush = new TextureBrush(Photo, WrapMode.Clamp))
+                    using (var path = Corners(box))
+                    {
+                        brush.ScaleTransform(size.Width / (float)Photo.Width, size.Height / (float)Photo.Height);
+                        g.FillPath(brush, path);
+                    }
+                }
+                return _made;
+            }
+
+            private GraphicsPath Corners(Rectangle box) { return Draw.Rounded(box, LogicalToDeviceUnits(8)); }
+
+            private void Forget()
+            {
+                if (_made != null) _made.Dispose();
+                _made = _madeOf = null;
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing) Forget();
+                base.Dispose(disposing);
             }
 
             public Rectangle PhotoRect
@@ -1839,20 +2294,33 @@ namespace MacroTouch
             protected override void OnPaint(PaintEventArgs e)
             {
                 var g = e.Graphics;
-                g.Clear(Color.Black);
+                if (!_plain) g.Clear(Color.Black);
                 var r = PhotoRect;
-                if (Photo != null && !r.IsEmpty)
+                if (Photo != null && r.Width > 0 && r.Height > 0)
                 {
-                    g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                    // Its very pixels, whatever the resolution written in either.
+                    g.InterpolationMode = InterpolationMode.NearestNeighbor;
                     g.PixelOffsetMode = PixelOffsetMode.Half;
-                    g.DrawImage(Photo, r);
+                    g.DrawImage(Made(r.Size), r);
                     g.PixelOffsetMode = PixelOffsetMode.Default;
+                    g.InterpolationMode = InterpolationMode.Default;
                 }
                 else if (Missing)
+                {
+                    if (_plain) Draw.FillRounded(g, new Rectangle(0, 0, Width - 1, Height - 1), LogicalToDeviceUnits(8), Color.Black);
                     Draw.Text(g, "Esta foto não pôde ser lida.", Fonts.Body, Color.White, ClientRectangle, ContentAlignment.MiddleCenter);
+                }
                 Func<int, int> px = LogicalToDeviceUnits;
                 var m = Ready();
-                if (m != null && (Cutting || m.Clicks.Count > 0 || !m.Cut.IsEmpty)) m.Paint(g, T.Accent, T.AccentText, px);
+                if (m != null && (Cutting || m.Clicks.Count > 0 || !m.Cut.IsEmpty))
+                {
+                    var state = g.Save();
+                    if (_plain) using (var path = Corners(r.IsEmpty ? ClientRectangle : r)) g.SetClip(path);
+                    m.Sized = !_plain;
+                    m.PaintCut(g, _plain ? Theme.Lighten(T.Accent, 0.35) : T.Accent, px);
+                    m.PaintClicks(g, T.Accent, T.AccentText, px);
+                    g.Restore(state);
+                }
                 if (Hits != null && m != null)
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -1910,8 +2378,8 @@ namespace MacroTouch
 
             public string Head = "", Body = "", Keep = "";
             private bool _showKeep;
-            private readonly IconButton _again = new IconButton { Icon = Icons.Record, Caption = "Gravar outra rodada", Role = ButtonRole.Accent, CaptionFont = Fonts.Control };
-            private readonly IconButton _keep = new IconButton { Caption = "Ficar com esta", Role = ButtonRole.Neutral, CaptionFont = Fonts.Control };
+            private readonly IconButton _again = new IconButton { Icon = Icons.Record, Caption = "Fotografar outra rodada", Role = ButtonRole.Accent, CaptionFont = Fonts.Control };
+            private readonly IconButton _keep = new IconButton { Caption = "Ficar com estas", Role = ButtonRole.Neutral, CaptionFont = Fonts.Control };
             public event Action AgainClicked, KeepClicked;
 
             public EndBanner()
@@ -2099,7 +2567,7 @@ namespace MacroTouch
                     Draw.StrokeRounded(g, box, Px(8), on ? (Focused ? T.Accent : Color.FromArgb(200, T.Accent)) : T.Border, on ? 1.5f : 1f);
                     var dot = new Rectangle(Px(10), r.Top + Px(7), Px(22), Px(22));
                     g.SmoothingMode = SmoothingMode.AntiAlias;
-                    using (var b = new SolidBrush(on ? T.Accent : T.Ghost)) g.FillEllipse(b, dot);
+                    using (var b = new SolidBrush(on ? T.AccentFill : T.Ghost)) g.FillEllipse(b, dot);
                     if (it.Icon.Length > 0) Icons.Paint(g, it.Icon, Rectangle.Inflate(dot, -Px(4), -Px(4)), on ? T.AccentText : T.TextSecondary);
                     int tx = Px(40), tw = TextW(Width);
                     int th = Draw.MeasureWrappedHeight(it.Title, Fonts.Control, tw);
@@ -2217,20 +2685,40 @@ namespace MacroTouch
             public bool ShowLanes;
             public List<StripLane> Lanes = new List<StripLane>();
             public List<StripPin> Pins = new List<StripPin>();   // 3.5.5
+            public bool PlainFoot;   // 3.6: without the reactions cut from it
             public event Action<int> Seek;
             private bool _dragging;
 
             public RoundStrip() { TabStop = false; Cursor = Cursors.Hand; }
 
-            private int Duration { get { return Rec == null ? 0 : Math.Max(1, Rec.DurationMs); } }
+            // 3.6: every photo takes the same room, in their order: by the clock,
+            // a screen that stood still was the same photo all along the strip.
+            private int Shots { get { return Rec == null ? 0 : Rec.Shots.Count; } }
 
-            private int XOf(int ms) { return (int)Math.Round(ms / (double)Duration * (ClientSize.Width - 1)); }
+            // How many small photos are drawn, and the width they take: all of
+            // them when they fit, never wider than their own shape.
+            private int Slots(out int span)
+            {
+                int w = Math.Max(1, ClientSize.Width), n = Shots;
+                span = w;
+                if (n == 0) return 0;
+                var s = Rec.Shots[Math.Max(0, Math.Min(n - 1, Current))];
+                int whole = LogicalToDeviceUnits(3) + (int)Math.Round(StripHeight * (s.W / (double)Math.Max(1, s.H)));
+                int slots = Math.Max(1, Math.Min(n, w / LogicalToDeviceUnits(52)));
+                span = Math.Min(w, slots * Math.Max(LogicalToDeviceUnits(24), whole));
+                return slots;
+            }
+
+            private int EdgeOf(int shot) { int span; Slots(out span); return (int)Math.Round(shot / (double)Math.Max(1, Shots) * span); }
+
+            private int XOf(int ms) { return (EdgeOf(Rec.ShotAt(ms)) + EdgeOf(Rec.ShotAt(ms) + 1)) / 2; }
 
             private int ShotAtX(int x)
             {
-                if (Rec == null || Rec.Shots.Count == 0) return 0;
-                int ms = (int)Math.Round(Math.Max(0, Math.Min(ClientSize.Width - 1, x)) / (double)Math.Max(1, ClientSize.Width - 1) * Duration);
-                return Rec.ShotAt(ms);
+                if (Shots == 0) return 0;
+                int span;
+                Slots(out span);
+                return Math.Max(0, Math.Min(Shots - 1, (int)(x * (double)Shots / span)));
             }
 
             protected override void OnMouseDown(MouseEventArgs e)
@@ -2260,38 +2748,48 @@ namespace MacroTouch
                 var g = e.Graphics;
                 if (Rec == null || Rec.Shots.Count == 0) return;
                 int W = ClientSize.Width, sh = StripHeight;
-                var strip = new Rectangle(0, 0, W, sh);
-                using (var bg = new SolidBrush(Color.FromArgb(11, 15, 16))) g.FillRectangle(bg, strip);
-                int slotW = LogicalToDeviceUnits(34);
-                int slots = Math.Max(1, W / Math.Max(1, slotW));
+                int n = Shots, now = Math.Max(0, Math.Min(n - 1, Current)), span;
+                int slots = Slots(out span), gap = LogicalToDeviceUnits(3), round = LogicalToDeviceUnits(5);
+                int nowAt = Math.Min(slots - 1, (int)((now + 0.5) * slots / n));
                 g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                Rectangle ring = Rectangle.Empty;
                 for (int i = 0; i < slots; i++)
                 {
-                    int x0 = i * W / slots, x1 = (i + 1) * W / slots;
-                    int ms = (int)((i + 0.5) * Duration / slots);
-                    var thumb = ThumbOf != null ? ThumbOf(Rec.ShotAt(ms)) : null;
-                    if (thumb == null) continue;
-                    // Cover the slot: the middle of the small photo, at the strip's height.
-                    double k = sh / (double)thumb.Height;
-                    int srcW = (int)Math.Min(thumb.Width, Math.Round((x1 - x0) / k));
-                    var src = new Rectangle((thumb.Width - srcW) / 2, 0, srcW, thumb.Height);
-                    g.DrawImage(thumb, new Rectangle(x0, 0, x1 - x0, sh), src, GraphicsUnit.Pixel);
-                    using (var line = new Pen(Color.FromArgb(128, 0, 0, 0))) g.DrawLine(line, x1 - 1, 0, x1 - 1, sh);
+                    int x0 = i * span / slots, x1 = (i + 1) * span / slots - gap;
+                    var box = new Rectangle(x0, 0, Math.Max(2, x1 - x0), sh);
+                    // The one on the screen, where it is; the middle one of each of the others.
+                    var thumb = ThumbOf != null ? ThumbOf(i == nowAt ? now : Math.Min(n - 1, (int)((i + 0.5) * n / slots))) : null;
+                    if (i == nowAt) ring = box;
+                    using (var path = Draw.Rounded(box, round))
+                    {
+                        if (thumb == null) { using (var none = new SolidBrush(Color.FromArgb(11, 15, 16))) g.FillPath(none, path); continue; }
+                        // It covers its room, from its middle.
+                        float k = Math.Max(box.Width / (float)thumb.Width, box.Height / (float)thumb.Height);
+                        using (var brush = new TextureBrush(thumb, WrapMode.Clamp))
+                        {
+                            brush.TranslateTransform(box.Left + (box.Width - thumb.Width * k) / 2f, box.Top + (box.Height - thumb.Height * k) / 2f);
+                            brush.ScaleTransform(k, k);
+                            g.FillPath(brush, path);
+                        }
+                        if (i != nowAt) using (var veil = new SolidBrush(Color.FromArgb(50, 9, 13, 15))) g.FillPath(veil, path);
+                    }
                 }
-                using (var edge = new Pen(T.Border)) g.DrawRectangle(edge, 0, 0, W - 1, sh - 1);
-                // Where it is now.
-                int cx = XOf(Rec.Shots[Math.Max(0, Math.Min(Rec.Shots.Count - 1, Current))].T);
-                using (var head = new Pen(T.Accent, LogicalToDeviceUnits(2))) g.DrawLine(head, cx, 0, cx, sh);
+                g.PixelOffsetMode = PixelOffsetMode.Default;
+                // Where it is now; the line says which, of the many of one small photo.
+                float thick = LogicalToDeviceUnits(2);
+                if (n > slots) using (var head = new Pen(T.Accent, thick)) { int cx = (EdgeOf(now) + EdgeOf(now + 1)) / 2; g.DrawLine(head, cx, 0, cx, sh); }
+                Draw.StrokeRounded(g, new Rectangle(ring.X, ring.Y, ring.Width - 1, ring.Height - 1), round, Theme.Lighten(T.Accent, 0.12), thick);
                 // The moments: a small triangle under the strip.
                 int my = sh + LogicalToDeviceUnits(4), mh = LogicalToDeviceUnits(8), mw = LogicalToDeviceUnits(5);
-                g.SmoothingMode = SmoothingMode.AntiAlias;
                 using (var tri = new SolidBrush(T.TextSecondary))
                     foreach (var m in Rec.Moments)
                     {
                         int x = XOf(m.T);
                         g.FillPolygon(tri, new[] { new Point(x, my), new Point(x - mw, my + mh), new Point(x + mw, my + mh) });
                     }
-                if (!ShowLanes || Lanes == null || Lanes.Count == 0) { PaintPins(g, sh); return; }
+                if (!ShowLanes || Lanes == null || Lanes.Count == 0) { if (!PlainFoot) PaintPins(g, sh); return; }
                 int ly = sh + LogicalToDeviceUnits(20), lanesH = ClientSize.Height - ly;
                 int rowH = Math.Max(2, Math.Min(LogicalToDeviceUnits(7), lanesH / Math.Max(1, Lanes.Count)));
                 int barH = Math.Max(2, rowH - LogicalToDeviceUnits(2));
@@ -2302,15 +2800,14 @@ namespace MacroTouch
                     using (var on = new SolidBrush(Lanes[i].Color))
                         foreach (var sp in Lanes[i].On)
                         {
-                            int x0 = XOf(Rec.Shots[sp.Key].T);
-                            int x1 = sp.Value + 1 < Rec.Shots.Count ? XOf(Rec.Shots[sp.Value + 1].T) : W;
-                            g.FillRectangle(on, x0, y, Math.Max(LogicalToDeviceUnits(4), x1 - x0), barH);
+                            int x0 = EdgeOf(sp.Key);
+                            g.FillRectangle(on, x0, y, Math.Max(LogicalToDeviceUnits(4), EdgeOf(sp.Value + 1) - x0), barH);
                         }
                     using (var near = new Pen(T.Warning, 1.5f) { DashStyle = DashStyle.Dash })
                         foreach (var k in Lanes[i].Near)
                         {
-                            int x0 = XOf(Rec.Shots[k].T);
-                            g.DrawRectangle(near, x0, y, Math.Max(LogicalToDeviceUnits(5), XOf(Rec.Shots[k].T + 1000) - x0), barH);
+                            int x0 = EdgeOf(k);
+                            g.DrawRectangle(near, x0, y, Math.Max(LogicalToDeviceUnits(5), EdgeOf(k + 1) - x0), barH);
                         }
                 }
             }
@@ -2333,7 +2830,7 @@ namespace MacroTouch
                 var rects = StepRects(sh, order);
                 for (int i = 0; i < rects.Count; i++)
                 {
-                    using (var b = new SolidBrush(T.Accent)) g.FillEllipse(b, rects[i]);
+                    using (var b = new SolidBrush(T.AccentFill)) g.FillEllipse(b, rects[i]);
                     Draw.Text(g, order[i].Step.ToString(), Fonts.SmallBold, T.AccentText, rects[i], ContentAlignment.MiddleCenter);
                 }
             }
@@ -2524,41 +3021,65 @@ namespace MacroTouch
             }
         }
 
-        // Recortar · Cliques · Pronto
-        internal sealed class StepDots : ThemedControl
+        // 3.6: one thing to do, numbered: the one to do now is lit, the ones
+        // done are checked.
+        internal sealed class GuideStep : ThemedControl, ICutCheck
         {
-            public int At;
-            internal static readonly string[] Names = { "Recortar", "Ação", "Pronto" };
+            public const int Later = 0, Now = 1, Done = 2;
+            public const int Indent = 32;   // from its edge to its words
+            public int Number = 1;
+            public string Title = "", Words = "";
+            private int _state;
+            private bool _brief;            // only its title: there is no room for its words
 
-            public StepDots() { TabStop = false; }
+            public bool Brief { get { return _brief; } set { if (_brief == value) return; _brief = value; Invalidate(); } }
+            private bool Spoken { get { return Words.Length > 0 && !_brief; } }
+
+            public GuideStep() { TabStop = false; AccessibleRole = AccessibleRole.StaticText; }
+
+            public int State
+            {
+                get { return _state; }
+                set
+                {
+                    if (_state == value) return;
+                    _state = value;
+                    AccessibleName = Number + ". " + Title + (value == Done ? " (feito)" : "");
+                    Invalidate();
+                }
+            }
+
+            private int Px(int v) { return LogicalToDeviceUnits(v); }
+            private int WordsWidth(int width) { return Math.Max(Px(40), width - Px(Indent)); }
+
+            public int HeightFor(int width)
+            {
+                int tw = WordsWidth(width);
+                int h = Px(2) + Draw.MeasureWrappedHeight(Title, Fonts.Semi, tw);
+                if (Spoken) h += Px(1) + Draw.MeasureWrappedHeight(Words, Fonts.Body, tw);
+                return Math.Max(Px(22), h + Px(2));
+            }
+
+            public string CutReport()
+            {
+                int need = HeightFor(Width);
+                return Height < need ? "o passo " + Number + " precisa de " + need + " px de altura, tem " + Height : null;
+            }
 
             protected override void OnPaint(PaintEventArgs e)
             {
                 var g = Prep(e);
-                int d = LogicalToDeviceUnits(18), gap = LogicalToDeviceUnits(5), x = 0, cy = ClientSize.Height / 2;
-                var widths = new int[Names.Length];
-                int total = 0;
-                for (int i = 0; i < Names.Length; i++) { widths[i] = d + gap + Draw.MeasureText(Names[i], i == At ? Fonts.SmallBold : Fonts.Small, 0f).Width; total += widths[i]; }
-                int line = Math.Max(LogicalToDeviceUnits(6), (ClientSize.Width - total) / (Names.Length - 1) - gap * 2);
-                for (int i = 0; i < Names.Length; i++)
-                {
-                    var circle = new Rectangle(x, cy - d / 2, d, d);
-                    bool done = i < At, on = i == At;
-                    using (var fill = new SolidBrush(on ? T.Accent : done ? T.SurfaceHover : T.Background)) g.FillEllipse(fill, circle);
-                    if (!on && !done) using (var edge = new Pen(T.Border)) g.DrawEllipse(edge, circle);
-                    if (done) Icons.Paint(g, Icons.Check, Rectangle.Inflate(circle, -LogicalToDeviceUnits(3), -LogicalToDeviceUnits(3)), T.Success);
-                    else Draw.Text(g, (i + 1).ToString(), Fonts.SmallBold, on ? T.AccentText : T.Muted, circle, ContentAlignment.MiddleCenter);
-                    int tx = circle.Right + gap;
-                    var font = on ? Fonts.SmallBold : Fonts.Small;
-                    int tw = Draw.MeasureText(Names[i], font, 0f).Width;
-                    Draw.Text(g, Names[i], font, on ? T.Text : T.Muted, new Rectangle(tx, 0, tw + 2, ClientSize.Height), ContentAlignment.MiddleLeft);
-                    x = tx + tw + gap;
-                    if (i < Names.Length - 1)
-                    {
-                        using (var pen = new Pen(T.Divider)) g.DrawLine(pen, x, cy, x + line, cy);
-                        x += line + gap;
-                    }
-                }
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                var ball = new Rectangle(0, 0, Px(22), Px(22));
+                using (var b = new SolidBrush(_state == Now ? T.AccentFill : T.Selected)) g.FillEllipse(b, ball);
+                if (_state == Done) Icons.Paint(g, Icons.Check, Rectangle.Inflate(ball, -Px(5), -Px(5)), T.SuccessInk);
+                else Draw.Text(g, Number.ToString(), Fonts.SmallBold, _state == Now ? T.AccentText : T.Text, ball, ContentAlignment.MiddleCenter);
+                int x = Px(Indent), tw = WordsWidth(Width), y = Px(2);
+                int th = Draw.MeasureWrappedHeight(Title, Fonts.Semi, tw);
+                Draw.Text(g, Title, Fonts.Semi, T.Text, new Rectangle(x, y, tw, th + Px(1)), ContentAlignment.TopLeft, 0f, true);
+                if (!Spoken) return;
+                y += th + Px(1);
+                Draw.Text(g, Words, Fonts.Body, T.TextSecondary, new Rectangle(x, y, tw, Height - y), ContentAlignment.TopLeft, 0f, true);
             }
         }
 

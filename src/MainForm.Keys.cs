@@ -43,8 +43,8 @@ namespace MacroTouch
             var s = _settings;
             if (s == null) return null;
             if (OwnKey(s.RecordKey, null, HotkeyManager.IdRecord, vk, mods)) return "a tecla de gravar";
-            if (OwnKey(s.PlayKey, null, HotkeyManager.IdPlay, vk, mods)) return "a tecla de rodar a 1ª automação";
-            if (TwoSlots && OwnKey(s.PlayKey2, null, HotkeyManager.IdPlay2, vk, mods)) return "a tecla de rodar a 2ª automação";
+            if (OwnKey(s.PlayKey, null, HotkeyManager.IdPlay, vk, mods)) return "a tecla de rodar";
+            if (TwoSlots && OwnKey(s.PlayKey2, null, HotkeyManager.IdPlay2, vk, mods)) return "a tecla de rodar o segundo macro";
             return null;
         }
 
@@ -179,7 +179,7 @@ namespace MacroTouch
             }
             if (_recorder.PreparingGame)
             {
-                main = "Guardando enquadramento";
+                main = "Guardando a foto do jogo";
                 sub = "· " + game;
                 line = "Solte os botões e aguarde o sinal para começar os passos.";
                 return;
@@ -211,6 +211,25 @@ namespace MacroTouch
                 warn = true;
             }
             else line = AppKeysLine();
+        }
+
+        // 3.6: the strip's line while recording: what to do now.
+        private FlowLineText RecordingLine()
+        {
+            if (_pickingApp) return new FlowLineText("info", "Esse clique só escolhe onde ele roda", "");
+            if (!_recorder.GameChosen) return new FlowLineText("info", "Esse clique só escolhe o jogo", "");
+            if (_recorder.PreparingGame) return new FlowLineText("info", "Solte o mouse", "já vai começar");
+            string game = _recordGame.Length > 0 ? _recordGame : (Desktop ? "jogo" : "BlueStacks");
+            if (!_recorder.HasStarted) return new FlowLineText("info", "Esse clique só traz o jogo para a frente", "");
+            if (!_recorder.GameInFront)
+            {
+                var released = _recorder.ReleasedAtPause;
+                return new FlowLineText("info", "O " + game + " saiu da frente", (released.Count > 0 ? "soltei " + JoinWithE(released) + "; " : "") + "volte ao jogo", true);
+            }
+            if (_recordNote != null && unchecked(Environment.TickCount - _recordNoteUntil) < 0) return new FlowLineText("alert", _recordNote.TrimEnd('.'), "", true);
+            var key = _settings.RecordKey;
+            bool live = key != null && key.IsBound && _hotkeys != null && _hotkeys.IsOn(HotkeyManager.IdRecord);
+            return new FlowLineText("cursor", "Jogue como sempre", live ? "a mesma tecla termina" : "o botão vermelho termina");
         }
 
         // 0:08, 1:05, 12:30.
@@ -316,7 +335,7 @@ namespace MacroTouch
 
         // 3.5.20: whether what runs in this slot lights the keyboard, from the
         // start of the run (a run of clicks only lights the mouse): a flow,
-        // run or rehearsed, by "Ao rodar ou ensaiar um fluxo"; a macro by "Ao
+        // run or rehearsed, by "Ao rodar ou testar um fluxo"; a macro by "Ao
         // rodar um macro" (off unless asked for). An auto-clicker never: it
         // clicks by another way, which tells nothing.
         private bool ShowsKeys(int index)

@@ -80,18 +80,18 @@ namespace MacroTouch
         // Where it goes, in words: "para onde a reação "Boss" passa".
         private static string PartWords(FlowRecordTarget t)
         {
-            if (t.Part == "main") return "o principal";   // 3.5.2
-            return t.Part == "act" ? "que a reação \"" + t.What + "\" roda" : "para onde a reação \"" + t.What + "\" passa";
+            if (t.Part == "main") return "etapa 1";   // 3.5.2
+            return t.Part == "act" ? "a reação \"" + t.What + "\"" : "a etapa depois de \"" + t.What + "\"";
         }
 
         bool IPageHost.RecordForFlow(FlowRecordTarget target, out string why)
         {
             why = null;
             if (target == null) return false;
-            if (_mode != Mode.Idle || _recording || Probing) { why = "Pare o que está rodando nesta vaga antes de gravar um macro novo."; return false; }
+            if (_mode != Mode.Idle || _recording || Probing) { why = "Pare o que está rodando antes de gravar um macro novo."; return false; }
             if (_loan != null || _pendingTake != null || _activeTake != null || _activeRehearsal != null || _pendingRehearsal != null)
             {
-                why = "Termine antes o ensaio ou a gravação da rodada que está em andamento.";
+                why = "Termine antes o teste ou as fotos da rodada em andamento.";
                 return false;
             }
             if (_flowRecord != null) { why = "Já há um macro novo esperando a gravação no Controle: grave-o, ou volte ao fluxo por lá."; return false; }
@@ -113,12 +113,12 @@ namespace MacroTouch
             if (!CanSelectMode(_sel, target.Desktop ? 1 : 0, out modeWhy))
             {
                 int other = 2 - _sel;
-                why = "A " + other + "ª vaga já " + (target.Desktop ? "controla o mouse" : "usa o emulador") +
+                why = "O lado " + other + " já usa " + (target.Desktop ? "o mouse" : "o emulador") +
                       ", e este fluxo é " + (target.Desktop ? "da tela do PC" : "do emulador") +
-                      ". Selecione a " + other + "ª vaga no Controle e tente de novo.";
+                      ". Escolha o lado " + other + " no Controle e tente de novo.";
                 return false;
             }
-            if (!EnsureSlotSaved(_sel)) { why = "A alteração desta vaga ainda não foi salva."; return false; }
+            if (!EnsureSlotSaved(_sel)) { why = "O que mudou no macro do Controle ainda não foi salvo."; return false; }
             var s = Sel;
             var loan = new SlotLoan
             {
@@ -179,7 +179,7 @@ namespace MacroTouch
         private void SayFlowRecordWaits(FlowRecord rec)
         {
             SetStatus("Macro novo para o fluxo", _theme.Text);
-            lblInfo.Text = "Macro novo para o fluxo " + rec.Target.FlowName + ", " + PartWords(rec.Target) + ". Aperte Gravar (" + _settings.RecordKey.Display() + ").";
+            lblInfo.Text = PressRecord(false);   // (where it goes in the flow is in the card)
         }
 
         // "Voltar ao fluxo": given up; nothing changes in the flow.
@@ -239,7 +239,7 @@ namespace MacroTouch
             string file = FlowLibrary.MacroFileOf(s.Path);
             string nodeId = rec.Target.NodeId;
             string refusal = file == null ? null : TieToFlow(rec.Target, file, s.Macro, out nodeId);
-            string whose = rec.Target.Part == "main" ? "ao fluxo como o principal" : rec.Target.Part == "act" ? "a esta reação" : "a esta ramificação";
+            string whose = rec.Target.Part == "main" ? "ao fluxo, na etapa 1" : rec.Target.Part == "act" ? "a esta reação" : "a esta etapa";
             string why = refusal != null && refusal.StartsWith("Não dá: ") ? refusal.Substring(8) : refusal;
             string note = file == null ? "O macro novo não ficou na Biblioteca; nada mudou no fluxo."
                 : refusal == null ? name + " gravado e ligado " + whose + ". Ele também fica na Biblioteca."
@@ -310,7 +310,7 @@ namespace MacroTouch
                 if (t.Part == "node")
                 {
                     var n = f.FindNode(t.NodeId);
-                    if (n == null) return "a ramificação não está mais no fluxo.";
+                    if (n == null) return "a etapa não está mais no fluxo.";
                     n.Kind = "macro";
                     n.Macro = file;
                 }
@@ -344,8 +344,7 @@ namespace MacroTouch
                         var n = r.Then == "switch" && r.Next != null ? r.Next : new FlowNode();
                         if (t.Part == "after")
                         {
-                            var last = FlowsPage.AfterStep(f, f.Line(true));
-                            if (last == null || last.Id != r.Id) return "o último passo mudou. Confira o caminho antes de escolher o macro.";
+                            if (!FlowsPage.OpenEnded(r)) return "o caminho mudou. Confira o que vem depois antes de escolher o macro.";
                             n.Once = true;
                             n.ArriveMs = FlowsPage.AfterStepWaitMs;
                         }
@@ -386,7 +385,7 @@ namespace MacroTouch
                 if (why != null) return why;
             }
             var clash = FlowsPage.MainClash(f, made);
-            if (clash != null) return "com o " + label + " como principal, " + clash;
+            if (clash != null) return "com o " + label + " na etapa 1, " + clash;
             f.Main = file;
             FlowLibrary.SaveOver(f, t.FlowPath);
             return null;
@@ -400,19 +399,19 @@ namespace MacroTouch
             if (m.IsAutoClick) return "o " + label + " é um autoclique.";
             if (m.Camera != null) return "o " + label + " usa a câmera beta, disponível apenas em macros individuais.";
             if (!m.IsDesktop && FirstStepOutsideScreen(m) >= 0) return "algum passo do " + label + " fica fora da tela do emulador.";
-            if (m.Target != main.Target) return "o " + label + " é de outro modo que o macro principal.";
+            if (m.Target != main.Target) return "o " + label + " é de outro modo que o primeiro macro do fluxo.";
             if (main.IsDesktop)
             {
                 if (!string.Equals(m.AppProcess, main.AppProcess, StringComparison.OrdinalIgnoreCase) || m.CoordinateMode != "client")
-                    return "o " + label + " não foi gravado no mesmo jogo, preso à área dele. Grave-o no " + main.AppName + ".";
+                    return "o " + label + " não foi gravado neste jogo, seguindo a janela dele. Grave de novo no " + main.AppName + ".";
                 var rec = new Rectangle(m.WindowLeft, m.WindowTop, m.WindowWidth, m.WindowHeight);
                 var mainRec = new Rectangle(main.WindowLeft, main.WindowTop, main.WindowWidth, main.WindowHeight);
                 if (!WindowGeometry.CanMap(WindowGeometry.Classify(rec, mainRec)))
-                    return "o " + label + " foi gravado com a janela noutra forma (" + rec.Width + "×" + rec.Height + "; a do principal, " + mainRec.Width + "×" + mainRec.Height + ").";
+                    return "o " + label + " foi gravado com a janela noutra forma (" + rec.Width + "×" + rec.Height + "; a do primeiro macro, " + mainRec.Width + "×" + mainRec.Height + ").";
                 if (!StepsFitRectangle(m.Steps, rec)) return "algum passo do " + label + " ficou fora da área gravada.";
             }
             else if (!string.IsNullOrEmpty(m.Resolution) && !string.IsNullOrEmpty(main.Resolution) && m.Resolution != main.Resolution)
-                return "o " + label + " foi gravado em " + m.Resolution + "; o principal, em " + main.Resolution + ".";
+                return "o " + label + " foi gravado em " + m.Resolution + "; o primeiro macro, em " + main.Resolution + ".";
             return null;
         }
 
@@ -437,7 +436,7 @@ namespace MacroTouch
             for (int i = 0; i < 2; i++)
                 if (_slots[i].Dirty && SamePath(_slots[i].Path, path))
                 {
-                    why = "A " + (i + 1) + "ª vaga tem uma alteração do " + label + " ainda não salva. Salve-a antes, no Controle.";
+                    why = "O que mudou no " + label + ", no Controle, ainda não foi salvo. Salve lá antes.";
                     return false;
                 }
             if (string.IsNullOrEmpty(m.Name)) m.Name = label;
@@ -495,7 +494,7 @@ namespace MacroTouch
             for (int i = 0; i < 2; i++)
                 if ((i == 0 || TwoSlots) && (SamePath(_slots[i].Path, path) || (_slots[i].HasFlow && SamePath(_slots[i].FlowPath, flowPath)))) inSlot = true;
             bool isMain = nodeId == null && reactionId == null;   // 3.5.2: the main's steps
-            string part = isMain ? "o principal deste fluxo" : nodeId != null ? "esta ramificação" : "esta reação";
+            string part = isMain ? "a etapa 1 deste fluxo" : nodeId != null ? "esta etapa" : "esta reação";
             string choice = others.Count == 0 && !elsewhereHere && !SamePath(_slots[0].Path, path) && !(TwoSlots && SamePath(_slots[1].Path, path))
                 ? "both" : AskSharedFlowMacro(name, others, elsewhereHere, inSlot, part);
             if (choice == "cancel") return "Edição cancelada. Os passos e o fluxo continuam como estavam.";
@@ -508,9 +507,9 @@ namespace MacroTouch
                 if (g == null) throw new IOException("o fluxo não pôde ser lido.");
                 var node = nodeId != null ? g.FindNode(nodeId) : null;
                 var reaction = nodeId == null && !isMain ? g.FindReaction(reactionId) : null;
-                if (nodeId != null && node == null) throw new IOException("a ramificação não está mais no fluxo.");
+                if (nodeId != null && node == null) throw new IOException("a etapa não está mais no fluxo.");
                 if (nodeId == null && !isMain && reaction == null) throw new IOException("a reação não está mais no fluxo.");
-                if (isMain && !string.Equals(g.Main, file, StringComparison.OrdinalIgnoreCase)) throw new IOException("o principal do fluxo mudou.");
+                if (isMain && !string.Equals(g.Main, file, StringComparison.OrdinalIgnoreCase)) throw new IOException("o primeiro macro do fluxo mudou.");
                 if ((node != null && (node.Kind != "macro" || !string.Equals(node.Macro, file, StringComparison.OrdinalIgnoreCase))) ||
                     (reaction != null && (reaction.Act != "macro" || !string.Equals(reaction.Macro, file, StringComparison.OrdinalIgnoreCase))))
                     throw new IOException("o macro desta parte do fluxo mudou. Abra os passos novamente.");
@@ -575,7 +574,7 @@ namespace MacroTouch
                 where.Add((others.Count == 1 ? "no fluxo " : "nos fluxos ") + string.Join(", ", quoted.ToArray()));
             }
             if (elsewhereHere) where.Add("noutra parte deste fluxo");
-            if (inSlot) where.Add("numa vaga do Controle");
+            if (inSlot) where.Add("no Controle");
             string message = "O " + name + " também é usado " + string.Join(" e ", where.ToArray()) + ".\n\n" +
                              "Salvar nos dois: todos ficam com a nova versão.\n" +
                              "Salvar como cópia: a nova versão vira \"" + copyName + "\" e só " + part + " passa a usá-la; o resto continua com o " + name + " de antes.";

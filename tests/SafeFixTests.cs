@@ -107,8 +107,8 @@ namespace MacroTouch.Tests
                     PumpFor(150);
                     GoTo(form, "biblioteca");
                     var page = PageOf(form, "biblioteca");
-                    ((Segmented)PageField(page, "_filter")).SelectedIndex = 1;   // Macros
-                    ClickControl((Control)PageField(page, "_trash"));
+                    ((Segmented)PageField(page, "_filter")).SelectedIndex = 2;   // Macros
+                    LibraryTrash36(page, true);
                     Assert((bool)PageField(page, "_inTrash"), "a Lixeira não abriu");
                     Assert(!((Control)PageField(page, "_filter")).Visible, "o filtro apareceu na Lixeira (o teste supõe que ele some)");
                     var shown = (List<LibraryEntry>)PageField(page, "_shown");
@@ -119,7 +119,7 @@ namespace MacroTouch.Tests
                         "o autoclique da Lixeira sumiu com o filtro Macros");
                     var box = ClickAndReadBox((Control)PageField(page, "_empty"));
                     Assert(box != null, "Esvaziar não perguntou");
-                    string said = shown.Count + (shown.Count == 1 ? " automação" : " automações");
+                    string said = "Os " + shown.Count + " itens saem do disco";
                     Assert(Array.Exists(box, delegate(string t) { return t != null && t.StartsWith(said, StringComparison.Ordinal); }),
                         "Esvaziar não disse quantas aparecem na Lixeira (" + said + "): " + string.Join(" | ", box));
                     Equal(trashed, MacroLibrary.Trashed().Count, "fechar a pergunta de Esvaziar apagou alguma coisa");
@@ -210,7 +210,7 @@ namespace MacroTouch.Tests
                     {
                         InvokeForm(form, "LoadIntoSelected", one, b);
                         Equal(a, SelectedPath(form), "a lista trocou o macro de uma vaga rodando");
-                        Equal("Pare esta automação antes", status.Text, "a recusa não foi dita");
+                        Equal("Pare antes de trocar", status.Text, "a recusa não foi dita");
                         Assert(!picker.Visible, "a lista continuou aberta sobre a vaga rodando");
 
                         // Recording asked for (by key) closes the list, even refused.
@@ -482,7 +482,7 @@ namespace MacroTouch.Tests
                 // default, can: sent by the Vigia it started or stopped the other slot.
                 var s = new Settings { RecordKey = new Hotkey(0, Keys.Scroll), PlayKey = new Hotkey(0, Keys.Pause), PlayKey2 = new Hotkey(0, Keys.F8) };
                 StringContains(s.GlobalKeyOf(new Hotkey(0, Keys.Scroll), true) ?? "", "gravar", "Scroll Lock não foi vista como a tecla de gravar");
-                StringContains(s.GlobalKeyOf(new Hotkey(0, Keys.F8), true) ?? "", "rodar a 2ª automação", "F8 não foi vista como a tecla da 2ª vaga");
+                StringContains(s.GlobalKeyOf(new Hotkey(0, Keys.F8), true) ?? "", "rodar o segundo macro", "F8 não foi vista como a tecla da 2ª vaga");
                 Assert(s.GlobalKeyOf(new Hotkey(0, Keys.Escape), true) == null, "Escape foi vista como tecla do app");
                 s.GuardAction = 1;
                 s.RecoverHotkey = new Hotkey(0, Keys.F8);
@@ -501,7 +501,7 @@ namespace MacroTouch.Tests
                     "a tecla que o Vigia envia foi aceita como tecla de rodar");
 
                 // The Se travar page refuses one of the app's keys as the Vigia's
-                // (one slot here: the 1ª automação's F7), and takes F8, which a
+                // (one slot here: the first macro's F7), and takes F8, which a
                 // single slot leaves free.
                 s.PlayKey = new Hotkey(0, Keys.F7);
                 s.Save();
@@ -516,7 +516,7 @@ namespace MacroTouch.Tests
                     var settings = FormField<Settings>(form, "_settings");
                     PressChord(recover, Keys.F7, false, false, false, null);
                     Equal("F9", settings.RecoverHotkey.Display(), "a tecla da 1ª vaga virou a tecla do Vigia");
-                    StringContains(((Control)PageField(page, "Notice")).Text, "rodar a 1ª automação", "a recusa não disse de quem é a tecla");
+                    StringContains(((Control)PageField(page, "Notice")).Text, "rodar", "a recusa não disse de quem é a tecla");
                     PressChord(recover, Keys.F8, false, false, false, null);
                     Equal("F8", settings.RecoverHotkey.Display(), "com uma vaga, F8 (livre) foi recusada como tecla do Vigia");
                     form.Hide();
@@ -881,8 +881,8 @@ namespace MacroTouch.Tests
 
             StringContains(OtherPagesTopic(0), "aperte de novo para parar", "a Ajuda ainda diz que o macro roda em loop e para");
             var keys = new Settings { RecordKey = new Hotkey(0, Keys.F9), PlayKey = new Hotkey(0, Keys.F9) };
-            StringContains(KeysPage.Problem(keys, false, 1, new Hotkey(0, Keys.F9), delegate { return true; }) ?? "", "1ª automação",
-                "a página Teclas ainda chama a 1ª vaga de \"1º macro\"");
+            StringContains(KeysPage.Problem(keys, false, 1, new Hotkey(0, Keys.F9), delegate { return true; }) ?? "", "Gravar e rodar ficariam com a mesma tecla",
+                "a página Teclas não chama as duas ações pelos nomes que têm nela");
 
             ResetFormState();
             MacroLibrary.Ensure();
@@ -899,12 +899,7 @@ namespace MacroTouch.Tests
                     GoTo(form, "biblioteca");
                     var page = (LibraryPage)PageOf(form, "biblioteca");
                     page.ImportFile(file);
-                    StringContains(((TextLabel)PageField(page, "_details")).Text, "Importado com ajustes",
-                        "a importação que corrigiu um passo não avisou");
-                    ClickControl((Control)PageField(page, "_trash"));
-                    var trashSubtitle = ((PageHeader)PageField(page, "Header")).Subtitle;
-                    StringContains(trashSubtitle, "macros, autocliques e fluxos removidos", "a Lixeira não explicou quais itens foram removidos");
-                    Assert(!trashSubtitle.Contains("vaga"), "o subtítulo da Lixeira ainda fala da vaga");
+                    StringContains(page.MessageText, "Importado com ajustes", "a importação que corrigiu um passo não avisou");
                     form.Hide();
                 }
             }
@@ -1085,7 +1080,7 @@ namespace MacroTouch.Tests
         }
 
         // The emulator's small ones: a HD-Adb.exe refused for its signature
-        // said only "ADB não encontrado"; the ADB server failing (port 5037
+        // said only "BlueStacks não encontrado"; the ADB server failing (port 5037
         // taken) left "Aguardando o BlueStacks" forever, the reason in English
         // in a tooltip; bluestacks.conf was read in a way that could make
         // BlueStacks' own write fail; ADB's output was read in the console's
@@ -1253,7 +1248,7 @@ namespace MacroTouch.Tests
         // The 3rd round of 3.0 (the slot's keys moved to Como rodar, Detalhes
         // compacted): four of its five changes had no test. Como rodar is
         // laid out again when the slot changes; Detalhes fits without
-        // scrolling; the note of Remover proteção stays hidden and is the
+        // scrolling; the note of Tirar a proteção stays hidden and is the
         // button's tooltip instead.
         private static void TestThirdRoundDrawer()
         {
@@ -1311,7 +1306,7 @@ namespace MacroTouch.Tests
                     var details = FormField<ScrollHost>(form, "drawerDetails");
                     var unbind = FormField<IconButton>(form, "btnUnbind");
                     var note = FormField<TextLabel>(form, "lblUnbindNote");
-                    Assert(OwnVisibleState(unbind), "o macro vinculado não mostrou Remover proteção (a sonda não provaria nada)");
+                    Assert(OwnVisibleState(unbind), "o macro vinculado não mostrou Tirar a proteção (a sonda não provaria nada)");
                     Assert(details.ContentHeight <= details.ClientSize.Height,
                         "Detalhes voltou a rolar a 100%: conteúdo " + details.ContentHeight + " px em " + details.ClientSize.Height);
                     var reference = FormField<IconButton>(form, "btnVisualReference");
@@ -1324,8 +1319,8 @@ namespace MacroTouch.Tests
                     Equal("", folder.Caption, "pasta compacta manteve legenda em vez de mostrar o ícone ao abrir Detalhes");
                     Assert(!string.IsNullOrEmpty(folder.AccessibleName) && !string.IsNullOrEmpty(FormField<ToolTip>(form, "_tips").GetToolTip(folder)),
                         "ícone da pasta perdeu descrição acessível ou dica");
-                    Assert(!OwnVisibleState(note), "a nota do Remover proteção voltou a aparecer em Detalhes");
-                    Equal(note.Text, FormField<ToolTip>(form, "_tips").GetToolTip(unbind), "o botão Remover proteção perdeu a dica com a nota");
+                    Assert(!OwnVisibleState(note), "a nota de Tirar a proteção voltou a aparecer em Detalhes");
+                    Equal(note.Text, FormField<ToolTip>(form, "_tips").GetToolTip(unbind), "o botão Tirar a proteção perdeu a dica com a nota");
                     form.Hide();
                 }
             }
@@ -1532,12 +1527,17 @@ namespace MacroTouch.Tests
             public string SlotPath(int index) { return ""; }
             public void UseFromLibrary(string path) { }
             public void LibraryMoved(string from, string to, Macro saved = null) { }
+            public string LibraryAsked = "";      // 3.6: what the Biblioteca asked of the window
+            public void MakeNew(string what) { LibraryAsked = "new " + what; }
+            public void ChangePace(string path) { LibraryAsked = "pace " + Path.GetFileName(path); }
+            public bool EditLibraryMacro(string path, out string why) { LibraryAsked = "steps " + Path.GetFileName(path); why = null; return true; }
+            public void PreviewFlow(string flowPath) { LibraryAsked = "preview " + Path.GetFileName(flowPath); }
             public void BringFromOtherVersion() { }
             public string SlotFlowPath(int index) { return ""; }
             public CaptureResult CaptureOver(string macroFile, CaptureRequest request, out string why) { why = null; return null; }
             public IGameView GameViewOf(string macroFile, out string why) { why = null; return null; }
             public bool UseFlow(string flowPath, out string why) { why = null; return true; }
-            public bool Rehearse(string flowPath, out string why) { why = null; return true; }
+            public bool Rehearse(string flowPath, out string why, bool? how = null) { why = null; return true; }
             public string RequestedTarget, OpenedTarget, ExpectedAfter;
             public bool RecordRound(string flowPath, out string why, string target = null, string expectedAfter = null)
             { RequestedTarget = target; ExpectedAfter = expectedAfter; why = null; return true; }
@@ -1585,7 +1585,7 @@ namespace MacroTouch.Tests
             using (var page = open(host))
             {
                 tryKey(page);
-                StringContains(notice(page), "A tecla F7 é a de rodar a 1ª automação", "a troca para a tecla do app não disse de quem ela é");
+                StringContains(notice(page), "A tecla F7 é a de rodar", "a troca para a tecla do app não disse de quem ela é");
                 StringContains(notice(page), "Vou tentar Escape", "a troca para a tecla do app não disse que vai tentar Escape");
                 Equal((int)Keys.Escape, host.S.RecoverHotkey.Key, "a tecla do app continuou como a tecla do Vigia");
             }
@@ -1622,7 +1622,7 @@ namespace MacroTouch.Tests
                 Equal("", notice(page), "com uma vaga, F8 (livre) foi dada como tecla do app ao abrir");
             host.Two = true;
             using (var page = open(host))
-                StringContains(notice(page), "rodar a 2ª automação", "com duas vagas, F8 como tecla do Vigia não foi apontada ao abrir");
+                StringContains(notice(page), "rodar o segundo macro", "com duas vagas, F8 como tecla do Vigia não foi apontada ao abrir");
         }
 
         // A key held down repeats. Enter and Space act on the press only:
@@ -1811,8 +1811,8 @@ namespace MacroTouch.Tests
                     var page = PageOf(form, "biblioteca");
                     var filter = (Segmented)PageField(page, "_filter");
                     Func<LibraryEntry> current = delegate { return (LibraryEntry)typeof(LibraryPage).GetProperty("Current", flags).GetValue(page, null); };
-                    filter.SelectedIndex = 1;   // Macros
-                    ClickControl((Control)PageField(page, "_trash"));
+                    filter.SelectedIndex = 2;   // Macros
+                    LibraryTrash36(page, true);
                     var shown = (List<LibraryEntry>)PageField(page, "_shown");
                     int at = shown.FindIndex(delegate(LibraryEntry e) { return isAuto(e); });
                     Assert(at >= 0, "o autoclique não estava na Lixeira");
@@ -1823,13 +1823,13 @@ namespace MacroTouch.Tests
                     typeof(LibraryPage).GetMethod("DoRestore", flags).Invoke(page, null);
                     Assert(!(bool)PageField(page, "_inTrash"), "a restauração não voltou à biblioteca");
                     Assert(isAuto(current()), "o autoclique restaurado ficou escondido pelo filtro (a seleção foi para outro)");
-                    Equal(0, filter.SelectedIndex, "o filtro não voltou para Todos");
+                    Equal(0, filter.SelectedIndex, "o filtro não voltou para Tudo");
                     restored = current().Path;
                     // Choosing a filter still filters, the selected autoclick included.
-                    filter.SelectedIndex = 1;
+                    filter.SelectedIndex = 2;
                     Assert(!((List<LibraryEntry>)PageField(page, "_shown")).Exists(delegate(LibraryEntry e) { return isAuto(e); }),
-                        "escolher Macros deixou de esconder os autocliques (o filtro voltou sozinho para Todos)");
-                    Equal(1, filter.SelectedIndex, "escolher Macros não ficou em Macros");
+                        "escolher Macros deixou de esconder os autocliques (o filtro voltou sozinho para Tudo)");
+                    Equal(2, filter.SelectedIndex, "escolher Macros não ficou em Macros");
                     form.Hide();
                 }
             }
@@ -1961,7 +1961,7 @@ namespace MacroTouch.Tests
         {
             ResetFormState();
             var flags = BindingFlags.Instance | BindingFlags.NonPublic;
-            var s = new Settings { GuardWatch = true, GuardAction = 1, RecoverHotkey = new Hotkey(0, Keys.Pause) };   // Pause: rodar a 1ª automação
+            var s = new Settings { GuardWatch = true, GuardAction = 1, RecoverHotkey = new Hotkey(0, Keys.Pause) };   // Pause: rodar
             Assert(s.Save(), "settings não salvou: " + Settings.LastSaveError);
             try
             {

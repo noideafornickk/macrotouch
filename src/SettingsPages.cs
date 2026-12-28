@@ -131,9 +131,9 @@ namespace MacroTouch
         public KeysPage(IPageHost host) : base(host, "teclas", "Teclas", "Atalhos globais: funcionam mesmo com o jogo em foco.")
         {
             Content.Controls.Add(_card);
-            _card.Add("Gravar / parar gravação", "Aperte uma vez para começar, outra para parar", _record, 160, 32);
-            _card.Add("Rodar / parar a 1ª automação", "Começa a repetir; aperte de novo para parar", _play, 160, 32);
-            _card.Add("Rodar / parar a 2ª automação", "Só funciona quando existe uma segunda vaga", _play2, 160, 32);
+            _card.Add("Gravar e parar de gravar", "Aperte uma vez para começar, outra para parar", _record, 160, 32);
+            _card.Add("Rodar e parar", "Começa a repetir; aperte de novo para parar", _play, 160, 32);
+            _card.Add("Rodar e parar o segundo macro", "Só vale com dois macros no Controle", _play2, 160, 32);
             _foot = Foot("Clique no campo e pressione a tecla que quiser. Uma combinação (Ctrl + F8) evita disparo sem querer, bom contra gato no teclado. Backspace apaga.\n\n" +
                          "Com qualquer macro rodando, a tecla de GRAVAR para TUDO: é a saída quando o mouse está ocupado pelo macro e você não alcança nenhum botão.\n\n" +
                          "A tecla nova vale assim que você a escolhe. Com esta página na frente as teclas descansam, para você poder escolher; " +
@@ -166,13 +166,13 @@ namespace MacroTouch
             // two other keys (F8 twice, set with one slot, then a second
             // slot opened) refused a change to a third one, naming the clash.
             if (which != 2 && Same(record, play))
-                return "Gravar e rodar a 1ª automação ficariam com a mesma tecla. Escolha teclas diferentes para cada ação.";
+                return "Gravar e rodar ficariam com a mesma tecla. Escolha teclas diferentes para cada ação.";
             // The second key only counts with a second slot (it is not
             // registered otherwise), as before.
             if (twoSlots && which != 1 && Same(record, play2))
-                return "Gravar e rodar a 2ª automação ficariam com a mesma tecla. A tecla de emergência precisa ser diferente.";
+                return "Gravar e rodar o segundo macro ficariam com a mesma tecla. A tecla de emergência precisa ser diferente.";
             if (twoSlots && which != 0 && Same(play, play2))
-                return "As duas automações ficariam com a mesma tecla de rodar. Escolha uma tecla diferente para cada vaga.";
+                return "Os dois macros ficariam com a mesma tecla de rodar. Escolha uma tecla diferente para cada um.";
             // The key the Vigia sends to the game (Se travar) would work the
             // app itself if it were also one of its global keys.
             if (candidate != null && candidate.IsBound && s.GuardAction == 1 && s.RecoverHotkey != null && s.RecoverHotkey.IsBound &&
@@ -264,7 +264,7 @@ namespace MacroTouch
         private readonly Stepper _jitterPct = new Stepper { Minimum = 0, Maximum = 50 };
         private readonly ToggleSwitch _path = new ToggleSwitch();
         private readonly TextLabel _foot;
-        // 3.3: the flows' recordings (Gravar uma rodada).
+        // 3.3: the flows' recordings (Fotografar uma rodada).
         private readonly TextLabel _recHead;
         private readonly RowCard _recs = new RowCard();
         private readonly Segmented _keep = new Segmented { ItemPadding = 10 };
@@ -295,18 +295,18 @@ namespace MacroTouch
             _jitterPct.ValueChanged += delegate { if (Syncing) return; S.JitterPercent = _jitterPct.Value; Changed(true); };
             _path.CheckedChanged += delegate { if (Syncing) return; S.FollowPath = _path.Checked; Changed(false); };
 
-            _recHead = new TextLabel { Text = "GRAVAÇÕES", Font = Fonts.Eyebrow, Muted = true, Tag = "muted", Halo = true };
+            _recHead = new TextLabel { Text = "Fotos de rodadas", Font = Fonts.Eyebrow, Muted = true, Tag = "muted", Halo = true };
             Content.Controls.Add(_recHead);
             Content.Controls.Add(_recs);
             _keep.SetItems("7 dias", "30 dias", "Nunca");
             _keep.FitWidth();   // its own width (a row keeps a fitted one)
-            _recs.Add("Apagar gravações sem uso há", "Vale para gravações de macros e fluxos que você não abriu nesse período.", _keep, 230, 30);
-            _recs.Add("Duração máxima de uma gravação", "Até 1 foto por segundo, só da janela do jogo; a gravação para sozinha aí. Numa janela de 1366×728, cerca de 180 MB.", _maxValue, 96, 30);
+            _recs.Add("Apagar fotos sem uso há", "Vale para as fotos de macros e de rodadas que você não abriu nesse período.", _keep, 230, 30);
+            _recs.Add("Duração máxima de uma rodada", "Até 1 foto por segundo, só da janela do jogo; as fotos param sozinhas aí. Numa janela de 1366×728, cerca de 180 MB.", _maxValue, 96, 30);
             _stored.Controls.Add(_storedSize);
             _stored.Controls.Add(_openDir);
             _stored.Controls.Add(_deleteAll);
-            _storedRow = _recs.Add("Guardadas agora", "Nenhuma gravação guardada.", _stored, 360, 32);
-            _recFoot = Foot("Apagar remove as gravações de macros e fluxos. Fotos de referência já escolhidas e imagens das reações continuam salvas.");
+            _storedRow = _recs.Add("Guardadas agora", "Nenhuma foto guardada.", _stored, 360, 32);
+            _recFoot = Foot("Apagar tira as fotos de macros e de rodadas. As que você já escolheu para um macro ou uma reação continuam salvas.");
             _keep.SelectedIndexChanged += delegate
             {
                 if (Syncing) return;
@@ -347,11 +347,11 @@ namespace MacroTouch
             int c = Host.Ask(new ChoiceSpec
             {
                 Context = "Gravações",
-                Title = "Apagar todas as gravações?",
+                Title = "Apagar todas as fotos guardadas?",
                 Message = (count == 1 ? "A gravação" : "As " + count + " gravações") +
                           (bytes < 0 ? "" : " (" + RoundRecorder.SizeText(bytes) + ")") +
                           (count == 1 ? " será apagada" : " serão apagadas") + " **sem Lixeira**. " +
-                          "Isso inclui as fotos das gravações de macros e fluxos. As reações continuam com suas imagens e as fotos de referência já escolhidas ficam salvas.",
+                          "São as fotos de macros e de rodadas. As que você já escolheu para um macro ou uma reação continuam salvas.",
                 Buttons = new[] { "Cancelar", "Apagar todas" },
                 Roles = new[] { ButtonRole.Neutral, ButtonRole.Danger },
                 ButtonIcons = new[] { "", Icons.Trash }
@@ -363,7 +363,7 @@ namespace MacroTouch
             int left;
             long rest;
             RoundRecordings.Summary(out left, out rest);
-            Say(left == 0 && problem == null ? (gone == 1 ? "1 gravação apagada." : gone + " gravações apagadas.")
+            Say(left == 0 && problem == null ? (gone == 1 ? "Fotos de 1 gravação apagadas." : gone + " gravações: fotos apagadas.")
                 : "Apaguei " + gone + ". " + (left > 0 ? "Ainda há " + left + " na pasta. " : "Não consegui confirmar a exclusão completa. ") +
                   "Feche arquivos em uso e tente novamente." + (problem == null ? "" : " " + problem));
         }
@@ -634,8 +634,8 @@ namespace MacroTouch
             _open.FitWidth();
             // Rows take design pixels; FitWidth measured screen pixels.
             _card.Add("Barra lateral", "Os nomes da barra da esquerda aparecem ao passar o mouse, ficam sempre à vista, ou nunca (só ícones, com dica)", _rail, Design(_rail), 30);
-            _card.Add("Painel do Controle ao abrir", "Lembra, recolhe ou abre Como rodar / Detalhes; não muda o tamanho da janela", _open, Design(_open), 30);
-            _card.Add("Ficar por cima das outras janelas", "Opcional na janela principal; a pílula continua por cima do jogo", _top, 40, 20);
+            _card.Add("Painel do Controle ao abrir", "Só na janela pequena: Como rodar e Detalhes, ao lado do macro", _open, Design(_open), 30);
+            _card.Add("Ficar por cima das outras janelas", "Só a janela do app; a pílula já fica sempre por cima do jogo", _top, 40, 20);
             _card.Add("Encolher enquanto roda ou grava", "Fica pequena no canto da tela, só com o essencial", _compact, 40, 20);
             _card.Add("Guardar imagens ao gravar", "Só no PC. Aguarde o sinal para gravar; depois escolha uma foto da gravação como referência", _referenceOnRecord, 40, 20);
             _card.Add("Transparência", "Quanto dá pra ver do que está atrás da janela", _opacity, 206, 30);
@@ -697,7 +697,7 @@ namespace MacroTouch
             _pillImage.Click += delegate { PickPillImage(); };
             _pillRemove.Click += delegate { S.CompactImagePath = ""; SyncImage(); Host.ApplyTheme(); Changed(false); };
 
-            _keysHead = new TextLabel { Text = "TECLADO NA TELA", Font = Fonts.Eyebrow, Muted = true, LetterSpacing = 0.6f, Tag = "muted", Halo = true };
+            _keysHead = new TextLabel { Text = "Teclas e cliques sobre o jogo", Font = Fonts.Eyebrow, Muted = true, Tag = "muted", Halo = true };
             Content.Controls.Add(_keysHead);
             Content.Controls.Add(_keysCard);
             _keysSize.Slider.Minimum = 6;
@@ -706,9 +706,9 @@ namespace MacroTouch
             _keysOpacity.Slider.Maximum = 70;
             _keysPos.SetItems(KeysPosNames);
             _keysCard.Add("Ao gravar", "As teclas e os botões do mouse acendem enquanto você grava (e quando você joga numa rodada)", _keysRecord, 40, 20);
-            _keysCard.Add("Ao rodar ou ensaiar um fluxo", "Acendem enquanto o fluxo e os macros das reações apertam e clicam", _keysPlay, 40, 20);
+            _keysCard.Add("Ao rodar ou testar um fluxo", "Acendem enquanto o fluxo e os macros das reações apertam e clicam", _keysPlay, 40, 20);
             _keysCard.Add("Ao rodar um macro", "Acendem as teclas e os cliques do macro, mesmo num macro só de cliques", _keysMacro, 40, 20);
-            _keysCard.Add("Tamanho", "Um só para o teclado e o mouse", _keysSize, 206, 30);
+            _keysCard.Add("Tamanho", "O mesmo para o teclado e o mouse", _keysSize, 206, 30);
             _keysCard.Add("Transparência do teclado", "Só o teclado sobre o jogo; não altera a janela do app", _keysOpacity, 206, 30);
             _keysCard.Add("Lugar na tela", "Os dois ficam juntos. No canto da faixa, ficam ao lado dela", _keysPos, 166, 30);
             _keysFoot = Foot("Ajuste antes de gravar. Ao gravar, o teclado deixa os cliques passarem e não aparece nas fotos; se o Windows não permitir excluí-lo, ele não aparece.");
@@ -1298,7 +1298,7 @@ namespace MacroTouch
         private static StripSample DefaultSample()
         {
             var s = new StripSample();
-            s.Rows[0].Main = "12 ciclos";
+            s.Rows[0].Main = "Meu macro";
             s.Rows[0].Sub = "· 00:41";
             s.Rows[0].Running = true;
             return s;

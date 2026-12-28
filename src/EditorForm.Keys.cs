@@ -244,7 +244,7 @@ namespace MacroTouch
                     note = name + " fica apertada por " + StepTimeline.Seconds(s.DurationMs) + ", sem nada no meio.";
                     break;
                 case StepKind.Down:
-                    if (pair[i] < 0) note = name + " fica apertada até o fim do ciclo.";
+                    if (pair[i] < 0) note = name + " fica apertada até o fim da volta.";
                     else if (pair[i] == i + 1) note = name + " fica apertada até o passo " + (pair[i] + 1) + ", o \"Solta " + name + "\".";
                     else note = "Com " + name + " apertada: " + Span(i + 2, pair[i]) + ". Mudar o \"Segura por\" move só o passo " + (pair[i] + 1) + ", o \"Solta " + name + "\".";
                     break;
@@ -366,7 +366,7 @@ namespace MacroTouch
             s.Button = segButton.SelectedIndex == 1 ? "right" : null;
             Changed = true;
             list.Invalidate();
-            lblKind.Text = s.ActionLabel().ToUpperInvariant();
+            lblKind.Text = s.ActionLabel();
             SyncTimeline();
         }
 

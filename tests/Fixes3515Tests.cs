@@ -52,10 +52,10 @@ namespace MacroTouch.Tests
             return card.MenuShown;
         }
 
-        // A box card's menu ("add" or "more"), and one of its items.
+        // A stage's ⋯, and one of its items.
         private static void ChooseNode3515(NodeCard card, string menu, string item)
         {
-            if (menu == "add") card.OpenAddMenu(); else card.OpenMoreMenu();
+            card.OpenMoreMenu();
             PumpFor(20);
             ChooseInMenu3515(card.MenuShown, item, "cartão da caixa, menu " + menu);
         }
@@ -64,13 +64,6 @@ namespace MacroTouch.Tests
         private static string PaneHeading3515(FlowsPage page)
         {
             return PageField<TextLabel>(page, "_paneTitle").Text + " | " + PageField<TextLabel>(page, "_paneSubtitle").Text;
-        }
-
-        // The panel's tab by its meaning (0 Como rodar, 1 Detalhes): the strip shows Detalhes first.
-        private static void ShowPaneTab3515(FlowsPage page, int paneTab)
-        {
-            PageField<TabStrip>(page, "_paneTabs").SelectedIndex = FlowsPage.TabOf(paneTab);
-            PumpFor(20);
         }
 
         // The panel's title and subtitle, from any control inside the page (or the page).
@@ -83,39 +76,45 @@ namespace MacroTouch.Tests
         private static string PaneTitle3515(Control inside) { return PageField<TextLabel>(PageAbove3515(inside), "_paneTitle").Text; }
         private static string PaneSub3515(Control inside) { return PageField<TextLabel>(PageAbove3515(inside), "_paneSubtitle").Text; }
 
-        // Rodar fluxo's key: beside its words when the header has the room; when
-        // it gave the room to the other words, its tooltip and Como rodar say it.
+        // Rodar's key: beside its words when the header has the room; when it
+        // gave the room to the other words, its tooltip and Ajustes say it.
         private static void CheckRunKey3515(MainForm form, FlowsPage page, string what)
         {
             var run = page.RunButton;
             string key = ((IPageHost)form).FlowPlayKeyText ?? "";
             if (key.Length == 0) { Equal("", run.Hint, what + ": sem tecla, mostrou uma"); return; }
-            if (run.Hint.Length > 0) { Equal(key, run.Hint, what + ": mostrou outra tecla"); return; }
-            Assert(PageField<int>(page, "_headStep") >= 1, what + ": a tecla sumiu com espaço para ela");
+            if (run.Hint.Length > 0) { Equal("tecla " + key, run.Hint, what + ": mostrou outra tecla"); return; }
+            Assert(PageField<int>(page, "_headStep") >= 2, what + ": a tecla sumiu com espaço para ela");
             StringContains(PageField<ToolTip>(page, "_tips").GetToolTip(run), key, what + ": sem espaço, a dica não disse a tecla");
-            StringContains(PageField<TextLabel>(page, "_runKey").Text, key, what + ": sem espaço, Como rodar não disse a tecla");
+            Equal(key, PageField<KeyLine>(page, "_keyLine").Key, what + ": sem espaço, Ajustes não disse a tecla");
         }
 
-        // Whether a box card's menu ("add" or "more") offers an item (the menu closed again).
+        // Whether a stage's ⋯ offers an item (the menu closed again).
         private static bool NodeMenuHas3515(NodeCard card, string menu, string item)
         {
-            if (menu == "add") card.OpenAddMenu(); else card.OpenMoreMenu();
+            card.OpenMoreMenu();
             PumpFor(10);
             bool has = card.MenuShown != null && card.MenuShown.Items[item] != null;
             if (card.MenuShown != null) card.MenuShown.Close();
             return has;
         }
 
-        // Nova reação's way that raises AddClicked: from the recording, or a round recorded first.
+        // Nova reação on the panel (3.6: straight to the photos of the round;
+        // without them, which way to have one is asked first).
         private static void ClickNodeAdd3515(NodeCard card)
         {
-            card.OpenAddMenu(); PumpFor(10);
-            var m = card.MenuShown;
-            ChooseInMenu3515(m, m.Items["pick"] != null ? "pick" : "record", "Nova reação do cartão da caixa");
+            ClickControl(card.AddButton);
+            PumpFor(20);
         }
 
-        // "Nova reação › Capturar no jogo" of the box where a new one goes: the
-        // chosen item's box chosen first, as a click on it on the map would.
+        // A new one from the game's screen now, where a new one goes.
+        private static void AddLive36(FlowsPage page)
+        {
+            CallHidden(page, "AddLiveAt", CallHidden(page, "TargetNode"), false, null, false, "");
+        }
+
+        // The same from the panel of the box where it goes: the chosen item's
+        // box chosen first, as a click on it on the map would.
         private static void NewLive3515(FlowsPage page)
         {
             var nodeCard = PageField<NodeCard>(page, "_nodeCard");
@@ -126,48 +125,54 @@ namespace MacroTouch.Tests
                 if (target.Length == 0) CallHidden(page, "ChooseMain"); else CallHidden(page, "ChooseNode", target);
                 PumpFor(20);
             }
-            ChooseNode3515(nodeCard, "add", "live");
+            AddLive36(page);
         }
 
-        // The page's own menus ("flow": the flow's ⋯; "recording": the recording's
-        // chip), and one of their items.
+        // One of the items of the flow's ⋯.
         private static void ChoosePage3515(FlowsPage page, string menu, string item)
         {
-            CallHidden(page, menu == "flow" ? "OpenFlowMenu" : "OpenRecordingMenu");
+            CallHidden(page, "OpenFlowMenu");
             PumpFor(20);
             ChooseInMenu3515(page.MenuShown, item, "página Fluxos, menu " + menu);
         }
 
-        // The complete map: the page opens on the overview (3.5.15); the older
-        // tests of the complete map's own drawing (its cards, rows, tags) ask it.
+        // The map of 3.5, lying down (3.6: "Mapa antigo, deitado"), for the
+        // tests of its own drawing: its cards, rows and tags.
         private static void MapComplete3515(FlowsPage page)
         {
-            var mode = PageField<Segmented>(page, "_mapMode");
-            if (mode.SelectedIndex != 1) { mode.SelectedIndex = 1; PumpFor(30); }
-            Assert(!PageField<FlowMap>(page, "_map").Overview, "o mapa não passou a Completo");
+            if (page.MapControl.Overview) { CallHidden(page, "ChangeMapKind"); PumpFor(30); }
+            Assert(!page.MapControl.Overview, "o mapa não passou ao desenho antigo");
         }
 
         // The overview's parts never one over another: the boxes, the cards
-        // beside them and on the lines, the tags, the line's next steps.
+        // beside them and on the lines, and the invitations (another reaction,
+        // the next stage, one for any stage). From far, a box's "+" is in it.
         private static void OverviewApart3515(FlowMap map, string when)
         {
             Assert(map.Overview, when + ": a sonda: o mapa não está na visão geral");
             using (var bmp = new Bitmap(Math.Max(1, map.Width), Math.Max(1, map.Height))) map.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
             var parts = new List<KeyValuePair<string, RectangleF>>();
             Action<string, RectangleF> add = delegate(string name, RectangleF r) { if (!r.IsEmpty) parts.Add(new KeyValuePair<string, RectangleF>(name, r)); };
-            add("a caixa principal", map.MainOnScreen);
-            add("o próximo passo do principal", map.AddOnScreen);
-            add("a etiqueta do principal", map.GlobalsTagRect(""));
+            bool far = map.SeenFromFar;
+            Action<string, RectangleF, RectangleF> plus = delegate(string name, RectangleF r, RectangleF box)
+            {
+                if (!far) { add(name, r); return; }
+                if (!r.IsEmpty) Assert(RectangleF.Inflate(box, 0.5f, 0.5f).Contains(r), when + ": de longe, " + name + " saiu da caixa: " + r + " / " + box);
+            };
+            add("a etapa 1", map.MainOnScreen);
+            plus("o + da etapa 1", map.AddOnScreen, map.MainOnScreen);
+            add("a próxima etapa, depois da etapa 1", map.StageInviteOnScreen(""));
+            add("a nova reação em qualquer etapa", map.AnyInviteOnScreen);
             var seen = new HashSet<string>();
             for (int i = 0; i < map.Rows.Count; i++)
             {
                 add("o cartão " + map.Rows[i].Name, map.RowOnScreen(i));
-                add("o próximo passo depois de " + map.Rows[i].Name, map.NextStepOnScreen(i));
+                add("a próxima etapa, depois de " + map.Rows[i].Name, map.NextStepOnScreen(i));
                 var n = map.Rows[i].Next;
                 if (n == null || !seen.Add(n.Id ?? "")) continue;
                 add("a caixa " + n.Name, map.NodeOnScreen(n.Id));
-                add("o próximo passo da caixa " + n.Name, map.NodeAddOnScreen(n.Id));
-                add("a etiqueta da caixa " + n.Name, map.GlobalsTagRect(n.Id));
+                plus("o + da caixa " + n.Name, map.NodeAddOnScreen(n.Id), map.NodeOnScreen(n.Id));
+                add("a próxima etapa, depois da caixa " + n.Name, map.StageInviteOnScreen(n.Id));
             }
             Assert(parts.Count >= 3, when + ": a sonda: o mapa não desenhou partes bastantes (" + parts.Count + ")");
             for (int a = 0; a < parts.Count; a++)
@@ -191,16 +196,11 @@ namespace MacroTouch.Tests
             return string.Join(" ", parts.ToArray());
         }
 
-        // A reaction's place in its list ("prioridade 1 de 2"), as the panel's subtitle says it.
-        private static string OrderText3515(Control inside)
+        // The chosen reaction's place in its list ("1 de 2"), as its card was told it.
+        private static string OrderText3515(ReactionCard card)
         {
-            var m = System.Text.RegularExpressions.Regex.Match(PaneSub3515(inside), @"prioridade \d+ de \d+");
-            return m.Success ? m.Value : "";
-        }
-
-        private static IconButton OrderButton3515(Control inside, bool up)
-        {
-            return PageField<IconButton>(PageAbove3515(inside), up ? "_orderUp" : "_orderDown");
+            var at = PageField<ReactionPlace>(card, "_at");
+            return at.Number + " de " + at.Count;
         }
 
         private static int Occurrences3515(string text, string part)
@@ -248,31 +248,29 @@ namespace MacroTouch.Tests
 
         private static void RegisterFixes3515Tests()
         {
-            Run("3.5.15 D1: o cartão diz que a caixa de destino roda uma vez (ou repete), como ela está", TestOnceDestination3515);
+            Run("3.5.15 D1: o cartão diz que a etapa de destino roda uma vez (ou repete), como ela está", TestOnceDestination3515);
             Run("3.5.15 D2: a Prévia diz a espera ao chegar uma vez só", TestArrivalWaitOnce3515);
             Run("3.5.15 D3: contagens no singular quando é uma (imagem, clique, passo, ciclo, macro, foto)", TestSingulars3515);
             Run("3.5.15 D4/I10/I11/I12/S4: Prévia em cartões com a foto da gravação, sem lista nativa, sem rolar com 2, um aviso só", TestPreviewTiles3515);
-            Run("3.5.15 D5: visão geral do mapa com os nomes inteiros a 100%, 75% e 50%, as caixas no lugar", TestOverviewWords3515);
-            Run("3.5.15 D6/D7: o Avançado abre largo (duas colunas) e o pé tem a sua linha", TestEditorRoom3515);
+            Run("3.5.15 D6/D7: Mais opções abre no painel, da largura dele, sem tirar o espaço do mapa, e o pé tem o seu lugar", TestEditorRoom3515);
             Run("3.5.15 I1/I2/I5/I8: um título por nível, a faixa desfeita, Como rodar sem botão gêmeo", TestOneTitlePerLevel3515);
             Run("3.5.15 I3: nenhum botão de destaque no painel (o Aplicar do editor é a exceção)", TestPanelNoAccent3515);
-            Run("3.5.15 I4: um glossário só (Quando / Faz / Depois; Clicar, Rodar macro, Só olhar; caixa; passa para)", TestGlossary3515);
+            Run("3.5.15 I4: um glossário só (Quando / Fazer / Depois; Clicar, Rodar macro, Só olhar; etapa; avança)", TestGlossary3515);
             Run("3.5.15 I6/I7: Refazer com a seta curva espelhada; Exportar com ícone de exportar, no ⋯", TestHistoryIcons3515);
-            Run("3.5.15 I9: o chip da gravação diz o que é, também só com o ícone", TestRecordingChip3515);
+            Run("3.5.15 I9: o botão das fotos da rodada diz o que é, também só com o ícone, e as abre", TestRecordingChip3515);
             Run("3.5.15 I13: as dicas do painel começam com maiúscula", TestHintsCapitalized3515);
-            Run("3.5.15 I14: a nota da Biblioteca tem fundo próprio sobre a foto", TestLibraryNotePlate3515);
             Run("3.5.15 I14: texto cinza direto sobre a foto ganha sombra, em todas as páginas", TestPhotoText3515);
             Run("3.5.15 S1: nome padrão de reação único no fluxo", TestUniqueDefaultName3515);
             Run("3.5.15 S2: a Prévia mostra o fim do caminho e oferece uma reação ali", TestEndOfPath3515);
             Run("3.5.15 S3: imagens parecidas na mesma caixa, medidas nas fotos, só quando a de cima rouba a tela", TestLookalikes3515);
-            Run("3.5.15: ⤢ amplia a janela à área de trabalho (o Controle fica no tamanho dele) e lembra", TestWideWindow3515);
+            Run("3.5.15: □ amplia a janela à área de trabalho, em todas as páginas, e lembra", TestWideWindow3515);
             Run("3.5.15: a largura do painel é arrastada, limitada e lembrada", TestPaneWidth3515);
-            Run("3.5.15: Geral | Completo troca o desenho do mapa e lembra", TestMapMode3515);
+            Run("3.5.15: Mapa antigo, deitado, no ⋯, troca o desenho do mapa e lembra", TestMapMode3515);
             Run("3.5.15: controles criados depois do tema usam o tema da janela", TestRuntimeTheme3515);
-            Run("3.5.15: cabeçalho em uma linha sem sobrepor, de 740 a 560 px", TestHeaderRow3515);
+            Run("3.5.15: cabeçalho e ferramentas do mapa sem sobrepor, de 740 a 560 px", TestHeaderRow3515);
             Run("3.5.15: menus dos cartões (imagem, precisão, ⋯, nova reação) e a precisão salva", TestCardMenus3515);
             Run("3.5.15: a visão geral não se mexe ao escolher, e nada fica por cima de nada", TestOverviewStill3515);
-            Run("3.5.15: na visão geral, o nome na linha não cobre a coluna da caixa de cima", TestOverviewColumn3515);
+            Run("3.5.15: no mapa, a reação que leva à etapa seguinte não cobre as que ficam ao lado", TestOverviewColumn3515);
         }
 
         // ---- D1 ----
@@ -281,13 +279,13 @@ namespace MacroTouch.Tests
         {
             // The sentence, at both sides of the boundary.
             var r = Reaction35("Barra", "switch");
-            r.Next = new FlowNode { Kind = "macro", Macro = "Luta do boss.json" };
+            r.Next = new FlowNode { Kind = "macro", Macro = "Luta do boss.json", Once = true };
             var at = new ReactionPlace { Here = "Enel-Portal", NextName = "Luta do boss", NextOnce = true };
             string once = ReactionCard.SayFor(r, at, true);
-            StringContains(once, "passa para o Luta do boss, que roda uma vez e espera uma reação dele", "D1: a frase da caixa de uma vez");
-            Assert(!once.Contains("repete"), "D1: a caixa de uma vez foi dita repetindo: " + once);
-            at.NextOnce = false;
-            StringContains(ReactionCard.SayFor(r, at, true), "que repete até uma reação dele", "D1: a frase da caixa que repete");
+            StringContains(once, "Roda Luta do boss uma vez.", "D1: a frase da etapa de uma vez");
+            Assert(!once.Contains("repetir"), "D1: a etapa de uma vez foi dita repetindo: " + once);
+            r.Next.Once = at.NextOnce = false;
+            StringContains(ReactionCard.SayFor(r, at, true), "Passa a repetir Luta do boss.", "D1: a frase da etapa que repete");
             // The page tells the card (PlaceOf), from the box as the file has it.
             ResetFormState();
             Macros3515();
@@ -303,12 +301,12 @@ namespace MacroTouch.Tests
                 {
                     var card = PageField<ReactionCard>(page, "_card");
                     OpenFlow3515(form, page, path, bar.Id);
-                    StringContains(card.SayText, "que roda uma vez e espera", "D1: na página, a caixa de uma vez foi dita repetindo: " + card.SayText);
+                    StringContains(card.SayText, "Roda Luta do boss uma vez.", "D1: na página, a etapa de uma vez foi dita repetindo: " + card.SayText);
                     var g = Flow.Load(path);
                     g.Reactions[0].Next.Once = false;
                     FlowLibrary.SaveOver(g, path);
                     OpenFlow3515(form, page, path, bar.Id);
-                    StringContains(card.SayText, "que repete até", "D1: na página, a caixa em Repete não foi dita repetindo: " + card.SayText);
+                    StringContains(card.SayText, "Passa a repetir Luta do boss.", "D1: na página, a etapa em Repete não foi dita repetindo: " + card.SayText);
                 });
             }
             finally { Cleanup3515(); }
@@ -361,8 +359,8 @@ namespace MacroTouch.Tests
             var m = new FlowPreviewMacro("um.json", ClientMacro("um", 1), "");
             Assert(m.SummaryText.StartsWith("1 passo · 1 clique", StringComparison.Ordinal), "D3: o resumo de um macro de um passo: " + m.SummaryText);
             Assert(m.Detail.StartsWith("1 passo ·", StringComparison.Ordinal), "D3: o detalhe de um macro de um passo: " + m.Detail);
-            Equal("Concluído: 1 ciclo", Player.CyclesDoneText(1), "D3: o fim de um ciclo");
-            Equal("Concluído: 3 ciclos", Player.CyclesDoneText(3), "D3: o fim de três ciclos");
+            Equal("Concluído: 1 volta", Player.CyclesDoneText(1), "D3: o fim de uma volta");
+            Equal("Concluído: 3 voltas", Player.CyclesDoneText(3), "D3: o fim de três voltas");
             Equal("Fluxo importado com 1 macro novo e 1 reutilizado.", LibraryPage.ImportedText(1, 1), "D3: a importação com um de cada");
             Equal("Fluxo importado com 2 macros novos e 0 reutilizados.", LibraryPage.ImportedText(2, 0), "D3: a importação no plural");
             StringContains(RecordingViewer.NearlyAlwaysText(1), "única foto", "D3: uma gravação de uma foto");
@@ -461,43 +459,6 @@ namespace MacroTouch.Tests
 
         // ---- D5 ----
 
-        private static void TestOverviewWords3515()
-        {
-            ResetFormState();
-            Flow flow;
-            string path = BossFlowPath35(out flow);
-            try
-            {
-                WithFlowsPage35(delegate(MainForm form, FlowsPage page)
-                {
-                    var map = page.MapControl;
-                    OpenFlow3515(form, page, path, null);
-                    Assert(map.Overview, "o mapa não abriu na visão geral");
-                    map.Fit(); map.Refresh();
-                    var box = map.MainOnCanvas;
-                    int checkedRows = 0;
-                    foreach (int pct in new[] { 100, 75, 50 })
-                    {
-                        ZoomTo359(map, map.CenterOfMain, pct);
-                        PumpFor(20);
-                        Equal(box, map.MainOnCanvas, "D5: a caixa principal mudou de lugar a " + pct + "%");
-                        OverviewApart3515(map, "D5 a " + pct + "%");
-                        for (int i = 0; i < map.Rows.Count; i++)
-                        {
-                            var r = map.RowOnCanvas(i);
-                            if (r.IsEmpty) continue;
-                            float want = map.OverviewWordsWidth(i, pct / 100.0);
-                            if (want > 200) continue;   // longer names may end in "…" (their room is the box's column)
-                            checkedRows++;
-                            Assert(r.Width + 0.5f >= want, "D5: a " + pct + "%, “" + map.Rows[i].Name + "” não coube (" + r.Width + " de " + want + ")");
-                        }
-                    }
-                    Assert(checkedRows >= 9, "D5: a sonda não mediu linhas bastantes (" + checkedRows + ")");
-                });
-            }
-            finally { Cleanup3515(); }
-        }
-
         // The overview drawn the same whatever is chosen (the chosen box's
         // "+ Reação" once widened its column: the map moved under the click).
         private static void TestOverviewStill3515()
@@ -534,9 +495,9 @@ namespace MacroTouch.Tests
             finally { Cleanup3515(); }
         }
 
-        // The main's column (its pills) going below its box, and the words on the
-        // line to the box under it long enough to reach that column: they go
-        // under the column (they once sat over its last pills).
+        // The first stage's reactions going below its box, and the one that
+        // leads to the next stage, with a long name: in one column it comes
+        // under them; with room, beside them (it once sat over the last ones).
         private static void TestOverviewColumn3515()
         {
             ResetFormState();
@@ -560,8 +521,8 @@ namespace MacroTouch.Tests
                     var pill = map.RowOnCanvas(map.Rows.FindIndex(x => x.Name == "Aviso três"));
                     var words = map.RowOnCanvas(map.Rows.FindIndex(x => x.Next != null));
                     Assert(pill.Bottom > main.Bottom + 10, "a sonda: a coluna do principal não desceu abaixo da caixa (" + pill + " / " + main + ")");
-                    Assert(words.Right > pill.Left, "a sonda: o nome na linha não chega à coluna (" + words + " / " + pill + ")");
-                    Assert(words.Top >= pill.Bottom, "E1: o nome na linha começa antes do fim da coluna (" + words + " / " + pill + ")");
+                    if (map.OneColumn) Assert(words.Top >= pill.Bottom, "E1: a que leva adiante começa antes do fim das outras (" + words + " / " + pill + ")");
+                    else Assert(words.Right <= pill.Left, "E1: a que leva adiante entrou na coluna das outras (" + words + " / " + pill + ")");
                     foreach (int pct in new[] { 100, 75, 50 })
                     {
                         ZoomTo359(map, map.CenterOfMain, pct); PumpFor(20);
@@ -586,16 +547,26 @@ namespace MacroTouch.Tests
                     var target = flow.AllReactions().Find(x => x.Name == "Tela do chefão");
                     OpenFlow3515(form, page, path, target.Id);
                     var pane = PageField<Control>(page, "_pane");
-                    int before = pane.Width;
-                    CallHidden(page, "DoEditReaction"); PumpFor(80);
-                    var editor = PageField<ReactionEditor>(page, "_editor");
-                    Assert(editor != null && editor.Width >= editor.LogicalToDeviceUnits(480), "D6: o Avançado abriu estreito (" + (editor == null ? 0 : editor.Width) + " px)");
-                    Assert(page.MapControl.Width >= page.LogicalToDeviceUnits(FlowsPage.MinMapWhileEditing) - 2, "D6: o mapa sumiu com o Avançado aberto (" + page.MapControl.Width + ")");
-                    var line = PageField<Control>(editor, "_footLine");
-                    var mark = PageField<Control>(editor, "_mark");
-                    Assert(line.Visible && line.Top >= editor.Body.Bottom && mark.Top >= line.Bottom + editor.LogicalToDeviceUnits(8), "D7: o pé do Avançado ficou colado no corpo (linha " + line.Bounds + ", corpo " + editor.Body.Bounds + ", marca " + mark.Bounds + ")");
-                    CallHidden(page, "DropEditor", false); page.Relayout(); PumpFor(40);
-                    Equal(before, pane.Width, "fechar o Avançado não devolveu a largura do painel");
+                    int before = pane.Width, mapBefore = page.MapControl.Width;
+                    var options = Options36(page); PumpFor(60);
+                    Equal(before, pane.Width, "D6: Mais opções mudou a largura do painel");
+                    Assert(options.Width >= pane.Width - options.LogicalToDeviceUnits(4), "D6: Mais opções não tem a largura do painel (" + options.Width + " de " + pane.Width + " px)");
+                    Equal(mapBefore, page.MapControl.Width, "D6: Mais opções tirou espaço do mapa");
+                    Assert(page.MapControl.Width >= page.LogicalToDeviceUnits(FlowsPage.MinMapWidth) - 2, "D6: o mapa sumiu com Mais opções aberta (" + page.MapControl.Width + ")");
+                    // The foot comes with the first change, in its own place under the rows.
+                    var foot = PageField<Control>(options, "_foot");
+                    var body = PageField<Control>(options, "_body");
+                    Assert(!OwnVisibleState(foot), "D7: sem mudança, o pé apareceu");
+                    OptionName36(options, "Tela do chefão 2"); PumpFor(40);
+                    int air = options.LogicalToDeviceUnits(8);
+                    Assert(OwnVisibleState(foot) && foot.Top >= body.Bottom && foot.Bottom <= options.Height, "D7: o pé de Mais opções não tem o seu lugar (pé " + foot.Bounds + ", corpo " + body.Bounds + ")");
+                    foreach (var b in new[] { options.CancelButton, options.ApplyButton })
+                        Assert(OwnVisibleState(b) && b.Top >= air && b.Bottom <= foot.Height - air, "D7: " + b.Caption + " ficou colado na borda do pé (" + b.Bounds + " em " + foot.Size + ")");
+                    ClickControl(options.CancelButton); PumpFor(20);
+                    Assert(!options.HasChanges && !OwnVisibleState(foot), "D7: Cancelar não desfez o rascunho, ou o pé ficou");
+                    CallHidden(page, "LeaveOptions"); PumpFor(40);
+                    Assert(OptionsNow36(page) == null, "‹ não fechou Mais opções");
+                    Equal(before, pane.Width, "fechar Mais opções não devolveu a largura do painel");
                 });
             }
             finally { Cleanup3515(); }
@@ -617,6 +588,7 @@ namespace MacroTouch.Tests
         {
             Assert(typeof(FlowsPage).GetField("_bar", BindingFlags.Instance | BindingFlags.NonPublic) == null, "I5: a faixa do item voltou");
             Assert(typeof(FlowsPage).GetField("_configure", BindingFlags.Instance | BindingFlags.NonPublic) == null, "I8: o botão gêmeo de Como rodar voltou");
+            Assert(typeof(FlowsPage).GetField("_mapExpand", BindingFlags.Instance | BindingFlags.NonPublic) == null, "I5: ⤢ voltou ao mapa (o □ da barra do título faz isso)");
             ResetFormState();
             Flow flow;
             string path = BossFlowPath35(out flow);
@@ -638,12 +610,10 @@ namespace MacroTouch.Tests
                     Equal(1, seen, "I1: o nome da reação apareceu mais de uma vez (ou nenhuma) fora do mapa");
                     Equal(1, flowNames, "I1: o nome do fluxo apareceu mais de uma vez");
                     Assert(!page.Header.Visible, "I1: o título da página voltou acima do título do fluxo");
-                    var title = PageField<Control>(page, "_title");
-                    var undo = PageField<Control>(page, "_undoFlow");
-                    Assert(undo.Parent == title.Parent && Math.Abs(undo.Top - title.Top) <= page.LogicalToDeviceUnits(4), "I5: desfazer saiu da linha do título do fluxo");
-                    Assert(PageField<Control>(page, "_diagnoseFlow").Parent == PageField<Control>(page, "_pane"), "I5: o diagnóstico saiu do topo do painel");
-                    Assert(PageField<Control>(page, "_mapExpand").Parent == page.MapControl, "I5: ⤢ saiu do cabeçalho do mapa");
-                    StringContains(string.Join(",", PageField<TabStrip>(page, "_paneTabs").Items.ToArray()), "Como rodar", "I8: a aba Como rodar sumiu");
+                    var tools = PageField<Control>(page, "_tools");
+                    Assert(PageField<Control>(page, "_undoFlow").Parent == tools && tools.Parent == page.MapControl && tools.Top > page.MapControl.Height / 2, "I5: desfazer saiu do pé do mapa");
+                    Assert(PageField<Control>(page, "_diagnoseFlow").Parent == PageField<ScrollHost>(page, "_runBody").Content, "I5: o diagnóstico saiu dos ajustes do fluxo");
+
                     // I2: a box that runs once says it once (the rest is in tooltips).
                     var onceFlow = Flow.Load(path); onceFlow.MainOnce = true; FlowLibrary.SaveOver(onceFlow, path);
                     page.OpenOn(path, null, false); GoTo(form, "controle"); GoTo(form, "fluxos"); PumpFor(60);
@@ -680,7 +650,7 @@ namespace MacroTouch.Tests
                             var b = c as IconButton;
                             if (b == null || !b.Visible) continue;
                             bool inEditor = false;
-                            for (var p = b.Parent; p != null; p = p.Parent) if (p is ReactionEditor) inEditor = true;
+                            for (var p = b.Parent; p != null; p = p.Parent) if (p is ReactionOptions) inEditor = true;
                             if (inEditor) continue;
                             Assert(b.Role != ButtonRole.Accent, "I3: botão de destaque no painel (" + when + "): " + (b.Caption.Length > 0 ? b.Caption : b.AccessibleName));
                         }
@@ -693,7 +663,7 @@ namespace MacroTouch.Tests
                     ClickMap(page.MapControl, page.MapControl.CenterOfNode(target.Next.Id));
                     check("caixa");
                     ShowPaneTab3515(page, 0);
-                    check("Como rodar");
+                    check("Ajustes");
                     ShowPaneTab3515(page, 1);
                 });
             }
@@ -743,7 +713,7 @@ namespace MacroTouch.Tests
                 s.GuidedChoose(bar.Id);
                 clean("a Prévia", s.ChoiceDestText(bar.Id) + " | " + s.ChoiceActSub(bar.Id) + " | " + s.ContextKind + " | " + s.GuidedNowText);
                 var summary = (string)typeof(FlowDiagnosticForm).GetMethod("ConfigurationSummary", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[] { f, f.Reactions[0] });
-                StringContains(summary, "Depois · passa para “Luta do boss”", "I4: o Diagnóstico não usa \"passa para\"");
+                StringContains(summary, "Depois · avança para “Luta do boss”", "I4: o Diagnóstico não usa \"avança\"");
                 StringContains(summary, "Faz · só olha", "I4: o Diagnóstico não usa \"Só olhar\"");
                 clean("o Diagnóstico", summary);
                 clean("o Diagnóstico da caixa", FlowDiagnostics.Describe(f, "nada", bar.Next.Id) + FlowDiagnostics.Describe(f, bar.Next.Reactions[0].Id, ""));
@@ -799,8 +769,7 @@ namespace MacroTouch.Tests
                     var look = export.Tag as AppMenu.Look;
                     Assert(look != null && look.Icon == Icons.Export, "I7: Exportar não tem o ícone de exportar");
                     menu.Close();
-                    // R1: every Exportar of the app (the Biblioteca's, the Controle's) with it, none with Salvar's.
-                    Equal(Icons.Export, PageField<IconButton>((Control)PageOf(form, "biblioteca"), "_export").Icon, "I7: o Exportar da Biblioteca");
+                    // R1: every Exportar of the app with it, none with Salvar's (3.6: the Biblioteca's is in its "⋯", TestLibraryMenus36).
                     Equal(Icons.Export, FormField<IconButton>(form, "btnExport").Icon, "I7: o Exportar do Controle");
                 });
             }
@@ -823,18 +792,21 @@ namespace MacroTouch.Tests
                 {
                     OpenFlow3515(form, page, path, f.Reactions[0].Id);
                     var chip = PageField<IconButton>(page, "_recButton");
-                    string clock = MainForm.TakeClock(rec.DurationMs);
-                    // Narrow (the panel open): the icon, with what it is in its name.
-                    Assert(OwnVisibleState(chip), "I9: o chip da gravação sumiu");
-                    StringContains(chip.AccessibleName, "Gravação de " + clock, "I9: só com o ícone, o chip não diz o que é");
+                    // Narrow (the panel open): short, or the icon alone, with what it is in its name.
+                    Assert(OwnVisibleState(chip), "I9: o botão das fotos da rodada sumiu");
+                    Equal("Abrir as fotos da rodada", chip.AccessibleName, "I9: só com o ícone, o botão não diz o que é");
+                    Assert(chip.Caption != "Abrir", "I9: o botão virou só \"Abrir\"");
                     // Wide (the panel folded): its words.
                     CallHidden(page, "ToggleDetails"); PumpFor(40);
-                    Equal("Gravação " + clock, chip.Caption, "I9: com espaço, o chip não disse \"Gravação\" e a duração");
-                    Assert(chip.Caption != "Abrir", "I9: o chip voltou a ser só \"Abrir\"");
+                    Equal("Fotos da rodada", chip.Caption, "I9: com espaço, o botão não disse o que é");
                     CallHidden(page, "ToggleDetails"); PumpFor(40);
-                    ClickControl(chip); PumpFor(30);
-                    StringContains(MenuText3515(page.MenuShown), "open=Abrir a gravação", "I9: o chip não abre a gravação");
-                    page.MenuShown.Close();
+                    // How many there are: with the flow's settings.
+                    StringContains(PageField<TextLabel>(page, "_photosNote").Text, rec.Shots.Count + " fotos", "I9: os ajustes não dizem quantas fotos há");
+                    // It opens them at once, with no menu between.
+                    int opened = 0;
+                    MainForm.ShowViewerForTests = delegate(RecordingViewer v) { opened++; return null; };
+                    ClickControl(chip); PumpFor(60);
+                    Equal(1, opened, "I9: o botão não abriu as fotos da rodada");
                 });
             }
             finally { Cleanup3515(); }
@@ -845,24 +817,37 @@ namespace MacroTouch.Tests
         private static void TestHintsCapitalized3515()
         {
             var settings = new Settings();
-            Action<Control, string> check = delegate(Control root, string what)
+            // The hints under a setting, and the small labels.
+            Action<Control, string, int> check = delegate(Control root, string what, int least)
             {
                 int seen = 0;
                 foreach (var c in Tree(root))
                 {
                     var l = c as TextLabel;
-                    if (l == null || !OwnVisibleState(l) || string.IsNullOrEmpty(l.Text) || l.Font != Fonts.Small) continue;
+                    var line = c as SettingLine;
+                    string hint = l != null && l.Font == Fonts.Small ? l.Text : line != null ? line.Hint : "";
+                    if (!OwnVisibleState(c) || string.IsNullOrEmpty(hint)) continue;
                     seen++;
-                    Assert(!char.IsLower(l.Text[0]), "I13: uma dica de " + what + " começa com minúscula: " + l.Text);
+                    Assert(!char.IsLower(hint[0]), "I13: uma dica de " + what + " começa com minúscula: " + hint);
                 }
-                Assert(seen > 0, "I13: a sonda não achou dicas em " + what);
+                Assert(seen >= least, "I13: a sonda achou só " + seen + " dicas em " + what);
             };
             using (var node = new NodeCard { Width = 340 })
             {
-                node.FillMain("Início", "macro principal", false, "Roda uma vez e espera.", false, true, true, "", 6000, true);
-                check(node, "cartão do principal");
+                node.FillMain("Início", "primeiro macro", false, "Roda uma vez e espera.", false, true, true, "", 6000, true);
+                Assert(char.IsUpper(node.WaitHint[0]), "I13: a dica da espera da etapa 1 começa com minúscula: " + node.WaitHint);
                 node.Fill("Início › Luta", "macro", false, "Repete até sair.", false, false, true, true, "", 1500, false);
-                check(node, "cartão da caixa");
+                Assert(char.IsUpper(node.WaitHint[0]), "I13: a dica da espera de uma etapa começa com minúscula: " + node.WaitHint);
+            }
+            var stay = Reaction35("Carta", "continue");
+            using (var options = new ReactionOptions(stay, ReactionPlace.InMain("Início", 1, 1), 2, true, null, null) { Size = new Size(340, 600) })
+            {
+                check(options, "Mais opções", 4);   // the wait, where, any stage, on
+                options.Recovery = true;
+                stay = Reaction35("Espera", "switch");
+                stay.Next = new FlowNode { Kind = "watch" };
+                options.Reset(stay, ReactionPlace.InMain("Início", 1, 1), 2);
+                check(options, "Recuperar se travar", 2);   // after how long, how many times
             }
             using (var editor = new ReactionEditor(Theme.Resolve(settings), settings, 1, Reaction35("Carta", "continue"), new List<LibraryEntry>(), null, null))
             {
@@ -872,42 +857,6 @@ namespace MacroTouch.Tests
         }
 
         // ---- I14 ----
-
-        private static void TestLibraryNotePlate3515()
-        {
-            var settings = new Settings();
-            var theme = Theme.Resolve(settings);
-            Func<bool, Color> middle = delegate(bool solid)
-            {
-                using (var back = new Panel { BackColor = Color.Red, Size = new Size(300, 80) })
-                using (var note = new NoteBox { Text = "Para a Lixeira não apaga de vez.", Solid = solid, Bounds = new Rectangle(10, 10, 280, 60) })
-                using (var bmp = new Bitmap(300, 80))
-                {
-                    back.Controls.Add(note);
-                    note.ApplyTheme(theme);
-                    back.DrawToBitmap(bmp, new Rectangle(0, 0, 300, 80));
-                    return bmp.GetPixel(150, 66);
-                }
-            };
-            var solidColor = middle(true);
-            Assert(solidColor.R < solidColor.G + 60, "I14: a nota sólida deixou a foto (vermelha) passar: " + solidColor);
-            var tinted = middle(false);
-            Assert(tinted.R > tinted.G + 120, "I14: a sonda: a nota translúcida devia deixar o vermelho passar (" + tinted + ")");
-            ResetFormState();
-            using (var form = new MainForm())
-            {
-                form.Opacity = 0; form.Show(); PumpFor(100);
-                var hint = PageField<NoteBox>(PageOf(form, "biblioteca"), "_hint");
-                Assert(hint.Solid, "I14: a nota da Biblioteca não tem fundo próprio");
-                // R1: the chosen one's grey details too: on a card (as the list is), never straight on the photo.
-                GoTo(form, "biblioteca"); PumpFor(40);
-                var library = (Control)PageOf(form, "biblioteca");
-                foreach (string name in new[] { "_sideCap", "_name", "_details" })
-                    Assert(PageField<Control>(library, name).Parent is Card, "I14: " + name + " ficou direto sobre a foto");
-                CheckLayout(library, "biblioteca com o resumo no cartão");
-                form.Hide();
-            }
-        }
 
         // R1 of I14: every grey word straight on the window's photo (no card under
         // it), on every page, gets its soft shadow; only over a photo.
@@ -1005,9 +954,8 @@ namespace MacroTouch.Tests
                             if (!l.Halo) offenders.Add(key + ": " + l.Text.Substring(0, Math.Min(50, l.Text.Length)));
                         }
                     }
-                    // 3.5.16: "NESTE FLUXO" is gone (the parts are in the list): the filter's caption instead.
-                    Assert(PageField<TextLabel>(page, "_titleSub").Halo && PageField<TextLabel>((Control)PageOf(form, "biblioteca"), "_filterCap").Halo,
-                           "I14: o subtítulo do fluxo ou o Mostrar da Biblioteca ficaram sem sombra");
+                    // 3.6: the Biblioteca's own title is straight on the photo.
+                    Assert(PageField<TextLabel>((Control)PageOf(form, "biblioteca"), "_title").Halo, "I14: o título da Biblioteca ficou sem sombra");
                     form.Hide();
                 }
             }
@@ -1048,7 +996,7 @@ namespace MacroTouch.Tests
                 {
                     OpenFlow3515(form, page, path, bar.Next.Reactions[0].Id);
                     FlowsPage.EditReactionForTests = delegate(Reaction r) { named = r.Name; return null; };
-                    CallHidden(page, "DoNewReaction"); PumpFor(30);
+                    AddLive36(page); PumpFor(30);
                     Assert(named != null, "S1: a nova reação não chegou ao editor");
                     foreach (var r in Flow.Load(path).AllReactions()) Assert(r.Name != named, "S1: o nome padrão repetiu \"" + named + "\"");
                     Equal("Reação 3", named, "S1: a segunda da caixa (Reação 2 é da principal) não pulou para a seguinte livre");
@@ -1191,17 +1139,24 @@ namespace MacroTouch.Tests
             {
                 WithFlowsPage35(delegate(MainForm form, FlowsPage page)
                 {
+                    Func<bool> marked = delegate
+                    {
+                        CallHidden(page, "OpenFlowMenu"); PumpFor(20);
+                        var item = page.MenuShown.Items["classic"] as ToolStripMenuItem;
+                        bool on = item != null && item.Checked;
+                        page.MenuShown.Close();
+                        return on;
+                    };
                     OpenFlow3515(form, page, path, null);
-                    var mode = PageField<Segmented>(page, "_mapMode");
-                    Assert(page.MapControl.Overview && mode.SelectedIndex == 0, "o mapa não abriu em Geral");
-                    mode.SelectedIndex = 1; PumpFor(30);
-                    Assert(!page.MapControl.Overview, "Completo não mostrou o mapa de antes");
-                    Equal("completo", Settings.Load().FlowMapMode, "Completo não ficou lembrado");
+                    Assert(page.MapControl.Overview && !marked(), "o mapa não abriu no desenho novo");
+                    ChoosePage3515(page, "flow", "classic"); PumpFor(30);
+                    Assert(!page.MapControl.Overview, "Mapa antigo, deitado, não mostrou o mapa de antes");
+                    Assert(Settings.Load().FlowMapClassic, "Mapa antigo, deitado, não ficou lembrado");
                     OpenFlow3515(form, page, path, null);
-                    Assert(!page.MapControl.Overview && mode.SelectedIndex == 1, "reabrir não manteve Completo");
-                    mode.SelectedIndex = 0; PumpFor(30);
-                    Assert(page.MapControl.Overview, "Geral não voltou à visão geral");
-                    Equal("geral", Settings.Load().FlowMapMode, "Geral não ficou lembrado");
+                    Assert(!page.MapControl.Overview && marked(), "reabrir não manteve o mapa antigo");
+                    ChoosePage3515(page, "flow", "classic"); PumpFor(30);
+                    Assert(page.MapControl.Overview && !marked(), "desmarcar o mapa antigo não voltou ao novo");
+                    Assert(!Settings.Load().FlowMapClassic, "o mapa novo não ficou lembrado");
                 });
             }
             finally { Cleanup3515(); }
@@ -1225,7 +1180,7 @@ namespace MacroTouch.Tests
             using (var node = new NodeCard { Width = 340 })
             {
                 node.ApplyTheme(meia);
-                node.ShowGlobals(new List<GlobalHere> { new GlobalHere { Id = "g1", Name = "Desconectou", On = true } });
+                node.ShowLooks(new List<StageLook> { new StageLook { Id = "g1", Name = "Desconectou", Line = "Em qualquer etapa", Global = true, On = true } });
                 Equal(meia.Accent, ThemeOf3515(node.GlobalToggleFor("g1")).Accent, "o interruptor de \"Também olha\" criado depois pinta com outro tema");
             }
         }
@@ -1241,20 +1196,29 @@ namespace MacroTouch.Tests
                 {
                     OpenFlow3515(form, page, path, null);
                     var size = page.Size;
-                    var names = new[] { "_title", "_new", "_undoFlow", "_redoFlow", "_preview", "_rehearse", "_run", "_flowMore" };
-                    foreach (int w in new[] { 740, 640, 560 })
+                    // One place's buttons: all there, inside it, named, none over another.
+                    Action<int, string[], int> apart = delegate(int w, string[] names, int room)
                     {
-                        page.Size = new Size(page.LogicalToDeviceUnits(w), size.Height); page.Relayout(); PumpFor(30);
                         var shown = new List<Control>();
                         foreach (var n in names) { var c = PageField<Control>(page, n); if (c.Visible) shown.Add(c); }
-                        Equal(names.Length, shown.Count, "a " + w + " px, uma ação do cabeçalho sumiu");
+                        Equal(names.Length, shown.Count, "a " + w + " px, uma ação sumiu de " + string.Join(", ", names));
                         for (int i = 0; i < shown.Count; i++)
                         {
-                            Assert(shown[i].Left >= 0 && shown[i].Right <= page.ClientSize.Width, "a " + w + " px, " + names[i] + " saiu da página: " + shown[i].Bounds);
+                            Assert(shown[i].Left >= 0 && shown[i].Right <= room, "a " + w + " px, " + names[i] + " saiu do lugar: " + shown[i].Bounds + " em " + room);
                             Assert(!string.IsNullOrEmpty(shown[i].AccessibleName) || shown[i] is FlowTitle, "a " + w + " px, " + names[i] + " ficou sem nome acessível");
                             for (int j = i + 1; j < shown.Count; j++)
                                 Assert(!shown[i].Bounds.IntersectsWith(shown[j].Bounds), "a " + w + " px, " + names[i] + " cobriu " + names[j]);
                         }
+                    };
+                    var map = page.MapControl;
+                    var tools = PageField<Control>(page, "_tools");
+                    foreach (int w in new[] { 740, 640, 560 })
+                    {
+                        page.Size = new Size(page.LogicalToDeviceUnits(w), size.Height); page.Relayout(); PumpFor(30);
+                        apart(w, new[] { "_title", "_new", "_preview", "_rehearse", "_setup", "_run", "_flowMore" }, page.ClientSize.Width);
+                        // At the map's foot: the history and the round's photos, clear of the zoom.
+                        apart(w, new[] { "_undoFlow", "_redoFlow", "_record" }, tools.Width);
+                        Assert(map.ClientRectangle.Contains(tools.Bounds) && !tools.Bounds.IntersectsWith(map.ZoomGroup), "a " + w + " px, desfazer e as fotos saíram do mapa ou cobriram o zoom: " + tools.Bounds + " / " + map.ZoomGroup);
                     }
                     page.Size = size; page.Relayout(); PumpFor(20);
                 });
@@ -1269,10 +1233,10 @@ namespace MacroTouch.Tests
                 var r = Reaction35("Carta", "continue");
                 card.Fill(r, ReactionPlace.InMain("Início", 1, 1), null, 0, true, "", false, false);
                 string image = MenuText3515(OpenCardMenu3515(card, "image")); card.MenuShown.Close();
-                Assert(image.Contains("pick=Escolher na gravação") && image.Contains("live=Capturar no jogo") && image.Contains("more="), "com gravação, Trocar a imagem: " + image);
+                Assert(image.Contains("pick=Escolher nas fotos da rodada") && image.Contains("live=Tirar uma foto do jogo agora") && image.Contains("more="), "com fotos da rodada, Trocar foto: " + image);
                 card.Fill(r, ReactionPlace.InMain("Início", 1, 1), null, 0, false, "", false, false);
                 image = MenuText3515(OpenCardMenu3515(card, "image")); card.MenuShown.Close();
-                Assert(!image.Contains("pick=") && image.Contains("record=Gravar uma rodada para escolher"), "sem gravação, Trocar a imagem: " + image);
+                Assert(!image.Contains("pick=") && image.Contains("record=Fotografar uma rodada para escolher"), "sem fotos da rodada, Trocar foto: " + image);
                 int chosen = 0;
                 card.MinScoreChosen += delegate(int v) { chosen = v; };
                 var score = OpenCardMenu3515(card, "score");
@@ -1280,23 +1244,30 @@ namespace MacroTouch.Tests
                 Assert(current != null && current.Checked, "Precisão não marcou o valor de agora (" + r.MinScore + ")");
                 ChooseInMenu3515(score, "s70", "Precisão");
                 Equal(70, chosen, "escolher 70% não pediu 70%");
-                Assert(!MenuText3515(OpenCardMenu3515(card, "more")).Contains("recordmacro"), "o ⋯ de uma que não roda macro ofereceu gravar um macro");
-                card.MenuShown.Close();
+                string own = MenuText3515(OpenCardMenu3515(card, "more")); card.MenuShown.Close();
+                Assert(own.Contains("toggle=Desligar esta reação") && own.Contains("remove=Tirar esta reação…"), "o ⋯ da reação: " + own);
+                Assert(!own.Contains("editmacro="), "o ⋯ de uma que não roda macro ofereceu editar os passos de um: " + own);
+                r.Act = "macro"; r.Macro = "Luta do boss.json";
+                card.Fill(r, ReactionPlace.InMain("Início", 1, 1), null, 0, false, "", false, false);
+                own = MenuText3515(OpenCardMenu3515(card, "more")); card.MenuShown.Close();
+                Assert(own.Contains("editmacro=Editar os passos do macro"), "o ⋯ de uma que roda macro não ofereceu editar os passos dele: " + own);
             }
             using (var node = new NodeCard { Width = 340 })
             {
-                node.HasRecording = true;
-                node.FillMain("Início", "macro principal", false, "Roda.", false, true, true, "", 0, false);
+                node.FillMain("Início", "primeiro macro", false, "Roda.", false, true, true, "", 0, false);
                 node.OpenMoreMenu(); PumpFor(10);
                 string more = MenuText3515(node.MenuShown); node.MenuShown.Close();
                 Assert(!more.Contains("remove=") && !more.Contains("watch="), "o ⋯ do principal ofereceu remover ou só esperar: " + more);
                 node.Fill("Início › Luta", "macro", false, "Repete.", false, false, true, false, "Máximo de 12 reações aqui", 0, false);
                 node.OpenMoreMenu(); PumpFor(10);
                 more = MenuText3515(node.MenuShown); node.MenuShown.Close();
-                Assert(more.Contains("remove=Remover a caixa…") && more.Contains("watch="), "o ⋯ da caixa: " + more);
-                node.OpenAddMenu(); PumpFor(10);
-                Equal("full=Máximo de 12 reações aqui(off)", MenuText3515(node.MenuShown), "sem lugar, Nova reação não disse por quê");
-                node.MenuShown.Close();
+                Assert(more.Contains("remove=Tirar esta etapa…") && more.Contains("watch=Só esperar, sem rodar macro"), "o ⋯ da etapa: " + more);
+                string told = "";
+                bool asked = false;
+                node.Told += delegate(string why) { told = why; };
+                node.AddClicked += delegate { asked = true; };
+                ClickControl(node.AddButton);
+                Assert(!asked && told == "Máximo de 12 reações aqui", "sem lugar, Nova reação não disse por quê: " + told);
             }
             // The page saves the precision chosen on the card.
             ResetFormState();

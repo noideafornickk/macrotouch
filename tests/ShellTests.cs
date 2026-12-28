@@ -68,6 +68,22 @@ namespace MacroTouch.Tests
         // The card a sheet opened on, the last one Answering answered (3.3.1).
         private static bool LastSheetMainChosen;
 
+        // TakeRig uses a sheet whose parent is hidden. Check each card's
+        // own visibility, read the note after choosing and press its button.
+        private static string[] AnswerSheet36(RoundSheet sheet, string answer)
+        {
+            var main = PageField<RoundSheet.SheetOption>(sheet, "_main");
+            var me = PageField<RoundSheet.SheetOption>(sheet, "_me");
+            var chosen = answer == main.Title ? main : answer == me.Title ? me : null;
+            bool start = chosen != null && OwnVisibleState(chosen) && chosen.Enabled;
+            if (start) chosen.Pick();
+            var visible = sheet.TextsForTests;
+            var button = PageField<IconButton>(sheet, start ? "_start" : "_cancel");
+            Assert(OwnVisibleState(button) && button.Enabled, "falta o botão para responder à folha");
+            ClickControl(button);
+            return visible;
+        }
+
         private static string[] Answering(string answer, Action act)
         {
             string[] seen = null;
@@ -76,15 +92,14 @@ namespace MacroTouch.Tests
             {
                 foreach (Form f in Application.OpenForms)
                 {
-                    // 3.3.1: "Gravar uma rodada" and "Ensaiar" ask on a sheet: a
+                    // 3.3.1: "Fotografar uma rodada" and "Testar" ask on a sheet: a
                     // card by its title (then the start), or Cancelar.
                     var sheet = f as RoundSheet;
                     if (sheet != null && sheet.Visible)
                     {
                         watch.Stop();
-                        seen = sheet.TextsForTests;
                         LastSheetMainChosen = sheet.MainChosen;
-                        sheet.AnswerForTests(answer);
+                        seen = AnswerSheet36(sheet, answer);
                         return;
                     }
                     var box = f as ChoiceForm;
@@ -308,6 +323,8 @@ namespace MacroTouch.Tests
         private static void TestDrawerRules()
         {
             ResetFormState();
+            MacroLibrary.Ensure();
+            string path = MacroLibrary.Save(StepsMacro("Gaveta", "desktop"), "gaveta-regras");
             try
             {
                 using (var form = new MainForm())
@@ -320,6 +337,9 @@ namespace MacroTouch.Tests
                     var core = FormField<Control>(form, "pnlMain");
                     int width = form.Width;
                     Assert(!OwnVisibleState(drawer), "a gaveta abriu sozinha numa instalação nova");
+                    // (With nothing chosen, the first page has no ⚙ line.)
+                    InvokeForm(form, "LoadIntoSelected", new[] { typeof(string) }, path);
+                    Assert(OwnVisibleState(line), "com um macro, a linha ⚙ não apareceu");
 
                     ClickControl(line);
                     Assert(OwnVisibleState(drawer) && line.Open, "a linha ⚙ não abriu a gaveta");
@@ -526,9 +546,9 @@ namespace MacroTouch.Tests
 
         // --- library ---------------------------------------------------------------
 
-        // The library page opens on the slot's automation and marks it "na vaga
-        // 1"; a rename reaches the slot (and the settings) at once, "Para a
-        // Lixeira" empties it, and "Usar" goes back to Controle with the choice.
+        // The library page opens on the slot's automation and marks it "no
+        // Controle"; a rename reaches the slot (and the settings) at once, the
+        // Lixeira empties it, and "Usar" goes back to Controle with the choice.
         private static void TestLibraryPageFollowsSlots()
         {
             ResetFormState();
@@ -549,7 +569,7 @@ namespace MacroTouch.Tests
                     var list = (LibraryPage.MacroList)PageField(page, "_list");
                     Func<List<LibraryEntry>> shown = delegate { return (List<LibraryEntry>)PageField(page, "_shown"); };
                     Equal(a, shown()[list.SelectedIndex].Path, "a Biblioteca não abriu na automação da vaga");
-                    Equal("na vaga 1", list.TagFor(shown()[list.SelectedIndex]), "a automação da vaga não veio marcada");
+                    Equal("no Controle", list.LookOf(shown()[list.SelectedIndex]).Tag, "o macro do Controle não veio marcado");
 
                     ((TextField)PageField(page, "_txtName")).Text = "Biblio A renomeado";
                     page.GetType().GetMethod("DoRename", Hidden).Invoke(page, null);
@@ -575,7 +595,7 @@ namespace MacroTouch.Tests
             finally { ResetFormState(); }
         }
 
-        // "Remover proteção", in Detalhes, rewrites the file as a plain screen
+        // "Tirar a proteção", in Detalhes, rewrites the file as a plain screen
         // macro; the card, the slot line and Detalhes say so at once, not
         // only after the next thing that happens to refresh them.
         private static void TestUnbindFromDrawerRefreshes()
@@ -602,18 +622,18 @@ namespace MacroTouch.Tests
                     var row = FormField<SlotRow>(form, "slotRow0");
                     var sub = FormField<SubLine>(form, "lblSub");
                     var target = FormField<KvBlock>(form, "kvTarget");
-                    Assert(OwnVisibleState(unbind), "Remover proteção não apareceu para um macro vinculado");
+                    Assert(OwnVisibleState(unbind), "Tirar a proteção não apareceu para um macro vinculado");
                     Equal("Jogo de Teste", row.Where, "a vaga não dizia o jogo antes (a sonda não provaria nada)");
                     StringContains(sub.FullText, "Jogo de Teste", "o cartão não dizia o jogo antes (a sonda não provaria nada)");
 
-                    var asked = Answering("Remover proteção", delegate { ClickControl(unbind); });
+                    var asked = Answering("Tirar a proteção", delegate { ClickControl(unbind); });
                     Assert(asked != null, "a proteção saiu sem perguntar");
                     Equal("", Macro.Load(path).AppProcess, "o arquivo continuou vinculado");
-                    Equal("Proteção removida", FormField<TextLabel>(form, "lblStatus").Text, "a remoção não foi dita");
+                    Equal("Proteção tirada", FormField<TextLabel>(form, "lblStatus").Text, "a remoção não foi dita");
                     Equal("Tela do PC", row.Where, "a vaga continuou dizendo o jogo");
                     Assert(sub.FullText.IndexOf("Jogo de Teste", StringComparison.Ordinal) < 0, "o cartão continuou dizendo o jogo: " + sub.FullText);
                     Assert(target.Value.IndexOf("Jogo de Teste", StringComparison.Ordinal) < 0, "Detalhes continuou dizendo o jogo: " + target.Value);
-                    Assert(!OwnVisibleState(unbind), "Remover proteção continuou na gaveta de um macro já sem vínculo");
+                    Assert(!OwnVisibleState(unbind), "Tirar a proteção continuou na gaveta de um macro já sem vínculo");
                     form.Hide();
                 }
             }

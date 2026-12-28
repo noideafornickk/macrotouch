@@ -29,7 +29,7 @@ namespace MacroTouch.Tests
             Run("3.4: tela do PC: tecla só vai com o jogo na frente, por scan code", TestDesktopKeyNeedsTheGame);
             Run("3.4: emulador: código Linux da tecla, evento de 24 e 16 bytes, teclado do Android", TestAndroidKeyEncoding);
             Run("3.4: teclado na tela: acende, apaga, tempo em cima; fora das fotos, sem foco nem clique; lugar e tamanho", TestKeysOverlay);
-            Run("3.4: faixa ao gravar: escolher o jogo, gravando com a linha das teclas do app, pausado com o que soltou", TestRecordingStrip);
+            Run("3.4: ao gravar, a janela e a faixa dizem o que fazer: escolher o jogo, jogar (a janela com as teclas do app), pausado com o que soltou", TestRecordingStrip);
             Run("3.4: editor: linha do tempo só com tecla; Segura por move só o Solta; par sai junto e não inverte", TestEditorKeyPairs);
             Run("3.4: editor: + Tecla recusa tecla do app e a Windows; aceita com Shift; Trocar troca o par", TestEditorAddAndSwapKey);
             Run("3.4: página Janela: teclado na tela liga, desliga, tamanho e lugar salvos", TestWindowPageKeysOverlay);
@@ -631,6 +631,8 @@ namespace MacroTouch.Tests
                         typeof(MainForm).GetMethod("RecordingTexts", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(form, args);
                         return new[] { (string)args[0], (string)args[1], (string)args[2], ((bool)args[3]) ? "aviso" : "" };
                     };
+                    // 3.6: the strip has words of its own under the row; the ones above are the window's.
+                    Func<string> line = delegate { return InvokeForm(form, "RecordingLine", new Type[0]).ToString(); };
                     var sizeOf = typeof(MainForm).GetProperty("CompactSize", BindingFlags.Instance | BindingFlags.NonPublic);
                     int narrow = ((Size)sizeOf.GetValue(form, null)).Width;
                     InvokeForm(form, "StartRecording", new Type[0]);
@@ -639,6 +641,7 @@ namespace MacroTouch.Tests
                     var t = texts();
                     Equal("Clique no jogo", t[0], "antes do jogo");
                     StringContains(t[2], "Esse clique só escolhe o jogo e não entra no macro.", "a linha antes do jogo");
+                    Equal("Esse clique só escolhe o jogo", line(), "a linha da faixa antes do jogo");
                     Assert(((Size)sizeOf.GetValue(form, null)).Width > narrow, "a faixa não alargou para gravar");
                     Equal("rec", FormField<string>(form, "_keysOverlayMode"), "o teclado na tela não apareceu ao gravar");
                     stage.Now = 100; Click(recorder, Native.WM_LBUTTONDOWN, 100, 100);
@@ -655,7 +658,8 @@ namespace MacroTouch.Tests
                     stage.Now = 8245; stage.Key(recorder, KeyNames.VK_LCONTROL, 0x1D, false);
                     Equal(1, recorder.Count, "a tecla de gravar entrou na gravação pela janela principal");
                     // Said on the line for a few seconds, then the line of the app's keys again.
-                    Equal("Ctrl + Shift + F9 é uma tecla do MacroTouch: não entrou.", texts()[2], "a tecla do app apertada não foi dita na faixa");
+                    Equal("Ctrl + Shift + F9 é uma tecla do MacroTouch: não entrou.", texts()[2], "a tecla do app apertada não foi dita na janela");
+                    Equal("Ctrl + Shift + F9 é uma tecla do MacroTouch: não entrou", line(), "a tecla do app apertada não foi dita na faixa");
                     typeof(MainForm).GetField("_recordNoteUntil", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(form, Environment.TickCount - 1);
                     var player0 = (Player)FormField<Array>(form, "_slots").GetValue(0).GetType().GetField("Player").GetValue(FormField<Array>(form, "_slots").GetValue(0));
                     Assert(player0.AppKeyFilter != null && player0.AppKeyFilter(0x78, CS) && !player0.AppKeyFilter('W', 0),
@@ -663,7 +667,8 @@ namespace MacroTouch.Tests
                     t = texts();
                     Equal("Gravando", t[0], "gravando");
                     StringContains(t[1], "· 0:08 · 1 ação", "o tempo e as ações");
-                    Equal("Não entram: Ctrl + Shift + F9 e Ctrl + Shift + F10 (teclas do app), a tecla Windows e o Alt+Tab.", t[2], "a linha das teclas do app (a da 2ª vaga só com a 2ª vaga)");
+                    Equal("Não entram: Ctrl + Shift + F9 e Ctrl + Shift + F10 (teclas do app), a tecla Windows e o Alt+Tab.", t[2], "a linha das teclas do app (a do lado 2 só com dois lados)");
+                    Equal("Jogue como sempre · o botão vermelho termina", line(), "a linha da faixa gravando (sem tecla de gravar no ar)");
                     stage.Front = FakeOther;
                     stage.Now = 9000; recorder.CheckFront();
                     t = texts();
@@ -671,6 +676,7 @@ namespace MacroTouch.Tests
                     StringContains(t[1], "saiu da frente", "o porquê da pausa");
                     Equal("Soltei W. A gravação espera o jogo voltar.", t[2], "o que foi solto");
                     Equal("aviso", t[3], "a linha da pausa não ficou em aviso");
+                    StringContains(line(), " saiu da frente · soltei W; volte ao jogo", "a linha da faixa na pausa");
                     InvokeForm(form, "StopRecording", new Type[0]);
                     Assert(!FormField<bool>(form, "_recording"), "a gravação não parou");
                     Equal(narrow, ((Size)sizeOf.GetValue(form, null)).Width, "a faixa não voltou ao tamanho");
@@ -1028,7 +1034,7 @@ namespace MacroTouch.Tests
             // 3.5.3: the macro by its name only (the keys were too much there).
             Assert(Macro.Load(FlowLibrary.MacroPath(walkFile)).HasKeys, "o andar 34 não aperta teclas (a prova não valeria)");
             string said = ReactionCard.SayFor(r, "Principal");
-            StringContains(said, "Roda o andar 34 e", "o cartão não disse o macro que a reação roda");
+            StringContains(said, "roda andar 34 uma vez", "o cartão não disse o macro que a reação roda");
             Assert(said.IndexOf("tecla", StringComparison.Ordinal) < 0, "o cartão ainda diz as teclas do macro: " + said);
             r.Macro = clickFile;
             said = ReactionCard.SayFor(r, "Principal");

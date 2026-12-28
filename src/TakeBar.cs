@@ -37,9 +37,9 @@ namespace MacroTouch
             _stopKey = stopKey ?? "";
             ShowInTaskbar = false;
             // Native TOPMOST below; Form.TopMost can activate during Show.
-            Text = "Gravar uma rodada · " + flowName;
+            Text = "Fotografar uma rodada · " + flowName;
             Bar.Title = flowName;
-            Bar.Subtitle = "gravando uma rodada";
+            Bar.Subtitle = "fotografando uma rodada";
             Bar.Badge = Icons.Flow;
             Bar.ShowMinimize = false;
             Bar.ShowAppDot = false;
@@ -51,7 +51,7 @@ namespace MacroTouch
             _limitText = Label(Fonts.Small, false);
             _limitText.Text = RoundRecorder.MaxMinutes + ":00";
             _stop = new IconButton { Icon = Icons.Stop, Caption = "Parar", Role = ButtonRole.DangerOutline, CaptionFont = Fonts.Control, Hint = stopKey ?? "" };
-            _stop.AccessibleDescription = string.IsNullOrEmpty(_stopKey) ? "Parar a gravação" : "Parar a gravação; também pode apertar " + _stopKey;
+            _stop.AccessibleDescription = string.IsNullOrEmpty(_stopKey) ? "Parar de fotografar" : "Parar de fotografar; também pode apertar " + _stopKey;
             Controls.Add(_stop);
             Controls.Add(_dot);
             Controls.Add(_shot);

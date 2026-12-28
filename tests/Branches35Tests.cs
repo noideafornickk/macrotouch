@@ -82,7 +82,7 @@ namespace MacroTouch.Tests
             StringContains(build(gone, new FlowRun(), true), "passa para o Nao existe, que não está na Biblioteca", "um nó com o macro sumido não recusou a rodada");
             var other = BossFlow35();
             other.Reactions[1].Next.Macro = FlowLibrary.MacroFileOf(otherPath);
-            StringContains(build(other, new FlowRun(), true), "não foi gravado no mesmo jogo", "um nó com macro de outro jogo não recusou a rodada");
+            StringContains(build(other, new FlowRun(), true), "não foi gravado neste jogo", "um nó com macro de outro jogo não recusou a rodada");
             // Switched off, its branch is not built (and does not refuse).
             var off = BossFlow35();
             off.Reactions[1].Off = true;
@@ -104,7 +104,7 @@ namespace MacroTouch.Tests
             bare.Reactions[1].Next.Macro = FlowLibrary.MacroFileOf(fightPath);
             bare.Reactions[1].Next.Reactions.Clear();
             bare.Reactions[1].Images.Clear();
-            Equal("1 reação incompleta ficou de fora, e a ramificação dela também", cut(bare), "a ramificação (sem reações) da incompleta não foi dita");
+            Equal("1 reação incompleta ficou de fora, e a etapa seguinte dela também", cut(bare), "a ramificação (sem reações) da incompleta não foi dita");
             var deep = BossFlow35();
             deep.Reactions[1].Next.Macro = FlowLibrary.MacroFileOf(fightPath);
             var defeat = deep.Reactions[1].Next.Reactions[1];
@@ -112,9 +112,9 @@ namespace MacroTouch.Tests
             defeat.Next = new FlowNode { Kind = "watch" };
             defeat.Images.Clear();
             deep.Reactions[2].Images.Clear();
-            Equal("2 reações incompletas ficaram de fora, e a ramificação de uma delas também", cut(deep), "a ramificação da incompleta dentro do nó não foi dita");
+            Equal("2 reações incompletas ficaram de fora, e a etapa seguinte de uma delas também", cut(deep), "a ramificação da incompleta dentro do nó não foi dita");
             deep.Reactions[2].Images.Add(Reaction35("Recompensa", "continue").Images[0]);
-            Equal("1 reação incompleta ficou de fora, e a ramificação dela também", cut(deep), "a incompleta do nó não levou a ramificação dela");
+            Equal("1 reação incompleta ficou de fora, e a etapa seguinte dela também", cut(deep), "a incompleta do nó não levou a ramificação dela");
             defeat.Next = null;
             defeat.Then = "continue";
             Equal("1 reação incompleta ficou de fora", cut(deep), "sem ramificação, o aviso inventou uma");
@@ -805,7 +805,7 @@ namespace MacroTouch.Tests
                     many.Reactions.Add(r);
                 }
                 bool tooMany = false;
-                try { many.ToJson(); } catch (InvalidDataException ex) { tooMany = ex.Message.Contains("ramificações"); }
+                try { many.ToJson(); } catch (InvalidDataException ex) { tooMany = ex.Message.Contains("mais de " + Flow.MaxNodes + " etapas"); }
                 Assert(tooMany, "um fluxo com 72 nós foi aceito");
             }
             finally { try { Directory.Delete(dir, true); } catch { } }

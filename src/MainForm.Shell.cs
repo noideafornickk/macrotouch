@@ -35,13 +35,12 @@ namespace MacroTouch
         private Card cardSlots;
         private TextLabel lblSlotsCap;
         private SlotRow slotRow0, slotRow1;
-        private Divider addDivider;
         private IconButton btnClearSlot, btnDropSlot;
-        private ActionCard btnAddSlot;   // a card of its own beside the first slot in the wide Controle
-        private const string AddSlotNote = "Rodar duas automações ao mesmo tempo: uma no emulador e uma usando o mouse";
+        private DashedButton btnAddSlot;
+        private const string AddSlotNote = "Um na tela do PC e outro no emulador, ao mesmo tempo";
         private HeroCard cardSel;
         private TextLabel lblSelCap, lblTitle;
-        private FlowTag tagFlow;   // 3.5.8: beside lblSelCap when the slot holds a flow
+
         // 3.5.8: the camera beta (3.6.0, paused) is not offered in this line.
         internal static readonly bool CameraBetaShown = false;
         private SubLine lblSub;
@@ -84,7 +83,7 @@ namespace MacroTouch
         private IconButton btnSaveCopy, btnExport, btnFolder, btnCamera, btnUnbind, btnVisualReference;
         // the strip (the shrunk window), as in 2.9
         private TextLabel lblCompactMain, lblCompactSub, lblCompact2Main, lblCompact2Sub, lblCompactKey, lblCompact2Key;
-        private TextLabel lblCompactLine;   // 3.4: the line below, while recording
+
         private PulseDot dotCompact, dotCompact2;
         private ImageView imgCompact, imgCompact2;
         private IconButton btnCompactStop, btnCompactExpand, btnCompactStop2;
@@ -101,7 +100,6 @@ namespace MacroTouch
         private Point _anchor = new Point(int.MinValue, int.MinValue);
         private bool _placing;
         private bool _laidTwo, _laidAuto;       // what the core was last laid out for
-        private WideContent _laidContent;       // 3.5.18: and what the wide Controle showed under the card
 
         private bool OnPage { get { return _page != "controle"; } }
         private readonly Dictionary<Control, string> _rowTips = new Dictionary<Control, string>();
@@ -253,28 +251,21 @@ namespace MacroTouch
             pnlMain = new ClearPanel();
             Controls.Add(pnlMain);
 
-            // Automações: one line per slot, always (a single slot too), and
-            // "+ 2ª vaga" under it.
+            // Two at once: one line per side, over the card of the chosen one.
             cardSlots = new Card();
             pnlMain.Controls.Add(cardSlots);
-            lblSlotsCap = new TextLabel { Text = "AUTOMAÇÕES", Font = Fonts.Eyebrow, Muted = true, LetterSpacing = 0.6f, Tag = "muted" };
+            lblSlotsCap = new TextLabel { Text = "Dois ao mesmo tempo", Font = Fonts.Eyebrow, Muted = true, Tag = "muted" };
             cardSlots.Controls.Add(lblSlotsCap);
-            btnClearSlot = new IconButton { Caption = "Remover", Role = ButtonRole.Ghost, CornerRadius = 6, CaptionFont = Fonts.Control, Visible = false };
-            btnDropSlot = new IconButton { Caption = "Fechar 2ª vaga", Role = ButtonRole.Ghost, CornerRadius = 6, CaptionFont = Fonts.Control, Visible = false };
+            btnClearSlot = new IconButton { Caption = "Tirar daqui", Role = ButtonRole.Ghost, CornerRadius = 6, CaptionFont = Fonts.Control, Visible = false };
+            btnDropSlot = new IconButton { Caption = "Fechar este lado", Role = ButtonRole.Ghost, CornerRadius = 6, CaptionFont = Fonts.Control, Visible = false };
             cardSlots.Controls.Add(btnClearSlot);
             cardSlots.Controls.Add(btnDropSlot);
             slotRow0 = new SlotRow { Number = 1 };
             slotRow1 = new SlotRow { Number = 2, TopLine = true };
             cardSlots.Controls.Add(slotRow0);
             cardSlots.Controls.Add(slotRow1);
-            addDivider = new Divider();
-            cardSlots.Controls.Add(addDivider);
-            btnAddSlot = new ActionCard
-            {
-                CardStyle = false, Centered = true, Dashed = true, Note = AddSlotNote,
-                Icon = Icons.Plus, Caption = "2ª vaga", Role = ButtonRole.Ghost, CornerRadius = 0, CaptionFont = Fonts.Where
-            };
-            cardSlots.Controls.Add(btnAddSlot);
+            btnAddSlot = new DashedButton { Icon = Icons.Plus, Caption = "Rodar outro junto", AccessibleName = "Rodar outro junto" };
+            pnlMain.Controls.Add(btnAddSlot);
             btnClearSlot.BringToFront();
             btnDropSlot.BringToFront();
             slotRow0.Click += delegate { ClickSlot(0); };
@@ -285,15 +276,14 @@ namespace MacroTouch
             btnClearSlot.Click += delegate { ClearSelectedSlot(); };
             btnDropSlot.Click += delegate { DropSecondSlot(); };
             _tips.SetToolTip(btnAddSlot, AddSlotNote);
-            _tips.SetToolTip(btnClearSlot, "Remover desta vaga; o arquivo continua na Biblioteca");
-            _tips.SetToolTip(btnDropSlot, "Fechar a segunda vaga vazia; os arquivos continuam na Biblioteca");
+            _tips.SetToolTip(btnClearSlot, "Tirar deste lado; o macro continua na Biblioteca");
+            _tips.SetToolTip(btnDropSlot, "Volta a mostrar um só. Nada sai da Biblioteca");
 
-            // The selected automation: its name, where it runs, what it is
-            // doing, Rodar, and Passos · Regravar · Trocar.
+            // The chosen one: its name, where it runs, what it does, how it is
+            // going, Rodar, and Editar passos · Gravar de novo · Trocar.
             cardSel = new HeroCard();
             pnlMain.Controls.Add(cardSel);
-            lblSelCap = new TextLabel { Font = Fonts.Eyebrow, LetterSpacing = 0.6f, AutoColor = false };
-            tagFlow = new FlowTag { Visible = false };
+            lblSelCap = new TextLabel { Font = Fonts.Eyebrow, AutoColor = false };
             lblTitle = new TextLabel { Font = Fonts.Hero, Ellipsis = true };
             lblSub = new SubLine();
             dotStatus = new PulseDot();
@@ -305,24 +295,25 @@ namespace MacroTouch
             {
                 if (_tips != null) _tips.SetToolTip(lblInfo, "");
                 if (lblInfo.Text != _runLineShown && Sel.Running) _infoHeldUntil = DateTime.UtcNow.AddMilliseconds(InfoHoldMs);
+                RefreshFull();
             };
             lblEmu = new ChipLabel();
             // 3.5: while a macro is recorded for a flow, the way back to it.
             btnBackToFlow = new IconButton { Icon = Icons.Flow, Caption = "Voltar ao fluxo", Role = ButtonRole.Neutral, CaptionFont = Fonts.Control, Visible = false };
             btnBackToFlow.Click += delegate { BackToFlow(); };
             btnPlay = new PlayButton { Icon = Icons.Play, Caption = "Rodar" };
-            btnEditSteps = new TileButton { Icon = Icons.List, Caption = "Passos" };
-            btnRecord = new TileButton { Icon = Icons.Record, Caption = "Regravar", Role = ButtonRole.DangerOutline };
+            btnEditSteps = new TileButton { Icon = Icons.List, Caption = "Editar passos" };
+            btnRecord = new TileButton { Icon = Icons.Record, Caption = "Gravar de novo", Role = ButtonRole.DangerOutline };
             btnSwap = new TileButton { Icon = Icons.Swap, Caption = "Trocar" };
-            foreach (Control c in new Control[] { lblSelCap, tagFlow, lblTitle, lblSub, dotStatus, lblStatus, lblInfo, lblEmu, btnBackToFlow, btnPlay, btnEditSteps, btnRecord, btnSwap })
+            foreach (Control c in new Control[] { lblSelCap, lblTitle, lblSub, dotStatus, lblStatus, lblInfo, lblEmu, btnBackToFlow, btnPlay, btnEditSteps, btnRecord, btnSwap })
                 cardSel.Controls.Add(c);
+            BuildControlSmall();
             cardSel.Glow = btnPlay;
             btnPlay.Click += delegate { TogglePlay(); };
             btnRecord.Click += delegate { RecordTileClicked(); };
             btnEditSteps.Click += delegate { StepsTileClicked(); };
             btnSwap.Click += delegate { OpenPicker(); };
-            _tips.SetToolTip(btnRecord, "A tecla de gravar também para tudo, com qualquer macro rodando");
-            _tips.SetToolTip(btnSwap, "Trocar a automação desta vaga (a atual fica salva na Biblioteca)");
+            _tips.SetToolTip(btnSwap, "Escolher outro. Este continua na Biblioteca");
 
             // The line that opens the drawer beside the window.
             btnSummary = new SummaryLine();
@@ -342,7 +333,7 @@ namespace MacroTouch
                 if (LoadFlowIntoSelected(entry.Path, out why)) KeepChoiceIn(_sel);
                 else if (why != null)
                 {
-                    SetStatus("Fluxo não entrou na vaga", _theme.Warning);
+                    SetStatus("O fluxo não entrou", _theme.Warning);
                     lblInfo.Text = why;
                 }
             };
@@ -351,8 +342,8 @@ namespace MacroTouch
             picker.NewMacroRequested += delegate { NewMacro(); };
         }
 
-        // Gravar / Regravar / Ensaiar. The wide Controle's "Gravar um macro"
-        // (an empty slot) does the same.
+        // Gravar / Gravar de novo / Testar. The wide Controle's "Gravar um
+        // macro" (an empty slot) does the same.
         private void RecordTileClicked()
         {
             if (_mode == Mode.Recording) StopRecording();
@@ -360,13 +351,12 @@ namespace MacroTouch
             // (ToggleRecord: the way out when the mouse is not yours); from
             // the tile, with the other slot running, that stopped its macro.
             // Here it says why it cannot record now (RecordingBlocked).
-            // 3.5.8: a flow's tile is Ensaiar (its main is recorded on its map).
-            else if (_mode == Mode.Idle && Sel.HasFlow) RehearseSlotFlow();
+            // 3.5.8: a flow's tile tests it (its macros are recorded on its map).
+            else if (_mode == Mode.Idle && Sel.HasFlow) OpenSlotTestMenu();
             else if (_mode == Mode.Idle && !_macro.IsAutoClick) BeginRecordFlow();
         }
 
-        // Passos / Escolher janela / Ver no mapa / Diagnóstico. The wide
-        // Controle's link over the steps ("Editar em Passos") does the same.
+        // Editar passos / Escolher a janela / Ver no mapa / Diagnóstico.
         private void StepsTileClicked()
         {
             if (_pickingApp) { StopRecording(); return; }
@@ -403,14 +393,14 @@ namespace MacroTouch
         {
             if (rowMode == null) return;
             var m = _macro;
-            _rowDesc[rowMode].Text = m.IsAutoClick ? "Repete um botão onde o ponteiro estiver."
+            _rowDesc[rowMode].Text = m.IsAutoClick ? "Repete um clique onde o mouse estiver."
                                    : Desktop ? "Usa o mouse de verdade enquanto roda."
-                                   : "Toques dentro do BlueStacks; o mouse fica livre.";
-            _rowDesc[rowSpeed].Text = "Encurta as pausas e os trajetos entre os cliques.";
-            _rowDesc[rowLoop].Text = m.LoopMode == "time" ? "Para sozinho depois dos minutos escolhidos."
-                                                          : "Repete o ciclo até você apertar Parar.";
-            _rowDesc[rowInterval].Text = "Tempo entre um clique e o próximo.";
-            _rowDesc[rowButton].Text = "Qual botão do mouse o autoclique aperta.";
+                                   : "Toca dentro do BlueStacks; o mouse fica livre.";
+            _rowDesc[rowSpeed].Text = "Encurta as pausas entre as ações.";
+            _rowDesc[rowLoop].Text = m.LoopMode == "time" ? "Termina sozinho depois dos minutos escolhidos."
+                                                          : "Repete sem fim, até você parar.";
+            _rowDesc[rowInterval].Text = RunPane.Pace(m.IntervalMs);
+            _rowDesc[rowButton].Text = "O botão do mouse que ele aperta.";
             if (pnlDrawer != null && pnlDrawer.Visible && drawerRun.Visible) LayoutRunView();
         }
 
@@ -445,26 +435,28 @@ namespace MacroTouch
             runPanel = new Card { InputStyle = true, Radius = 10 };
             drawerRun.Content.Controls.Add(runPanel);
 
-            segWhere = new Segmented { ItemPadding = 8 };
+            segWhere = new Segmented { ItemPadding = 6 };   // the three beside their name, in the column of the others
             segWhere.SetItems("Emulador", "Tela do PC", "Autoclique");
             segWhere.FitWidth();
             rowMode = DrawerRow(Icons.Monitor, "Modo",
-                "Emulador: toques dentro do BlueStacks, mouse livre. Tela do PC: mouse real. Autoclique: repete um botão onde o ponteiro estiver.", segWhere);
+                "Emulador: joga dentro de um emulador de celular, como o BlueStacks, e o seu mouse fica livre.\n" +
+                "Tela do PC: usa o mouse e o teclado de verdade, na janela do jogo.\n" +
+                "Autoclique: só repete um clique, sem gravar nada.", segWhere);
 
             segSpeed = new Segmented { ItemPadding = 8 };
             segSpeed.SetItems("0,5x", "1x", "2x", "5x", "10x");
             segSpeed.FitWidth();
             lblSpeedWarn = new IconView { Icon = Icons.Warning, Visible = false };
             rowSpeed = DrawerRow(Icons.Speed, "Velocidade",
-                "Encurta as pausas e os trajetos entre as ações. Tecla segurada, e o que acontece enquanto ela está apertada, fica no tempo gravado.", segSpeed, lblSpeedWarn);
+                "Encurta as pausas entre as ações. Uma tecla segurada fica no tempo gravado", segSpeed, lblSpeedWarn);
 
             segLoop = new Segmented { ItemPadding = 8 };
-            segLoop.SetItems("Até parar", "Tempo");
+            segLoop.SetItems("Até eu parar", "Por um tempo");
             segLoop.FitWidth();
             stpLoop = new Stepper { Minimum = 1, Maximum = 100000 };
             lblLoopUnit = new TextLabel { Text = "min", Font = Fonts.Small, Secondary = true };
-            rowLoop = DrawerRow(Icons.Repeat, "Repetir",
-                "Até parar repete o ciclo até você apertar Parar; Tempo encerra sozinho depois dos minutos escolhidos.", segLoop, stpLoop, lblLoopUnit);
+            rowLoop = DrawerRow(Icons.Repeat, "Até quando",
+                "Até eu parar: repete sem fim. Por um tempo: termina sozinho depois dos minutos escolhidos", segLoop, stpLoop, lblLoopUnit);
 
             stpInterval = new Stepper { Minimum = 10, Maximum = 600000, Increment = 10 };
             // Milliseconds for a fast clicker, seconds for "once every 5 s":
@@ -473,12 +465,12 @@ namespace MacroTouch
             segUnit = new Segmented { ItemPadding = 8 };
             segUnit.SetItems("ms", "s");
             segUnit.FitWidth();
-            rowInterval = DrawerRow(Icons.Speed, "Intervalo", "Tempo entre um clique e o próximo. De 10 ms a 600 s.", stpInterval, segUnit);
+            rowInterval = DrawerRow(Icons.Speed, "A cada", "O tempo entre um clique e o próximo, de 10 ms a 600 s", stpInterval, segUnit);
 
             segButton = new Segmented { ItemPadding = 8 };
             segButton.SetItems("Esquerdo", "Direito");
             segButton.FitWidth();
-            rowButton = DrawerRow(Icons.Cursor, "Botão", "Qual botão do mouse o autoclique repete.", segButton);
+            rowButton = DrawerRow(Icons.Cursor, "Botão", "O botão do mouse que ele aperta", segButton);
 
             for (int i = 0; i < 4; i++)
             {
@@ -493,13 +485,13 @@ namespace MacroTouch
             // Preparation is a property of the selected macro, next to how it
             // runs. The photo is optional; a steps-only guide remains useful.
             guidePreparation = new Card { InputStyle = true, Radius = 10, Visible = false };
-            lblGuideChoice = new TextLabel { Text = "Mostrar guia antes de rodar", Font = Fonts.Semi,
+            lblGuideChoice = new TextLabel { Text = "Preparar antes de rodar", Font = Fonts.Semi,
                 Wrap = true, TextAlign = ContentAlignment.TopLeft };
             lblGuideHelp = new TextLabel { Text = "Você ajusta a câmera e confirma o início.", Font = Fonts.Small,
                 Secondary = true, Wrap = true, TextAlign = ContentAlignment.TopLeft };
             lblGuidePhoto = new TextLabel { Font = Fonts.Small, Muted = true, Wrap = true, TextAlign = ContentAlignment.TopLeft };
-            swGuideBeforePlay = new ToggleSwitch { AccessibleName = "Mostrar guia antes de rodar" };
-            btnPrepareMacro = new IconButton { Icon = Icons.Eye, Caption = "Preparar macro", CaptionFont = Fonts.Control };
+            swGuideBeforePlay = new ToggleSwitch { AccessibleName = "Preparar antes de rodar" };
+            btnPrepareMacro = new IconButton { Icon = Icons.Eye, Caption = "Preparar já", CaptionFont = Fonts.Control };
             btnGuidePhoto = new IconButton { Icon = Icons.Photo, Caption = "Trocar foto", CaptionFont = Fonts.Control };
             foreach (Control c in new Control[] { lblGuideChoice, lblGuideHelp, lblGuidePhoto,
                 swGuideBeforePlay, btnPrepareMacro, btnGuidePhoto }) guidePreparation.Controls.Add(c);
@@ -508,31 +500,31 @@ namespace MacroTouch
             { if (!_syncingGuideChoice) SetSelectedGuideBeforePlay(swGuideBeforePlay.Checked); };
             btnPrepareMacro.Click += delegate { OpenSelectedPreparationGuide(); };
             btnGuidePhoto.Click += delegate { EditSelectedVisualReference(); };
-            _tips.SetToolTip(swGuideBeforePlay, "Vale só para este macro. Rodar abre o guia; você confirma antes do primeiro passo.");
-            _tips.SetToolTip(btnPrepareMacro, "Ver a imagem, os passos ou ambos sobre o jogo, sem executar o macro.");
-            _tips.SetToolTip(btnGuidePhoto, "Guardar ou substituir a foto inteira usada para preparar este macro.");
+            _tips.SetToolTip(swGuideBeforePlay, "Vale só para este macro. Rodar mostra a foto e os passos por cima do jogo; você confirma antes do primeiro passo");
+            _tips.SetToolTip(btnPrepareMacro, "Só preparar, sem rodar");
+            _tips.SetToolTip(btnGuidePhoto, "A foto mostra em cima de quê ele clica");
 
             // Detalhes
             drawerDetails = new ScrollHost();
             pnlDrawer.Controls.Add(drawerDetails);
             var dc = drawerDetails.Content;
-            lblDetailsEmpty = new TextLabel { Text = "Escolha um macro na vaga para ver os detalhes dele aqui.", Font = Fonts.Small, Muted = true, Wrap = true, Tag = "muted", TextAlign = ContentAlignment.TopLeft };
+            lblDetailsEmpty = new TextLabel { Text = "Escolha um macro para ver os detalhes dele aqui.", Font = Fonts.Small, Muted = true, Wrap = true, Tag = "muted", TextAlign = ContentAlignment.TopLeft };
             kvTarget = new KvBlock();
             kvCoords = new KvBlock();
             kvRecorded = new KvBlock();
             kvFile = new KvBlock();
-            lblKeysCap = new TextLabel { Text = "TECLAS DESTA VAGA", Font = Fonts.Eyebrow, Muted = true, LetterSpacing = 0.6f, Tag = "muted" };
+            lblKeysCap = new TextLabel { Text = "Tecla dele", Font = Fonts.Eyebrow, Muted = true, Tag = "muted" };
             kvKeys = new KvBlock();
-            lnkKeys = new LinkText { Text = "mudar em Teclas" };
-            lblActionsCap = new TextLabel { Text = "AÇÕES", Font = Fonts.Eyebrow, Muted = true, LetterSpacing = 0.6f, Tag = "muted" };
-            btnSaveCopy = new IconButton { Icon = Icons.Save, Caption = "Salvar cópia...", CaptionFont = Fonts.Control };
-            btnExport = new IconButton { Icon = Icons.Export, Caption = "Exportar...", CaptionFont = Fonts.Control };   // 3.5.15 (I7)
-            btnFolder = new IconButton { Icon = Icons.Folder, Caption = "Abrir pasta das automações", CaptionFont = Fonts.Control,
-                AccessibleName = "Abrir pasta das automações" };
+            lnkKeys = new LinkText { Text = "Mudar em Teclas" };
+            lblActionsCap = new TextLabel { Text = "Ações", Font = Fonts.Eyebrow, Muted = true, Tag = "muted" };
+            btnSaveCopy = new IconButton { Icon = Icons.Copy, Caption = "Duplicar…", CaptionFont = Fonts.Control };
+            btnExport = new IconButton { Icon = Icons.Export, Caption = "Exportar…", CaptionFont = Fonts.Control };   // 3.5.15 (I7)
+            btnFolder = new IconButton { Icon = Icons.Folder, Caption = "Abrir a pasta dos macros", CaptionFont = Fonts.Control,
+                AccessibleName = "Abrir a pasta dos macros" };
             btnCamera = new IconButton { Icon = Icons.Photo, Caption = "Ensinar câmera (beta)...", CaptionFont = Fonts.Control };
-            btnVisualReference = new IconButton { Icon = Icons.Photo, Caption = "Enquadramento...", CaptionFont = Fonts.Control };
-            btnUnbind = new IconButton { Icon = Icons.Warning, Caption = "Remover proteção da janela...", Role = ButtonRole.Ghost, CaptionFont = Fonts.Control };
-            lblUnbindNote = new TextLabel { Text = "Avançado. O macro passaria a usar posições absolutas e a clicar em qualquer janela.", Font = Fonts.Small, Muted = true, Wrap = true, Tag = "muted" };
+            btnVisualReference = new IconButton { Icon = Icons.Photo, Caption = "Foto do jogo…", CaptionFont = Fonts.Control };
+            btnUnbind = new IconButton { Icon = Icons.Info, Caption = "Tirar a proteção da janela…", Role = ButtonRole.Ghost, CaptionFont = Fonts.Control };
+            lblUnbindNote = new TextLabel { Text = "Avançado: ele passa a usar posições fixas da tela e pode clicar em qualquer janela", Font = Fonts.Small, Muted = true, Wrap = true, Tag = "muted" };
             kvKeys.Controls.Add(lnkKeys);   // the link sits in the block it belongs to
             foreach (Control c in new Control[] { lblDetailsEmpty, kvTarget, kvCoords, kvRecorded, kvFile, lblActionsCap,
                                                   btnSaveCopy, btnExport, btnFolder, btnCamera, btnVisualReference, btnUnbind, lblUnbindNote })
@@ -546,7 +538,7 @@ namespace MacroTouch
             lnkKeys.Click += delegate { GoToPage("teclas"); };
             // 3.5.20: the keyboard on the screen for this slot's kind of run,
             // and the way to its size and place.
-            lblKbCap = new TextLabel { Text = "TECLADO NA TELA", Font = Fonts.Eyebrow, Muted = true, LetterSpacing = 0.6f, Tag = "muted" };
+            lblKbCap = new TextLabel { Text = "Teclas e cliques sobre o jogo", Font = Fonts.Eyebrow, Muted = true, Tag = "muted" };
             kbChoice = new KeysOverlayChoice();
             drawerRun.Content.Controls.Add(lblKbCap);
             drawerRun.Content.Controls.Add(kbChoice);
@@ -560,8 +552,8 @@ namespace MacroTouch
                 if (CanPrepareMacro(_macro)) OpenSelectedPreparationGuide();
                 else EditSelectedVisualReference();
             };
-            _tips.SetToolTip(btnVisualReference, "Veja a imagem, os passos ou ambos sobre o jogo para preparar o enquadramento.");
-            _tips.SetToolTip(btnFolder, "Abrir pasta das automações");
+            _tips.SetToolTip(btnVisualReference, "Ver a foto e os passos por cima do jogo, sem rodar");
+            _tips.SetToolTip(btnFolder, "Abrir a pasta dos macros");
             _tips.SetToolTip(btnCamera, "Ensinar ou reensinar a vista inicial antes de rodar este macro. Beta restrito a um mapa.");
             btnUnbind.Click += delegate { UnbindSelected(); };
             _tips.SetToolTip(btnUnbind, lblUnbindNote.Text);
@@ -610,8 +602,7 @@ namespace MacroTouch
             imgCompact2 = new ImageView { Size = new Size(14, 14), Visible = false };
             pnlCompact.Controls.Add(imgCompact);
             pnlCompact.Controls.Add(imgCompact2);
-            lblCompactLine = new TextLabel { Font = Fonts.Small, Wrap = true, Muted = true, Visible = false, TextAlign = ContentAlignment.TopLeft };
-            pnlCompact.Controls.Add(lblCompactLine);
+
             pnlCompact.Controls.Add(dotCompact);
             pnlCompact.Controls.Add(lblCompactMain);
             pnlCompact.Controls.Add(lblCompactSub);
@@ -632,9 +623,7 @@ namespace MacroTouch
                 else TogglePlay(CompactTwoRows ? 0 : _sel);
             };
             btnCompactExpand.Click += delegate { ExpandFromStrip(); };   // 3.5.8: on the result's page, when one waits
-            _tips.SetToolTip(btnCompactStop, "Parar / rodar de novo");
-            _tips.SetToolTip(btnCompactStop2, "Parar ou rodar a segunda automação");
-            _tips.SetToolTip(btnCompactExpand, "Voltar à janela");
+            _tips.SetToolTip(btnCompactExpand, "Abrir o MacroTouch");
             MouseEventHandler drag = delegate(object s, MouseEventArgs e)
             {
                 if (e.Button == MouseButtons.Left) Native.BeginWindowDrag(Handle);
@@ -642,7 +631,7 @@ namespace MacroTouch
             pnlCompact.MouseDown += drag;
             lblCompactMain.MouseDown += drag;
             lblCompactSub.MouseDown += drag;
-            lblCompactLine.MouseDown += drag;
+
             InitializeCompactPreparation();
             dotCompact.MouseDown += drag;
             BuildFlowLines();   // 3.5.8
@@ -698,8 +687,8 @@ namespace MacroTouch
                     _syncing = true;
                     segWhere.SelectedIndex = CurrentModeIndex;
                     _syncing = false;
-                    SetStatus("Pare esta automação antes", _theme.Warning);
-                    lblInfo.Text = "O modo não pode mudar enquanto esta vaga roda.";
+                    SetStatus("Pare antes de mudar o modo", _theme.Warning);
+                    lblInfo.Text = "";
                     return;
                 }
                 int requested = segWhere.SelectedIndex;
@@ -712,25 +701,22 @@ namespace MacroTouch
                     string flowWhy;
                     if (!SwitchEmptyFlowRecordMode(requested, out flowWhy))
                     {
-                        SetStatus("Modo do fluxo", _theme.Warning);
+                        SetStatus("O modo é o do fluxo", _theme.Warning);
                         lblInfo.Text = flowWhy;
                     }
                 }
                 else if (!CanSelectMode(_sel, requested, out modeConflict))
                 {
-                    SetStatus("Modo incompatível", _theme.Warning);
+                    SetStatus("Os dois não rodam juntos", _theme.Warning);
                     lblInfo.Text = modeConflict;
                 }
-                else if (requested == 2)
-                    EnterAutoClickMode();
-                else
+                else ChangeMode(delegate
                 {
                     string target = requested == 1 ? "desktop" : "emulator";
-                    if (_macro.IsAutoClick)
-                        LeaveAutoClickMode(target);
-                    else
-                        SwitchMacroMode(target);
-                }
+                    if (requested == 2) EnterAutoClickMode();
+                    else if (_macro.IsAutoClick) LeaveAutoClickMode(target);
+                    else SwitchMacroMode(target);
+                });
                 // Failed saves/conflicts leave the model untouched. Reflect
                 // the real state rather than leaving a selected, false mode.
                 _syncing = true;
@@ -749,12 +735,22 @@ namespace MacroTouch
             lblSpeedWarn.Color = _theme.Warning;
             lblSelCap.ForeColor = _theme.Accent;
             foreach (var ic in _rowIcon.Values) ic.Color = _theme.Accent;   // the mock's icons: large, in the accent
+            string seen = _fullSeen;
             SetStatus(_lastStatus, StatusColorFor(_mode, _playerState));
+            _fullSeen = seen;    // only its colour changed
             UpdateCompact();
             RefreshHero();
         }
 
         private void RefreshAll()
+        {
+            _fullHold++;   // 3.6: the wide Controle is drawn once, at the end
+            try { RefreshEverything(); }
+            finally { _fullHold--; }
+            RefreshFull();
+        }
+
+        private void RefreshEverything()
         {
             _syncing = true;
             int idx = 1;
@@ -769,7 +765,7 @@ namespace MacroTouch
             _syncing = false;
             SyncLayout();   // one slot or two, and an auto-clicker, change the core's shape
 
-            // 3.5.8: a flow's tile is Ensaiar: the record key does not start it.
+            // 3.5.8: a flow's tile is Testar: the record key does not start it.
             btnRecord.Hint = !Sel.HasFlow && _hotkeys != null && _hotkeys.IsOn(HotkeyManager.IdRecord) ? _settings.RecordKey.Display() : "";
             int playId = SlotPlayKeyId(_sel);
             btnPlay.Hint = _hotkeys != null && _hotkeys.IsOn(playId)
@@ -829,12 +825,13 @@ namespace MacroTouch
             if (Sel.HasFlow) SyncKindUi(); // running: diagnostic; stopped: map
             RefreshTip();
             RefreshSlotActions();
+            RefreshFull();
         }
 
         // Switching target: buttons no longer depend on ADB in desktop mode,
         // the chip describes the screen instead of the emulator, and a
         // one-line reminder about the mouse appears the moment PC is chosen.
-        // Gravar/Regravar: only the selected slot's own run locks it. With the
+        // Gravar (de novo): only the selected slot's own run locks it. With the
         // other slot running it stays clickable and says why it cannot record
         // now (RecordingBlocked), like the Regravar of 2.9; grayed by the other
         // slot, it stayed gray after that run ended, saying nothing.
@@ -853,8 +850,8 @@ namespace MacroTouch
                 ShowScreenChip();
                 if (announce)
                 {
-                    SetStatus("Tela do PC", _theme.Text);
-                    lblInfo.Text = "Nesse modo o mouse fica ocupado enquanto o macro roda.";
+                    SetStatus("Pronto", _theme.Text);   // (what the mode means is said under it)
+                    lblInfo.Text = "";
                 }
             }
             else
@@ -864,16 +861,18 @@ namespace MacroTouch
                 // switching to a slot that runs on the emulator. The last
                 // answer, when there is one, is a better placeholder.
                 if (_adb != null && _emuChipText != null) ShowEmuChip();
-                else SetChip(_adb == null ? "ADB não encontrado" : "Emulador · verificando...", null, _theme.Muted,
+                else SetChip(_adb == null ? "BlueStacks não encontrado" : "Procurando o BlueStacks…", null, _theme.Muted,
                              _adb == null ? Adb.LastLocateReason ?? "" : "");
                 if (announce)
                 {
-                    SetStatus("Emulador", _theme.Text);
-                    lblInfo.Text = "Os cliques vão para dentro do BlueStacks; o mouse fica livre.";
+                    SetStatus("Pronto", _theme.Text);
+                    lblInfo.Text = "";
                 }
                 CheckEmulatorAsync();
             }
         }
+
+        private bool _gameUp = true;   // the selected macro's game is open, when it was last looked at
 
         // The chip of the screen mode: the game and whether it is open (for a
         // macro tied to one), or the screen. Asked again every 6 s (the
@@ -889,19 +888,16 @@ namespace MacroTouch
             if (m.IsBound)
             {
                 bool up = AppIsRunning(m);
-                text = m.AppName + " · " + (up ? vs.Width + "×" + vs.Height : "fechado");
-                // 3.5.18: the wide card has the room to say what the tie does
-                // (the screen's size stays in the tooltip).
-                if (up && WideFull)
-                    text = (!m.IsAutoClick && (m.CoordinateMode == "client" || m.CoordinateMode == "window") ? "Segue a janela do " : "Só no ") + m.AppName;
-                tip = m.AppName + (up ? " aberto · tela de " + vs.Width + "×" + vs.Height : " fechado");
+                if (_gameUp != up) { _gameUp = up; RefreshFull(); }
+                text = m.AppName + (up ? " aberto" : " fechado");
+                tip = up ? "Tela de " + vs.Width + " × " + vs.Height : "Abra antes de rodar";
                 icon = IconOf(m);
                 dot = up ? Color.Empty : _theme.Warning;
             }
             else
             {
-                text = "Tela do PC · " + vs.Width + "×" + vs.Height;
-                tip = text + " · mouse de verdade";
+                text = m.IsAutoClick ? "em qualquer janela" : "na janela da frente";
+                tip = "Clica na janela que estiver na frente. Tela de " + vs.Width + " × " + vs.Height;
                 dot = _theme.TextSecondary;
             }
             // The icon counts too: a game's icon stored after the first look
@@ -926,8 +922,8 @@ namespace MacroTouch
         // The last answer of the emulator check. Shown again when the chip
         // comes back to the emulator: while an emulator macro runs no check
         // runs (the macro owns ADB), and a placeholder then stayed on
-        // "verificando..." for the whole run. With ADB answering, the short
-        // form goes in the chip and the screen size in its tooltip.
+        // "verificando..." for the whole run. With the emulator answering, the
+        // short form goes in the chip and the screen size in its tooltip.
         private void ShowEmuChip()
         {
             Color dot = _emuChipTone == 0 ? _theme.Danger : _emuChipTone == 1 ? _theme.Muted
@@ -941,7 +937,7 @@ namespace MacroTouch
                 // The size in the tooltip, and under it which instance is used
                 // when several are open (that line was written over).
                 tip = string.IsNullOrEmpty(_emuChipTip) ? text : text + "\n" + _emuChipTip;
-                text = "BlueStacks · ADB ok";
+                text = "BlueStacks aberto";
             }
             SetChip(text, icon, dot, tip);
         }
@@ -955,46 +951,17 @@ namespace MacroTouch
             RefreshDetails();
             SyncKindUi();
             UpdateSpeedWarning();
-            RefreshWide();   // 3.5.18: what the wide Controle shows under and in the card
+            RefreshFull();
         }
 
-        // The card of the selected automation: which slot, its name, where it
-        // runs and what it has, and the game's icon behind it all.
+        // The card of the chosen one: its name and where it runs, and (with
+        // two) the game's icon behind it all: alone, it has the picture.
         private void RefreshHero()
         {
             if (cardSel == null) return;
-            var m = Sel.Macro;
-            bool blank = m.IsEmpty && string.IsNullOrEmpty(Sel.Path);
-            lblSelCap.Text = ("Selecionada · vaga " + (_sel + 1)).ToUpperInvariant();
             lblSelCap.ForeColor = _theme.Accent;
-            tagFlow.Visible = Sel.HasFlow && !blank;   // 3.5.8
-            PlaceFlowTag();
-            string mode = m.IsAutoClick ? "Autoclique" : Desktop ? "Tela do PC" : "Emulador";
-            if (TwoSlots) mode = ModeLabel(m);
-            lblTitle.Text = blank ? (m.IsAutoClick ? "Autoclique" : "Vaga vazia") : MacroName(Sel);
-            bool titleCut = Draw.MeasureText(lblTitle.Text, lblTitle.Font, 0f).Width > lblTitle.Width;
-            _tips.SetToolTip(lblTitle, titleCut ? lblTitle.Text : "");
-            if (blank)
-            {
-                lblSub.Prefix = mode + " · escolha um macro ou grave um novo";
-                lblSub.Suffix = "";
-                lblSub.Icon = null;
-            }
-            else
-            {
-                string where = m.WhereLabel;
-                bool sameAsMode = where == mode;
-                lblSub.Prefix = mode + " · ";
-                lblSub.Icon = null;   // the chip beside the status shows the game, with its icon and state
-                // A flow: its main macro and how many reactions watch the screen.
-                // 3.5.8: a flow: what it starts by, and how many reactions watch the screen.
-                lblSub.Suffix = (sameAsMode ? "" : where + " · ") + (Sel.HasFlow
-                    ? "começa pelo " + m.Name + " · " + (Sel.Flow.AllReactions().Count == 1 ? "1 reação" : Sel.Flow.AllReactions().Count + " reações")
-                    : m.ContentLabel);
-            }
-            _tips.SetToolTip(lblSub, lblSub.FullText);
-            lblSub.Invalidate();
-            cardSel.Watermark = blank ? null : BigIconOf(m);
+            FillHero();
+            cardSel.Watermark = !TwoSlots || IsBlank(Sel) ? null : BigIconOf(Sel.Macro);
             UpdateStatusDot();
         }
 
@@ -1023,40 +990,35 @@ namespace MacroTouch
                 c = waiting ? _theme.Warning : _theme.Success;
                 pulse = !waiting;
             }
-            else if (s.RefusedWhy.Length > 0) c = _theme.Warning;
+            else if (s.RefusedWhy.Length > 0 || s.EndedBadly) c = _theme.Warning;
             else c = _theme.Muted;
             dotStatus.Color = c;
             dotStatus.Pulsing = pulse;
         }
 
-        // "⚙ Tela do PC · 2x · Até parar ›", or the auto-clicker's own.
-        internal static string SummaryText(Macro m, bool desktop)
-        {
-            return string.Join(" · ", SummaryParts(m, desktop));
-        }
-
+        // "⚙ Tela do PC · 2x · Até eu parar ›", or the auto-clicker's own.
         // How the automation runs, one word per choice: the mode, then speed
-        // and repeat (a recording) or interval and button (an auto-clicker).
-        // The line above and the wide card's "Como roda" both say these.
-        internal static string[] SummaryParts(Macro m, bool desktop)
+        // and repeat (a recording; a flow has no speed of its own) or interval
+        // and button (an auto-clicker).
+        internal static string SummaryText(Macro m, bool desktop, bool flow = false)
         {
             if (m.IsAutoClick)
-                return new[] { "Autoclique", m.IntervalLabel, m.RightButton ? "direito" : "esquerdo" };
+                return "Autoclique · " + m.IntervalLabel + " · " + (m.RightButton ? "direito" : "esquerdo");
             string mode = m.HasContent ? m.TargetLabel : desktop ? "Tela do PC" : "Emulador";
-            return new[] { mode, FormatSpeed(m.Speed), m.LoopMode == "time" ? m.MaxMinutes + " min" : "Até parar" };
+            return mode + (flow ? "" : " · " + FormatSpeed(m.Speed)) + " · " + (m.LoopMode == "time" ? "por " + m.MaxMinutes + " min" : "até eu parar");
         }
 
         private void RefreshSummaryLine()
         {
-            btnSummary.Text = SummaryText(_macro, Desktop);
+            btnSummary.Text = SummaryText(_macro, Desktop, Sel.HasFlow);
             btnSummary.Open = _drawerOpen;
-            _tips.SetToolTip(btnSummary, _drawerOpen ? "Fechar a gaveta de configuração" : "Abrir a gaveta de configuração ao lado");
+            _tips.SetToolTip(btnSummary, _drawerOpen ? "Fechar as opções ao lado" : "Mudar como ele roda");
         }
 
         private void RefreshDrawerTop()
         {
-            bool blank = _macro.IsEmpty && string.IsNullOrEmpty(_macroPath);
-            lblDrTop.Text = "Vaga " + (_sel + 1) + (blank ? "" : " · " + MacroName(Sel));
+            string name = IsBlank(Sel) ? "" : MacroName(Sel);
+            lblDrTop.Text = !TwoSlots ? (name.Length > 0 ? name : "Vale para o próximo macro") : "Lado " + (_sel + 1) + (name.Length > 0 ? " · " + name : "");
         }
 
         private void RefreshTip()
@@ -1064,7 +1026,7 @@ namespace MacroTouch
             if (tipRun == null) return;
             bool busy = Sel.Running || _recording;
             tipRun.Key = busy ? "" : _settings.RecordKey.Display();
-            tipRun.Text = busy ? "Pare a vaga para alterar estas opções." : "para tudo na hora, mesmo com o mouse ocupado.";
+            tipRun.Text = busy ? "Pare antes de mudar estas opções." : "para tudo na hora, mesmo com o mouse ocupado.";
             tipRun.Invalidate();
         }
 
@@ -1073,7 +1035,10 @@ namespace MacroTouch
         private void SyncKindUi()
         {
             bool auto = _macro.IsAutoClick;
-            rowSpeed.Visible = !auto;
+            // 3.6: a flow is of its first macro's kind, and each macro has its
+            // own speed: neither is the flow's to choose (the wide window too).
+            rowMode.Visible = !Sel.HasFlow;
+            rowSpeed.Visible = !auto && !Sel.HasFlow;
             rowLoop.Visible = !auto;
             rowInterval.Visible = auto;
             rowButton.Visible = auto;
@@ -1097,29 +1062,31 @@ namespace MacroTouch
             }
             else
             {
-                btnEditSteps.Caption = auto ? (_macro.IsBound ? "Trocar janela" : "Escolher janela") : "Passos";
+                btnEditSteps.Caption = auto ? (_macro.IsBound ? "Trocar a janela" : "Escolher a janela") : "Editar passos";
                 btnEditSteps.Icon = auto ? Icons.Window : Icons.List;
                 btnEditSteps.Role = ButtonRole.Neutral;
             }
             if (Sel.HasFlow && !_pickingApp) _tips.SetToolTip(btnEditSteps, Sel.Running
-                ? "Diagnóstico somente leitura desta execução. Ao sair do jogo, um fluxo de PC pode aguardar o foco voltar; a tecla de emergência continua disponível."
+                ? "O que ele está vendo agora. Só para ler: a execução continua"
                 : "Abrir este fluxo na página Fluxos");
             else _tips.SetToolTip(btnEditSteps, auto
-                ? (_macro.IsBound ? "Trocar a janela protegida deste autoclique" : "Opcional: restringir este autoclique a uma janela")
-                : "Ver e editar os passos. Lá dentro, \"Editar na tela\" mostra os cliques sobre o jogo.");
+                ? (_macro.IsBound ? "Ele só clica com esta janela na frente" : "Opcional: clicar só numa janela")
+                : "Ver e mudar cada passo: lugar, tempo, tecla");
             if (_mode == Mode.Idle && Sel.HasFlow)
             {
-                // 3.5.8: a flow's tile rehearses it (its macros are recorded on its map).
-                btnRecord.Caption = "Ensaiar";
-                btnRecord.Icon = Icons.Eye;
+                // 3.5.8: a flow's tile tests it (its macros are recorded on its map).
+                btnRecord.Caption = "Testar";
+                btnRecord.Icon = Icons.Flask;   // 3.6: the Fluxos page's; the eye is the Prévia
                 btnRecord.Role = ButtonRole.Neutral;
             }
             else if (_mode == Mode.Idle)
             {
-                btnRecord.Caption = _macro.IsEmpty ? "Gravar" : "Regravar";
+                btnRecord.Caption = _macro.IsEmpty ? "Gravar" : "Gravar de novo";
                 btnRecord.Icon = Icons.Record;
                 btnRecord.Role = ButtonRole.DangerOutline;
             }
+            _tips.SetToolTip(btnRecord, _mode != Mode.Idle ? "" : Sel.HasFlow ? "Ver o que ele reconhece antes de deixar sozinho"
+                : _macro.IsEmpty ? "" : "Grava por cima deste. A versão de agora vai para a Lixeira");
             btnRecord.Visible = !auto;
             LayoutHeroTiles();
             LayoutDrawer();
@@ -1135,8 +1102,8 @@ namespace MacroTouch
             if (kbChoice == null) return;
             bool flow = Sel.HasFlow;
             lblKbCap.Visible = kbChoice.Visible = KeysChoiceShown;
-            kbChoice.Title = flow ? "Mostrar teclado e mouse ao rodar fluxos" : "Mostrar teclado e mouse ao rodar macros";
-            kbChoice.Note = flow ? "A vaga tem um fluxo: vale a escolha dos fluxos." : "Acende as teclas e os cliques. Vale para todos os macros.";
+            kbChoice.Title = flow ? "Mostrar ao rodar ou testar um fluxo" : "Mostrar ao rodar um macro";   // the Janela page's words
+            kbChoice.Note = flow ? "Acende as teclas e os cliques. Vale para todos os fluxos." : "Acende as teclas e os cliques. Vale para todos os macros.";
             _syncingKb = true;
             try { kbChoice.Switch.Checked = flow ? _settings.KeysOverlayPlay : _settings.KeysOverlayMacro; }
             finally { _syncingKb = false; }
@@ -1147,7 +1114,7 @@ namespace MacroTouch
             if (Sel.HasFlow) _settings.KeysOverlayPlay = on;
             else _settings.KeysOverlayMacro = on;
             string error;
-            if (!((IPageHost)this).SaveSettings(out error)) lblInfo.Text = "Não consegui salvar a escolha do teclado: " + error + ". Ela vale até fechar o app.";
+            if (!((IPageHost)this).SaveSettings(out error)) lblInfo.Text = "Não consegui salvar a escolha do teclado: " + error.TrimEnd('.') + ". Ela vale até fechar o app.";
             KeysOverlayChoiceChanged();
         }
 
@@ -1178,23 +1145,20 @@ namespace MacroTouch
                 else
                 {
                     if (!m.IsDesktop)
-                        Kv(kvTarget, "Destino", "BlueStacks (Android)", IconOf(m), "toques por ADB; o mouse fica livre");
+                        Kv(kvTarget, "Jogo", "BlueStacks", IconOf(m), "toca por dentro; o mouse fica livre");
                     else if (m.IsBound)
-                        Kv(kvTarget, "Jogo vinculado", m.AppName, IconOf(m), "processo " + m.AppProcess + " · detectado na gravação");
+                        Kv(kvTarget, "Jogo", m.AppName, IconOf(m), "só clica na janela dele, escolhida na gravação");
                     else
-                        Kv(kvTarget, "Jogo vinculado", "Nenhum", null, "roda na janela que estiver na frente ao apertar Rodar");
+                        Kv(kvTarget, "Jogo", "Nenhum", null, "roda na janela que estiver na frente");
                     bool relative = m.CoordinateMode == "client" || m.CoordinateMode == "window";
                     if (!m.IsDesktop)
-                        Kv(kvCoords, "Coordenadas", "Tela do Android", null, "não dependem de onde a janela do BlueStacks está");
+                        Kv(kvCoords, "Onde ele clica", "Na tela do emulador", null, "onde quer que a janela do BlueStacks esteja");
                     else if (relative)
-                        Kv(kvCoords, "Coordenadas", m.CoordinateMode == "client" ? "Relativas à área interna" : "Relativas à janela", null,
-                           "janela gravada em " + m.WindowWidth + "×" + m.WindowHeight + " · segue a janela");
+                        Kv(kvCoords, "Onde ele clica", "Acompanha a janela", null, "gravado numa janela de " + m.WindowWidth + " × " + m.WindowHeight);
                     else
-                        Kv(kvCoords, "Coordenadas", "Posições fixas", null, "macro antigo: só acerta com a janela como na gravação");
+                        Kv(kvCoords, "Onde ele clica", "Posições fixas", null, "só acerta com a janela como na gravação");
                     kvRecorded.Visible = true;
-                    int n = m.Steps.Count;
-                    Kv(kvRecorded, "Gravado em", string.IsNullOrEmpty(m.Resolution) ? "?" : m.Resolution.Replace('x', '×'), null,
-                       "ciclo " + FormatSeconds(m.CycleMs(m.Speed)) + " · " + n + (n == 1 ? " passo" : " passos"));
+                    Kv(kvRecorded, "Cada volta", StepScene.Facts(m), null, string.IsNullOrEmpty(m.Resolution) ? "" : "gravado numa tela de " + m.Resolution.Replace("x", " × "));
                 }
                 string file = string.IsNullOrEmpty(Sel.Path) ? "ainda não salvo" : "Macros\\" + Path.GetFileName(Sel.Path);
                 string saved = "";
@@ -1204,8 +1168,8 @@ namespace MacroTouch
             }
             kvKeys.Caption = "";
             kvKeys.KeyChip = key != null && key.IsBound ? key.Display() : "nenhuma";
-            kvKeys.Value = "rodar / parar";
-            kvKeys.Note = "as teclas valem no app todo, mesmo com o jogo em foco:";
+            kvKeys.Value = "rodar e parar";
+            kvKeys.Note = "vale mesmo com o jogo na frente";
             SyncKeysChoice();
             bool bound = !blank && m.IsBound && !m.IsAutoClick && (m.CoordinateMode == "client" || m.CoordinateMode == "window");
             lblDetailsEmpty.Visible = blank;
@@ -1215,7 +1179,7 @@ namespace MacroTouch
             btnUnbind.Visible = bound;
             btnVisualReference.Visible = ((!blank && SupportsVisualReference(m)) || m.VisualReference != null) && !Sel.HasFlow;
             btnVisualReference.Enabled = RunningCount == 0 && !_recording && !Probing && !_cameraBusy;
-            btnVisualReference.Caption = CanPrepareMacro(m) ? "Preparar macro" : "Ver referência...";
+            btnVisualReference.Caption = CanPrepareMacro(m) ? "Ver os passos por cima do jogo" : "Ver a foto do jogo…";
             btnVisualReference.AccessibleName = btnVisualReference.Caption;
             _showGuidePreparation = !blank && !Sel.HasFlow && CanPrepareMacro(m);
             guidePreparation.Visible = _showGuidePreparation;
@@ -1224,9 +1188,9 @@ namespace MacroTouch
             try { swGuideBeforePlay.Checked = m.ShowGuideBeforePlay; }
             finally { _syncingGuideChoice = false; }
             bool hasPhoto = UsablePreparationPhoto(m) != null;
-            lblGuidePhoto.Text = hasPhoto ? "Foto salva · imagem e passos disponíveis" : m.VisualReference == null
-                ? "Sem foto salva · os passos continuam disponíveis" : "Foto indisponível · veja os passos ou troque a foto";
-            btnGuidePhoto.Caption = m.VisualReference != null ? "Trocar foto" : "Guardar foto";
+            lblGuidePhoto.Text = hasPhoto ? "Com a foto do jogo e os passos." : m.VisualReference == null
+                ? "Sem foto do jogo: só os passos aparecem." : "A foto não serve para este macro. Troque a foto ou use só os passos.";
+            btnGuidePhoto.Caption = m.VisualReference != null ? "Trocar a foto" : "Pôr a foto";
             btnGuidePhoto.AccessibleName = btnGuidePhoto.Caption;
             btnCamera.Visible = CameraBetaShown && !blank && m.IsDesktop && !m.IsAutoClick && m.IsBound &&
                                 m.CoordinateMode == "client" && !Sel.HasFlow;
@@ -1242,8 +1206,8 @@ namespace MacroTouch
         // clica" say it the same way.
         private void KvWindowOf(KvBlock k, Macro m)
         {
-            Kv(k, "Janela", m.IsBound ? "Só roda no " + m.AppName : "Qualquer janela", IconOf(m),
-               m.IsBound ? "vínculo opcional; \"Trocar janela\" troca" : "sem vínculo: clica na janela que estiver na frente");
+            Kv(k, "Janela", m.IsBound ? m.AppName : "Qualquer janela", IconOf(m),
+               m.IsBound ? "só clica com ela na frente" : "clica na janela que estiver na frente");
         }
 
         private static void Kv(KvBlock k, string caption, string value, Image icon, string note)
@@ -1288,10 +1252,10 @@ namespace MacroTouch
             var m = Sel.Macro;
             string error = LibraryPage.Unbind(this, Sel.Path, m.IsAutoClick, string.IsNullOrEmpty(m.AppName) ? m.AppProcess : m.AppName);
             if (error == "") return;
-            if (error != null) { SetStatus("Não consegui remover a proteção", _theme.Danger); lblInfo.Text = error; return; }
+            if (error != null) { SetStatus("Não consegui tirar a proteção", _theme.Danger); lblInfo.Text = error; return; }
             RefreshAll();   // the card, the chip and Detalhes now describe an unbound macro
-            SetStatus("Proteção removida", _theme.Warning);
-            lblInfo.Text = "Este macro agora usa as posições absolutas gravadas e não acompanha mais a janela.";
+            SetStatus("Proteção tirada", _theme.Warning);
+            lblInfo.Text = "Este macro agora usa posições fixas da tela e não acompanha mais a janela.";
         }
 
         // Esc closes the rail that opened over the content.
@@ -1318,10 +1282,6 @@ namespace MacroTouch
 
         private string EffectiveRailMode { get { return ControlRailFallback ? "hover" : _settings.RailMode; } }
         private int RailCol { get { return Px(EffectiveRailMode == "pinned" ? RailBar.OpenWidth : RailBar.ClosedWidth); } }
-
-        private int SlotsCardHeight { get { return TwoSlots ? 134 : 122; } }
-        private const int HeroHeight = 293;
-        private int CoreHeight { get { return Px(TitleH + 12 + SlotsCardHeight + 8 + HeroHeight + 8 + 44 + 12); } }
 
         private int PageHeight
         {
@@ -1428,28 +1388,28 @@ namespace MacroTouch
             {
                 var base0 = StripLayout.Base(CompactTwoRows);   // 3.5.20: the measures the Janela page's picture takes too
                 var size = new Size(Px(base0.Width), Px(base0.Height));
-                // Recording (3.4): wider, and a line below it.
-                if (StripLineShown) size = new Size(Math.Max(size.Width, Px(StripLayout.RecordingWidth)), size.Height + Px(StripLineHeight));
-                // 3.5.8: a flow's line (or two) under the rows, as tall as its words.
-                // 3.5.9: each on one line: the strip keeps its width while they fit
-                // and widens for a longer one, up to its widest (then they wrap).
-                // A flow's row (its name, never cut) too.
+                // 3.5.9: the strip keeps its width while a name and its line fit,
+                // and widens for longer ones, up to its widest (then the line wraps).
+                // Recording (3.4) it has a width of its own: what it says changes
+                // all the time, over the game.
                 int rows = Math.Max(_rowNeed[0], CompactTwoRows ? _rowNeed[1] : 0);
-                if (!AnyFlowLine && rows > size.Width) size = new Size(Math.Min(Px(MaxStripWidth), rows), size.Height);
-                if (AnyFlowLine)
-                {
-                    int w = Math.Max(size.Width, Math.Min(Px(MaxStripWidth), Math.Max(rows, FlowLinesNaturalWidth())));
-                    int top = Px(StripLayout.LinesTop(CompactTwoRows)) + (StripLineShown ? Px(StripLineHeight) : 0);
-                    size = new Size(w, Math.Max(size.Height, top + FlowLinesHeight(w) + Px(4)));
-                }
-                return size;
+                bool lines = AnyFlowLine;
+                int most = Px(MaxStripWidth), w = Math.Max(size.Width, _recording ? Px(StripLayout.RecordingWidth) : 0);
+                w = Math.Max(w, Math.Min(most, Math.Max(rows, lines && !_recording ? FlowLinesNaturalWidth() : 0)));
+                // 3.5.8: a line (or two) under the rows, as tall as its words.
+                int h = !lines ? size.Height : Math.Max(size.Height, Px(StripLayout.LinesTop(CompactTwoRows)) + FlowLinesHeight(w) + Px(StripLayout.LinesFoot));
+                return new Size(w, h);
             }
         }
 
-        private const int StripLineHeight = StripLayout.RecordingLine;
-        private bool StripLineShown { get { return _recording && !_pickingApp; } }
-        // 3.5.9: the widest the strip goes for a flow's line (past it, its words wrap).
+        // 3.5.9: the widest the strip goes for a line (past it, its words wrap).
         internal const int MaxStripWidth = 560;
+        // 3.6: recording, or counting down on its own row: stopping is all
+        // there is to do, and the way back to the window leaves its place.
+        private bool StripAlone
+        {
+            get { return _recording || (!CompactTwoRows && StripSlot(0).Running && StripSlot(0).State == PlayerState.Countdown); }
+        }
 
         // The strip changes size in place: a recording starts or ends in it.
         private bool _resizingCompact;   // 3.5.8: UpdateCompact asks for a resize; never from inside one
@@ -1474,7 +1434,7 @@ namespace MacroTouch
             if (ClientSize == size) { UpdateCompact(); return; }
             var before = Bounds;
             ClientSize = size;
-            CornerRadius = Px(StripLayout.Corner(CompactTwoRows, StripLineShown || AnyFlowLine));
+            CornerRadius = Px(StripLayout.Corner(CompactTwoRows, AnyFlowLine));
             UpdateRegion();
             RefreshBackground();
             if (_settings.Corner == "stay")
@@ -1497,7 +1457,7 @@ namespace MacroTouch
         // every refresh.
         private void SyncLayout()
         {
-            if (_laidTwo != TwoSlots || _laidAuto != Sel.Macro.IsAutoClick || (WideFull && _laidContent != CurrentWideContent)) ApplyLayout();
+            if (_laidTwo != TwoSlots || _laidAuto != Sel.Macro.IsAutoClick) ApplyLayout();
         }
 
         // Lays the whole window out: its size and place around the anchored
@@ -1512,7 +1472,6 @@ namespace MacroTouch
             if (rail == null) return;
             _laidTwo = TwoSlots;
             _laidAuto = Sel.Macro.IsAutoClick;
-            _laidContent = CurrentWideContent;
             if (_compact) return;   // the strip has its own layout; this runs again on the way back
 
             var size = ShellSize;
@@ -1820,50 +1779,6 @@ namespace MacroTouch
             pnlCompact.SendToBack();
         }
 
-        private void LayoutCore()
-        {
-            if (WideFull) { LayoutCoreFull(); return; }   // 3.5.18: MainForm.ControlWorkspace.cs
-            btnSummary.Visible = true;
-            int w = pnlMain.Width - Px(24), x = Px(12), y = Px(12);
-            cardSlots.Bounds = new Rectangle(x, y, w, Px(SlotsCardHeight));
-            LayoutSlotsCard(w);
-            y = cardSlots.Bottom + Px(8);
-            cardSel.Bounds = new Rectangle(x, y, w, Px(HeroHeight));
-            LayoutHero(w);
-            y = cardSel.Bottom + Px(8);
-            btnSummary.Bounds = new Rectangle(x, y, w, Px(44));
-        }
-
-        private void LayoutSlotsCard(int w)
-        {
-            lblSlotsCap.Bounds = new Rectangle(Px(14), Px(13), Px(140), Px(14));
-            int y0 = Px(38);
-            slotRow0.Bounds = new Rectangle(Px(1), y0, w - Px(2), Px(46));
-            bool two = TwoSlots;
-            slotRow1.Visible = two;
-            addDivider.Visible = !two;
-            btnAddSlot.Visible = !two;
-            if (two) slotRow1.Bounds = new Rectangle(Px(1), y0 + Px(46), w - Px(2), Px(46));
-            else
-            {
-                addDivider.Bounds = new Rectangle(Px(1), y0 + Px(46), w - Px(2), 1);
-                btnAddSlot.Bounds = new Rectangle(Px(1), y0 + Px(46) + 1, w - Px(2), Px(33));
-            }
-            RefreshSlotActions();
-        }
-
-        // 3.5.8: the FLUXO tag right after "SELECIONADA · VAGA 1".
-        private void PlaceFlowTag()
-        {
-            if (tagFlow == null || lblSelCap == null || cardSel == null) return;
-            int capW = Draw.MeasureText(lblSelCap.Text ?? "", lblSelCap.Font, lblSelCap.LetterSpacing).Width + Px(4);
-            // The eyebrow ends where its words do while the tag is beside it.
-            int inner = WideFull ? _heroTextW : cardSel.Width - Px(14) * 2;
-            lblSelCap.Width = tagFlow.Visible ? Math.Min(inner, capW) : inner;
-            if (!tagFlow.Visible) return;
-            tagFlow.Bounds = new Rectangle(lblSelCap.Left + capW + Px(6), lblSelCap.Top - Px(2), tagFlow.NaturalWidth, Px(18));
-        }
-
         // 3.5.8: the slot's flow on its page ("Ver no mapa").
         private void OpenSlotFlowOnMap()
         {
@@ -1872,45 +1787,20 @@ namespace MacroTouch
             GoToPage("fluxos");
         }
 
-        // 3.5.8: the slot's flow rehearsed ("Ensaiar"), as from its page.
-        private void RehearseSlotFlow()
-        {
-            if (!Sel.HasFlow) return;
-            string why;
-            if (!((IPageHost)this).Rehearse(Sel.FlowPath, out why) && why != null)
-            {
-                SetStatus("O ensaio não começou", _theme.Warning);
-                lblInfo.Text = why;
-            }
-        }
-
-        private void LayoutHero(int w)
-        {
-            int pad = Px(14);
-            int inner = w - pad * 2;
-            lblSelCap.Bounds = new Rectangle(pad, Px(12), inner, Px(14));
-            PlaceFlowTag();   // 3.5.8
-            lblTitle.Bounds = new Rectangle(pad, Px(29), inner, Px(31));
-            lblSub.Bounds = new Rectangle(pad, Px(62), inner, Px(18));
-            LayoutStatusRow();
-            btnPlay.Bounds = new Rectangle(pad, Px(156), inner, Px(50));
-            LayoutHeroTiles();
-        }
-
         // Dot, headline and the chip on one line; the explanation under it,
-        // across the card. A long headline wins over the chip: the chip is
-        // said again in its tooltip and in Detalhes, the headline nowhere else.
+        // across the card. The headline wins over the chip, and the chip shows
+        // whole or not at all.
         private void LayoutStatusRow()
         {
             if (cardSel == null || lblStatus == null) return;
-            if (WideFull) { LayoutStatusRowFull(); return; }
-            int w = cardSel.Width, pad = Px(14), y = Px(90);
+            if (WideFull) { RefreshFull(); return; }
+            int w = cardSel.Width, pad = Px(14), y = Px(90) + HeroDrop;
             int textX = Px(34);
             dotStatus.Bounds = new Rectangle(Px(12), y + Px(4), Px(14), Px(14));
             int headW = Draw.MeasureText(lblStatus.Text ?? "", lblStatus.Font, 0f).Width + Px(2);
-            int chipW = Math.Min(lblEmu.PreferredChipWidth, Px(190));
+            int chipW = lblEmu.PreferredChipWidth;
             int roomBeside = w - pad - textX - Px(8);
-            bool chip = !string.IsNullOrEmpty(lblEmu.Text);
+            bool chip = !string.IsNullOrEmpty(lblEmu.Text) && headW <= roomBeside - chipW && lblEmu.Text != lblStatus.Text;
             bool back = BackToFlowShown;
             if (btnBackToFlow != null) btnBackToFlow.Visible = back;
             if (back)
@@ -1919,23 +1809,17 @@ namespace MacroTouch
                 btnBackToFlow.Bounds = new Rectangle(w - pad - bw, y - Px(1), bw, Px(24));
                 chip = false;
             }
-            if (chip && headW > roomBeside - chipW)
-            {
-                chipW = roomBeside - headW;
-                if (chipW < Px(84)) chip = false;
-            }
             lblEmu.Visible = chip;
             if (chip) lblEmu.Bounds = new Rectangle(w - pad - chipW, y - Px(1), chipW, Px(24));
             int headRight = back ? btnBackToFlow.Left - Px(8) : chip ? lblEmu.Left - Px(8) : w - pad;
             lblStatus.Bounds = new Rectangle(textX, y, Math.Max(Px(40), headRight - textX), Px(22));
-            lblInfo.Bounds = new Rectangle(textX, y + Px(24), w - pad - textX, Px(36));
+            lblInfo.Bounds = lblHow.Bounds = new Rectangle(textX, y + Px(24), w - pad - textX, Px(36));
         }
 
         private void LayoutHeroTiles()
         {
             if (cardSel == null || btnSwap == null) return;
-            if (WideFull) { LayoutHeroTilesFull(); return; }
-            int pad = Px(14), gap = Px(8), y = Px(215), h = Px(66);
+            int pad = Px(14), gap = Px(8), y = Px(215) + HeroDrop, h = Px(66);
             int inner = cardSel.Width - pad * 2;
             if (_macro.IsAutoClick)
             {
@@ -2138,7 +2022,7 @@ namespace MacroTouch
             // Decide the caption alongside the actual layout. RefreshDetails
             // can run with the drawer hidden, when Visible also reflects the
             // hidden ancestor rather than the button's own eligibility.
-            btnFolder.Caption = btnCamera.Visible ? "Abrir pasta" : btnVisualReference.Visible ? "" : "Abrir pasta das automações";
+            btnFolder.Caption = btnCamera.Visible ? "Abrir pasta" : btnVisualReference.Visible ? "" : "Abrir a pasta dos macros";
             if (btnCamera.Visible)
             {
                 btnFolder.Bounds = new Rectangle(x, y, half, Px(32));
@@ -2183,9 +2067,9 @@ namespace MacroTouch
             });
         }
 
-        // The header action beside "Automações": Remover (the selected slot's
-        // file leaves the slot, not the library) or, for an empty second
-        // slot, Fechar 2ª vaga. Never both, and never while it runs.
+        // The action over the two lines: Tirar daqui (the chosen side's macro
+        // leaves it, not the library) or, for an empty second side, Fechar
+        // este lado. Never both, and never while it runs.
         private void RefreshSlotActions()
         {
             if (btnClearSlot == null || cardSlots == null) return;
@@ -2194,27 +2078,11 @@ namespace MacroTouch
             int action = SlotHeaderActionFor(TwoSlots, _sel, occupied, idle);
             btnClearSlot.Visible = action == 1;
             btnDropSlot.Visible = action == 2;
-            // 3.5.18: the wide Controle has no header over the slots: the action
-            // goes to the right end of the selected slot's own card, which
-            // leaves it the room.
-            Control home = cardSlots;
-            if (WideFull) home = _sel == 1 && TwoSlots ? (Control)slotRow1 : slotRow0;
-            int reserve = 0;
             foreach (var b in new[] { btnClearSlot, btnDropSlot })
             {
-                if (b.Parent != home) { b.Parent = home; b.BringToFront(); }
                 int bw = Math.Max(Px(70), b.MinimumWidthForCaption);
-                if (home == cardSlots) b.Bounds = new Rectangle(cardSlots.Width - Px(8) - bw, Px(7), bw, Px(26));
-                else
-                {
-                    b.Bounds = new Rectangle(home.Width - Px(10) - bw, (home.Height - Px(26)) / 2, bw, Px(26));
-                    if ((b == btnClearSlot && action == 1) || (b == btnDropSlot && action == 2)) reserve = bw + Px(10);
-                }
+                b.Bounds = new Rectangle(cardSlots.Width - Px(8) - bw, Px(7), bw, Px(26));
             }
-            slotRow0.ReserveRight = home == slotRow0 ? reserve : 0;
-            slotRow1.ReserveRight = home == slotRow1 ? reserve : 0;
-            slotRow0.Invalidate();
-            slotRow1.Invalidate();
         }
 
         private void RefreshSlots()
@@ -2227,27 +2095,16 @@ namespace MacroTouch
                 bool empty = s.Macro.IsEmpty && string.IsNullOrEmpty(s.Path);
                 row.Selected = i == _sel;
                 row.Empty = empty;
-                row.MacroName = empty ? "Escolher macro..." : MacroName(s);
+                row.MacroName = empty ? "Escolher um macro…" : MacroName(s);
                 row.Where = empty ? "" : s.HasFlow ? "fluxo · " + s.Macro.WhereLabel : s.Macro.WhereLabel;
                 row.Icon = empty ? null : IconOf(s.Macro);
-                if (row.CardStyle)
-                {
-                    // 3.5.18: the card's second line, "Tela do PC · [logo] Roblox",
-                    // and the slot's key (the one Rodar shows for it).
-                    string where = s.Macro.WhereLabel, mode = ModeLabel(s.Macro);
-                    row.WherePrefix = empty ? "" : (s.HasFlow ? "Fluxo · " : "") + (mode != where ? mode + " · " : "");
-                    row.Where = empty ? "Vaga vazia" : where;
-                    var key = SlotPlayKey(i);
-                    row.KeyText = key != null && key.IsBound ? key.Display() : "";
-                }
-
                 if (s.Running)
                 {
                     bool waiting = s.State == PlayerState.Paused || s.State == PlayerState.Countdown;
                     row.DotColor = waiting ? _theme.Warning : _theme.Success;
                     row.Pulsing = !waiting;
                     row.StateColor = waiting ? _theme.Warning : _theme.Success;
-                    row.State = waiting ? s.Status : Tally(s) + " · " + FormatClock(s.Elapsed);
+                    row.State = waiting ? s.Status : RunLaps(s) + " · " + FormatClock(s.Elapsed);
                 }
                 else if (_recording && i == _sel)
                 {
@@ -2274,30 +2131,37 @@ namespace MacroTouch
                 }
                 row.CanRename = CanRenameControlSlot(i);
                 // Set only when it changes: a running slot refreshes every tick.
-                string tip = empty ? "Escolher a automação desta vaga" : MacroName(s) + (row.State.Length > 0 ? " · " + row.State : "");
+                string tip = empty ? "Escolher o macro deste lado" : MacroName(s) + (row.State.Length > 0 ? " · " + row.State : "");
                 string had;
                 if (!_rowTips.TryGetValue(row, out had) || had != tip) { _tips.SetToolTip(row, tip); _rowTips[row] = tip; }
                 row.Invalidate();
             }
             UpdateStatusDot();
+            RefreshFull();
         }
 
         // The list floats over the window instead of pushing it taller, so
         // choosing a macro never changes the window's size.
-        private void OpenPicker(Control anchor)
+        private void OpenPicker(Control anchor) { OpenPicker(anchor, false); }
+
+        // `fromLeft`: under the anchor's left end (a title's), not its right one.
+        private void OpenPicker(Control anchor, bool fromLeft)
         {
             if (_cameraBusy) return;
+            // (What asks for it by the small window's button, on the wide one
+            // or on the first page.)
+            if ((WideFull || _smallFirst) && !fromLeft) { anchor = FullListAnchor; fromLeft = true; }
             CancelCamera(null);
             // The list is not a dialog: the hotkeys stay registered while it
             // is open. Only the slot it fills must be idle.
             if (_recording || OnPage) return;
             if (Sel.Running)
             {
-                SetStatus("Pare esta automação antes", _theme.Warning);
-                lblInfo.Text = "Troque o item desta vaga depois de pará-la; a outra vaga pode continuar rodando.";
+                SetStatus("Pare antes de trocar", _theme.Warning);
+                lblInfo.Text = "";
                 return;
             }
-            var below = anchor.PointToScreen(new Point(anchor.Width, anchor.Height + 4));
+            var below = anchor.PointToScreen(new Point(fromLeft ? 0 : anchor.Width, anchor.Height + 4));
             var at = pnlMain.PointToClient(below);
             if (at.Y < 4) at.Y = 4;
 
@@ -2316,7 +2180,7 @@ namespace MacroTouch
                     required = "autoclick";
                     offerNew = false;
                     offerAuto = !otherOccupied || !UsesMouse(other.Macro);
-                    headline = "Autocliques para a " + (_sel + 1) + "ª vaga";
+                    headline = "Autocliques";
                 }
                 else
                 {
@@ -2340,6 +2204,8 @@ namespace MacroTouch
                 required = Desktop ? "desktop" : "emulator";
                 headline = Desktop ? "Macros da tela do PC" : "Macros do emulador";
             }
+            // 3.6: "Novo macro" is beside the name this list opens under.
+            if ((WideFull || _smallFirst) && !TwoSlots) offerNew = offerAuto = false;
             // The flows follow the macros (never with an autoclick: a flow is
             // a macro that watches the screen). 3.5.19: each holds its macros,
             // shut (one with no main macro yet only holds them), and the list
@@ -2358,7 +2224,7 @@ namespace MacroTouch
                 var flows = FlowLibrary.AsGroups(out readError);
                 if (!string.IsNullOrEmpty(readError))
                 {
-                    SetStatus("Somente macros disponíveis", _theme.Warning);
+                    SetStatus("Só dá para escolher macros", _theme.Warning);
                     lblInfo.Text = readError;
                 }
                 entries.AddRange(flows.FindAll(FlowLibrary.Choosable));
@@ -2367,7 +2233,9 @@ namespace MacroTouch
             picker.GroupFlows = drafts;
             picker.OpenFlow = null;
             picker.Recent = RecentForPicker();
+            picker.ReturnFocus = anchor;
             picker.Open(entries, required, Sel.HasFlow ? Sel.FlowPath : Sel.Path, blocked, headline, at, offerNew, offerAuto);
+            if (fromLeft) picker.Left = at.X;
 
             // In the wide workspace the core may be partly scrolled away.
             // Fit to its VISIBLE intersection, not its logical content height.
@@ -2423,7 +2291,8 @@ namespace MacroTouch
 
         private void SetDrawer(bool open)
         {
-            if (_drawerOpen == open && !OnPage) return;
+            // 3.6: the wide Controle's panel is part of it: nothing to open there.
+            if ((_drawerOpen == open || WideFull) && !OnPage) return;
             var focused = KeyboardFocus.Remembered(this);
             bool returnFocus = !open && focused != null && pnlDrawer.Contains(focused);
             _railSlide.Finish();   // one slide of the window at a time
@@ -2439,7 +2308,7 @@ namespace MacroTouch
                 // 3.5.18: a wide area too narrow for the two columns puts the
                 // panel under the core, out of view: it opens into view.
                 if (open && WideNow && pnlDrawer.Top >= pnlMain.Bottom) controlWorkspace.Reveal(pnlDrawer);
-                if (returnFocus && DrawerOpener.CanSelect) DrawerOpener.Select();
+                if (returnFocus && btnSummary.CanSelect) btnSummary.Select();
                 return;
             }
             // Opening, the drawer is laid out beside the core first and the
@@ -2453,7 +2322,7 @@ namespace MacroTouch
             else SlideWindow(TargetBounds(ShellSize), delegate
             {
                 ApplyLayout();
-                if (returnFocus && DrawerOpener.CanSelect) DrawerOpener.Select();
+                if (returnFocus && btnSummary.CanSelect) btnSummary.Select();
             });
         }
 
@@ -2480,6 +2349,7 @@ namespace MacroTouch
                 return;
             }
             if (OnPage && !_pages[_page].CanLeavePage()) return;
+            _retryNewFor = null;
             if (page != "controle" && _cameraBusy) return;
             if (page != "controle") CancelCamera(null);
             picker.Close();
@@ -2511,6 +2381,7 @@ namespace MacroTouch
                 // main macro, its repeat): the slot shows it as it is now.
                 for (int i = 0; i < 2; i++)
                     if (_slots[i].HasFlow && !_slots[i].Running) RefreshSlotFlow(_slots[i]);
+                FollowFlowKind();
                 RefreshAll();
             }
             else
@@ -2519,9 +2390,11 @@ namespace MacroTouch
                 _pages[page].EnterPage();
             }
             ApplyLayout();
-            if (OnPage) _pages[_page].Offset = 0;
             // It goes to the first control of what is on screen now.
             if (focusGoes) (OnPage ? (Control)_pages[_page] : pnlMain).SelectNextControl(null, true, true, true, false);
+            // 3.6: last, as that control comes into view: Ajuda has its only
+            // one under the ten topics, and opened at its end.
+            if (OnPage) _pages[_page].Offset = 0;
         }
 
         // ---------------------------------------------------------------------------
@@ -2557,7 +2430,7 @@ namespace MacroTouch
             pnlCompact.BringToFront();
             cover.BringToFront();
             ClientSize = CompactSize;
-            CornerRadius = Px(StripLayout.Corner(CompactTwoRows, StripLineShown || AnyFlowLine));
+            CornerRadius = Px(StripLayout.Corner(CompactTwoRows, AnyFlowLine));
             UpdateRegion();
             RefreshBackground();
             PlaceInCorner();
@@ -2720,7 +2593,7 @@ namespace MacroTouch
                             s.Macro.MaxMinutes = s.Flow.MaxMinutes;
                             s.Dirty = false;
                         }
-                        else { DropFlow(s); LoadInto(s, to); }
+                        else if (!LoadInto(s, to)) PutBlankMacroInSlot(i, s.Macro.Target);
                     }
                     ResetSlotRuntime(s);
                     continue;
@@ -2732,14 +2605,14 @@ namespace MacroTouch
                     s.Before = "";
                     if (i == _sel)
                     {
-                        SetStatus("Vaga vazia", _theme.Text);
-                        lblInfo.Text = "A automação saiu da vaga e foi para a Lixeira.";
+                        SetStatus("Nada aqui agora", _theme.Text);
+                        lblInfo.Text = "O macro saiu daqui e foi para a Lixeira.";
                     }
                 }
                 else
                 {
                     if (saved != null) LoadSavedInto(s, to, saved.Clone());
-                    else LoadInto(s, to);
+                    else if (!LoadInto(s, to)) PutBlankMacroInSlot(i, s.Macro.Target);
                     ResetSlotRuntime(s);
                 }
             }
@@ -2803,7 +2676,7 @@ namespace MacroTouch
             if (source.HasSettings)
             {
                 int c = Ask(BringTitle,
-                    "Trazer também as configurações de lá (teclas, janela, aparência, vagas)? Elas substituem as desta versão " +
+                    "Trazer também as configurações de lá (teclas, janela, aparência e o que está no Controle)? Elas substituem as desta versão " +
                     "na próxima vez que o MacroTouch abrir; as de agora ficam guardadas em " + Importer.BeforeImportName + ".",
                     new[] { "Cancelar", "Só os macros", "Macros e configurações" },
                     new[] { ButtonRole.Neutral, ButtonRole.Neutral, ButtonRole.Accent });

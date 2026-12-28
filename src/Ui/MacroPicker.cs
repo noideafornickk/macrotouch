@@ -24,7 +24,7 @@ namespace MacroTouch.Ui
             public List<Row> Parts;
             public bool Open;
             public bool Heading;
-            public string Tag = "";   // "principal": the flow's own main macro
+            public string Tag = "";   // "etapa 1": the flow's own first macro
         }
 
         public const int MaxRows = 5;
@@ -55,7 +55,7 @@ namespace MacroTouch.Ui
         // be opened there, even one without a main macro), the main macro and
         // the macro a reaction runs. Trocar keeps the defaults.
         public const string DefaultNewLabel = "Novo macro (o atual fica salvo)";
-        public const string DefaultManageLabel = "Biblioteca de automações...";
+        public const string DefaultManageLabel = "Ver todos na Biblioteca";
         public string NewLabel = DefaultNewLabel;
         public string NewIcon = Icons.Record;
         public string ManageLabel = DefaultManageLabel;
@@ -342,7 +342,7 @@ namespace MacroTouch.Ui
             _empty = requiredKind == "autoclick" ? "Nenhum autoclique salvo ainda."
                    : requiredKind == "emulator" ? "Nenhum macro do emulador ainda."
                    : requiredKind == "desktop" || requiredKind == "mouse" ? "Nenhum macro da tela do PC ainda."
-                   : "Nenhuma automação salva ainda.";
+                   : "Nenhum macro salvo ainda.";
 
             var listed = new List<Row>();
             foreach (var e in all)
@@ -356,14 +356,14 @@ namespace MacroTouch.Ui
                 {
                     row.Enabled = false;
                     row.Sub = e.Broken ? e.Summary()
-                            : e.IsFlow ? "fluxo · falta o macro principal (página Fluxos)"
+                            : e.IsFlow ? "fluxo · falta escolher o primeiro macro"
                             : e.IsAutoClick ? "autoclique inválido · configure novamente"
                             : "sem passos · não pode ser usado";
                 }
                 else if (blocked)
                 {
                     row.Enabled = false;
-                    row.Sub = e.WhereLabel + (e.IsFlow ? " · o macro principal já está na outra vaga" : " · já está na outra vaga");
+                    row.Sub = e.WhereLabel + (e.IsFlow ? " · o primeiro macro dele já está do outro lado" : " · já está do outro lado");
                 }
                 if (row.Enabled && EntryUnavailable != null)
                 {
@@ -380,8 +380,8 @@ namespace MacroTouch.Ui
             _hint = "";
             if (!string.IsNullOrEmpty(blockedPath))
                 _hint = requiredKind == "emulator"
-                    ? "A outra vaga usa o mouse do PC, então aqui só entram macros do emulador."
-                    : "A outra vaga usa o emulador, então aqui só entram automações da tela do PC.";
+                    ? "O outro lado usa o mouse, então aqui só entra macro do emulador."
+                    : "O outro lado usa o emulador, então aqui só entra macro da tela do PC.";
 
             Width = S(300);
             _rowLimit = MaxRows;
@@ -434,7 +434,7 @@ namespace MacroTouch.Ui
                         g.Parts.Add(new Row
                         {
                             Entry = m.Entry, Enabled = m.Enabled, Sub = m.Sub, Group = g,
-                            Tag = string.Equals(file, main, StringComparison.OrdinalIgnoreCase) ? "principal" : ""
+                            Tag = string.Equals(file, main, StringComparison.OrdinalIgnoreCase) ? "etapa 1" : ""
                         });
                         held.Add(m);
                     }
@@ -496,7 +496,7 @@ namespace MacroTouch.Ui
             var e = g.Entry;
             int n = g.Parts.Count;
             bool editing = Same(e.Path, OpenFlow);
-            string what = editing ? "este fluxo" : string.IsNullOrEmpty(e.FlowMain) ? "fluxo sem principal" : "fluxo";
+            string what = editing ? "este fluxo" : string.IsNullOrEmpty(e.FlowMain) ? "fluxo sem o primeiro macro" : "fluxo";
             return (string.IsNullOrEmpty(e.Target) ? "" : e.WhereLabel + " · ") + what + " · " +
                    n + (n == 1 ? " macro" : " macros") + (editing ? "" : " · " + e.WhenLabel());
         }
@@ -586,7 +586,7 @@ namespace MacroTouch.Ui
 
         // The rows as shown, top to bottom: a flow that opens says › (shut)
         // or ⌄ (open) after its name; its macros come indented by two spaces,
-        // the main one with "[principal]"; a row that cannot be chosen ends
+        // the first one with "[etapa 1]"; a row that cannot be chosen ends
         // in " (cinza)".
         internal List<string> ShownForTests
         {
@@ -758,8 +758,8 @@ namespace MacroTouch.Ui
             Draw.StrokeRounded(g, all, 10, Theme.Blend(T.Border, T.Text, 0.15), 1f);
 
             int pad = S(12);
-            Draw.Text(g, _headline.ToUpperInvariant(), Fonts.Eyebrow, T.Muted,
-                new Rectangle(pad, S(8), Width - pad * 2, S(14)), ContentAlignment.MiddleLeft, 0.6f, false);
+            Draw.Text(g, _headline, Fonts.Eyebrow, T.Muted,
+                new Rectangle(pad, S(6), Width - pad * 2, S(17)), ContentAlignment.MiddleLeft, 0f, false);
             if (!string.IsNullOrEmpty(_hint))
                 Draw.Text(g, _hint, Fonts.Small, T.Muted,
                     new Rectangle(pad, S(23), Width - pad * 2, S(38)), ContentAlignment.TopLeft, 0f, true);

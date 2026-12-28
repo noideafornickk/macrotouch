@@ -308,9 +308,16 @@ namespace MacroTouch.Tests
                     {
                         Equal("Browse", v.ModeName, "a janela não abriu olhando a gravação");
                         Equal(0, v.Shot, "a janela não abriu no começo");
-                        StringContains(v.Text, "Gravação · Fluxo da gravação", "o título da janela");
+                        StringContains(v.Text, "Fotos da rodada · Fluxo da gravação", "o título da janela");
                         var times = rec.Moments.ConvertAll(m => m.T);
                         Assert(times.Contains(10000) && times.Contains(25000), "os momentos não marcaram o aviso e a derrota: " + Joined(times));
+                        // The photo's tag steps aside near the mouse, and comes back.
+                        var photoView = ViewerField<RecordingViewer.PhotoView>(v, "_frame");
+                        bool badgeBefore = photoView.BadgeShown;
+                        SendMessage(photoView.Handle, 0x0200 /* WM_MOUSEMOVE */, IntPtr.Zero, (IntPtr)((22 << 16) | 30));
+                        Assert(badgeBefore && !photoView.BadgeShown, "a etiqueta da foto não saiu de perto do mouse (antes " + badgeBefore + ", perto " + photoView.BadgeShown + ")");
+                        SendMessage(photoView.Handle, 0x0200, IntPtr.Zero, (IntPtr)((200 << 16) | 300));
+                        Assert(photoView.BadgeShown, "longe do mouse, a etiqueta da foto não voltou");
                         PostMessage(v.Handle, 0x0100, (IntPtr)(int)Keys.Right, IntPtr.Zero);
                         PumpFor(60);
                         Equal(1, v.Shot, "→ não andou uma foto");
@@ -324,6 +331,7 @@ namespace MacroTouch.Tests
                         v.GoTo(rec.ShotAt(10000));
                         v.StartCut();
                         Equal("Cut", v.ModeName, "Criar reação não foi ao recorte");
+                        Assert(!photoView.BadgeShown, "ao fazer a reação, a etiqueta ficou por cima da foto");
                         Assert(!v.CanNext, "sem recorte, Próximo ficou ativo");
                         StringContains(v.VerdictText, "Arraste na foto", "sem recorte, o quadro não disse o que fazer");
                         var marks = v.MarksForTests;
@@ -354,13 +362,17 @@ namespace MacroTouch.Tests
                         v.GoTo(rec.ShotAt(10000));
                         WaitCount(v, "de volta");
                         Assert(v.CanNext, "de volta à foto do aviso, Próximo não voltou");
+                        // Named beside its photo, before what it does.
+                        Assert(v.NameAsked, "a reação nova não pediu o nome junto da foto");
+                        Equal("Reação 4", ViewerField<TextField>(v, "_name").Text, "o nome que a reação nova ganha sozinha");
+                        ViewerField<TextField>(v, "_name").Text = "Recompensa nova";
                         v.Next();
                         Equal("Clicks", v.ModeName, "Próximo não foi aos cliques");
                         // Cancelar in every step (from the clicks the only way out was Salvar).
                         var cancelHere = ViewerField<IconButton>(v, "_cancel");
                         Assert(cancelHere.Visible && cancelHere.Caption == "Cancelar", "no passo dos cliques não há Cancelar");
                         CheckLayout(v, "janela da gravação no passo dos cliques");
-                        StringContains(v.SayText, "quando Reação 4 aparecer", "os cliques não disseram de qual reação");
+                        StringContains(v.AskText, "O que ele faz quando Recompensa nova aparecer?", "os cliques não disseram de qual reação");
                         StringContains(v.VerdictText, "Nenhum clique ainda", "sem clique, o quadro não disse que ela só olha");
                         // The button shows one photo later: the click is marked there, with the mouse.
                         v.GoTo(rec.ShotAt(11000));
@@ -378,7 +390,6 @@ namespace MacroTouch.Tests
                         StringContains(v.VerdictText, "Nenhum clique ainda", "desfazer não tirou o clique");
                         SendMessage(frame.Handle, 0x0201, (IntPtr)1, lp);
                         SendMessage(frame.Handle, 0x0202, IntPtr.Zero, lp);
-                        ViewerField<TextField>(v, "_name").Text = "Recompensa nova";
                         string err = v.Save();
                         Assert(err == null, "salvar a reação falhou: " + err);
                         // 3.5.5: a new one saved, the window stays (for the next one), back on the recording.
@@ -393,7 +404,7 @@ namespace MacroTouch.Tests
                     Equal("fluxos", FormField<string>(form, "_page"), "depois de salvar, o app não foi à página do fluxo");
                     // Said on the page now on screen (the status line is on Controle, out of sight).
                     var shownPage = (FlowsPage)PageOf(form, "fluxos");
-                    StringContains(PageField<TextLabel>(shownPage, "_msg").Text, "Reação salva", "a página do fluxo não disse que a reação foi salva");
+                    StringContains(shownPage.MessageText, "Reação salva", "a página do fluxo não disse que a reação foi salva");
                     Assert(PageField<Control>(shownPage, "_msg").Visible, "o aviso de reação salva ficou escondido");
                     var saved = Flow.Load(flowPath);
                     Equal(4, saved.Reactions.Count, "reações no fluxo");
@@ -438,7 +449,7 @@ namespace MacroTouch.Tests
                     StringContains(rows[0], "Recompensa: agiria 1 vez", "a linha da recompensa");
                     StringContains(rows[0], "[certo]", "a recompensa não ficou certa");
                     StringContains(rows[1], "Derrota: agiria 1 vez", "a linha da derrota");
-                    StringContains(rows[2], "Quase: não apareceu na gravação · quase agiu em 3 fotos (" + softScore + "%, abaixo do mínimo de " + (softScore + 3) + "%)", "a linha do quase");
+                    StringContains(rows[2], "Quase: não apareceu nas fotos · quase agiu em 3 fotos (" + softScore + "%, abaixo do mínimo de " + (softScore + 3) + "%)", "a linha do quase");
                     StringContains(rows[2], "[confira]", "o quase não pediu para conferir");
                     StringContains(rows[3], "aparece junto com Recompensa em 5 fotos; a de cima vence", "a reação repetida não disse que aparece junto");
                     StringContains(rows[3], "[confira]", "a repetida não pediu para conferir");
@@ -483,7 +494,6 @@ namespace MacroTouch.Tests
                     var workingCopy = FlowsPage.Clone(kept.Reactions[3]);
                     workingCopy.Name = "";   // unnamed: the window calls it by its place ("Reação 4")
                     string keyToast = null, viewerTab = null;
-                    bool badgeBefore = false, badgeNear = true;
                     int clicksBeforeUndo = -1, clicksAfterUndo = -1;
                     Rectangle cutAfterUndo = Rectangle.Empty;
                     string flowBefore = File.ReadAllText(flowPath);
@@ -506,24 +516,19 @@ namespace MacroTouch.Tests
                             nameAsked = ViewerField<TextField>(v, "_name").Visible;
                             fromNote = ViewerField<NoteBox>(v, "_from").Text;
                             v.Next();
-                            // Desfazer takes back the click there was, never the cut.
-                            clicksBeforeUndo = marks.Clicks.Count;
-                            marks.Undo();
-                            clicksAfterUndo = marks.Clicks.Count;
-                            cutAfterUndo = marks.Cut;
-                            marks.Set(marks.Cut, new List<Point> { new Point(225, 210) });
-                            // Tab as the side reads: Desfazer and Recorte, then Cancelar and the way on.
+                            // Tab as the side reads: Desfazer, the way on, and under it Voltar and Cancelar.
                             var tabOrder = new List<string>();
                             Control tc = v.GetNextControl(null, true);
                             for (int ti = 0; ti < 80 && tc != null; ti++, tc = v.GetNextControl(tc, true))
                                 foreach (var tn in new[] { "_undo", "_backCut", "_cancel", "_save" })
                                     if (tc.Visible && ReferenceEquals(tc, ViewerField<Control>(v, tn))) tabOrder.Add(tn);
                             viewerTab = string.Join(",", tabOrder.ToArray());
-                            // The photo's tag steps aside near the mouse.
-                            var frameCtl = ViewerField<Control>(v, "_frame");
-                            badgeBefore = (bool)frameCtl.GetType().GetProperty("BadgeShown", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(frameCtl, null);
-                            SendMessage(frameCtl.Handle, 0x0200 /* WM_MOUSEMOVE */, IntPtr.Zero, (IntPtr)((22 << 16) | 30));
-                            badgeNear = (bool)frameCtl.GetType().GetProperty("BadgeShown", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(frameCtl, null);
+                            // Desfazer takes back the click there was, never the cut.
+                            clicksBeforeUndo = marks.Clicks.Count;
+                            marks.Undo();
+                            clicksAfterUndo = marks.Clicks.Count;
+                            cutAfterUndo = marks.Cut;
+                            marks.Set(marks.Cut, new List<Point> { new Point(225, 210) });
                             // A key of the app now: it says what to do from here.
                             CallHidden(form, "KeyWithViewerOpen", HotkeyManager.IdPlay);
                             keyToast = v.ToastText;
@@ -541,7 +546,7 @@ namespace MacroTouch.Tests
                     Equal(new Rectangle(162, 62, 86, 36), new Rectangle(pickedBack.Image.X, pickedBack.Image.Y, pickedBack.Image.W, pickedBack.Image.H), "a imagem devolvida");
                     Equal(rec.Id, pickedBack.SourceRecording, "a imagem devolvida não disse de que gravação veio");
                     Assert(pickedBack.Photo != null && pickedBack.Clicks.Count == 1, "a imagem devolvida veio sem a foto ou sem o clique");
-                    Equal("Usar esta imagem", pickCaption, "no fim, o botão não disse que volta para a reação");
+                    Equal("Usar esta foto", pickCaption, "no fim, o botão não disse que volta para a reação");
                     Assert(!nameAsked, "vinda da janela da reação, a gravação pediu o nome de novo");
                     StringContains(fromNote, "Cancelar volta para ela sem mudar nada", "a gravação não disse de onde a pessoa veio");
                     // 3.5.16 (S1): an unnamed one is called as the map calls it ("Reação sem nome N", N in the whole flow).
@@ -550,74 +555,73 @@ namespace MacroTouch.Tests
                     Assert(clicksBeforeUndo == 1 && clicksAfterUndo == 0, "Desfazer não tirou o clique de antes (" + clicksBeforeUndo + " → " + clicksAfterUndo + ")");
                     Equal(new Rectangle(162, 62, 86, 36), cutAfterUndo, "Desfazer nos cliques mexeu no recorte");
                     StringContains(keyToast, "janela da reação", "a tecla, com a gravação aberta pela janela da reação, mandou fazer o que ali não dá");
-                    Equal("_undo,_backCut,_cancel,_save", viewerTab, "o Tab da janela da gravação não segue a ordem da tela nos cliques");
-                    Assert(badgeBefore && !badgeNear, "a etiqueta da foto não saiu de perto do mouse (antes " + badgeBefore + ", perto " + badgeNear + ")");
+                    Equal("_undo,_save,_backCut,_cancel", viewerTab, "o Tab da janela da gravação não segue a ordem da tela nos cliques");
 
-                    // The page's own way (T4): Avançado now opens the shared editor
-                    // inside Details, not a second modal window. It still knows the
-                    // recording, shows the source photo and brings a new cut back
-                    // through the app without saving until Aplicar.
-                    var pageF = PageOf(form, "fluxos");
-                    ((FlowsPage)pageF).OpenOn(flowPath, newId, false);
+                    // The page's own way (T4): the panel shows the photo of the round
+                    // the reaction came from. Mais opções opens there too, never in a
+                    // window of its own; and another photo is chosen on the round's,
+                    // opened where this one was cut. Cancelar there changes nothing.
+                    var pageF = (FlowsPage)PageOf(form, "fluxos");
+                    pageF.OpenOn(flowPath, newId, false);
                     GoTo(form, "fluxos");
                     PumpFor(100);
-                    string rfSeen = null;
-                    bool rfPickDriven = false;
+                    string flowBeforePage = File.ReadAllText(flowPath);
+                    if (!PageField<Card>(pageF, "_pane").Visible)
+                        ClickControl(PageField<IconButton>(pageF, "_detailsToggle"));
+                    ShowPaneTab3515(pageF, 1);
+                    PumpFor(30);
+                    var card = PageField<ReactionCard>(pageF, "_card");
+                    Equal("0:10 da rodada", card.PreviewTag, "o painel não mostrou a foto da rodada de onde a reação veio");
+                    Assert(card.AdvancedButton.Visible, "a reação selecionada não oferece Mais opções no painel");
+                    ClickControl(card.AdvancedButton);
+                    PumpFor(60);
+                    var options = OptionsNow36(pageF);
+                    Assert(options != null && options.Visible && options.IsHandleCreated, "Mais opções não abriu no painel");
+                    Assert(ReferenceEquals(options.Parent, PageField<Card>(pageF, "_pane")) &&
+                           !PageField<ScrollHost>(pageF, "_detailBody").Visible,
+                           "Mais opções abriu fora do painel ou deixou a reação por baixo");
+                    foreach (Form open in Application.OpenForms)
+                        Assert(!(open is ReactionForm), "Mais opções ainda abriu uma janela modal separada");
+                    ClickControl(PageField<IconButton>(pageF, "_paneBack"));
+                    PumpFor(30);
+                    Assert(OptionsNow36(pageF) == null && PageField<ScrollHost>(pageF, "_detailBody").Visible,
+                           "Voltar, em Mais opções, não trouxe a reação de volta ao painel");
+                    bool pickDriven = false;
+                    string pickMode = null, pickNext = null, pickedId = "(não abriu)";
+                    int pickShot = -1;
+                    Rectangle pickCut = Rectangle.Empty;
                     MainForm.ShowViewerForTests = delegate(RecordingViewer v)
                     {
-                        rfPickDriven = true;
+                        pickDriven = true;
                         v.Show();
                         PumpFor(120);
                         try
                         {
                             var marks = v.MarksForTests;
+                            pickMode = v.ModeName;
+                            pickShot = v.Shot;
+                            pickCut = marks.Cut;
                             marks.Set(new Rectangle(162, 62, 86, 36), new List<Point>(marks.Clicks));
                             v.Recount();
-                            WaitCount(v, "da página, pelo editor da reação");
+                            WaitCount(v, "da página, pelo painel da reação");
                             v.Next();
-                            v.Save();
+                            pickNext = v.ModeName;
+                            ClickControl(ViewerField<IconButton>(v, "_cancel"));
+                            PumpFor(30);
+                            pickedId = v.SavedReactionId;
                         }
                         finally { if (!v.IsDisposed) v.Close(); }
-                        return null;
+                        return pickedId;
                     };
-                    string flowBeforePage = File.ReadAllText(flowPath);
-                    try
-                    {
-                        if (!PageField<Card>(pageF, "_pane").Visible)
-                            ClickControl(PageField<IconButton>(pageF, "_detailsToggle"));
-                        PageField<TabStrip>(pageF, "_paneTabs").SelectedIndex = FlowsPage.TabOf(1);
-                        PumpFor(30);
-                        var card = PageField<ReactionCard>(pageF, "_card");
-                        var advanced = PageField<IconButton>(card, "_advanced");
-                        Assert(advanced.Visible, "a reação selecionada não oferece Avançado nos Detalhes");
-                        ClickControl(advanced);
-                        PumpFor(60);
-                        var rf = PageField<ReactionEditor>(pageF, "_editor");
-                        Assert(rf != null && rf.Visible && rf.IsHandleCreated,
-                               "Avançado não abriu o editor da reação no painel");
-                        Assert(ReferenceEquals(rf.Parent, PageField<Card>(pageF, "_pane")) &&
-                               !PageField<ScrollHost>(pageF, "_detailBody").Visible,
-                               "Avançado abriu fora do painel ou deixou dois editores visíveis");
-                        foreach (Form open in Application.OpenForms)
-                            Assert(!(open is ReactionForm), "Avançado ainda abriu uma janela modal separada");
-                        rfSeen = "pick=" + rf.PickShown + " foto=" + rf.PreviewFromRecording + " etiqueta=" + rf.PreviewTag;
-                        var pick = PageField<IconButton>(rf, "_pick");
-                        Assert(pick.Visible && pick.Enabled, "Escolher na gravação ficou inacessível no painel");
-                        ClickControl(pick);
-                        rfSeen += " | depois=" + rf.ChangeNote;
-                        Assert(rf.HasChanges, "a imagem escolhida não ficou no rascunho do editor");
-                        Equal(flowBeforePage, File.ReadAllText(flowPath), "escolher no editor embutido salvou sem Aplicar");
-                        ClickControl(PageField<IconButton>(rf, "_cancel"));
-                        PumpFor(30);
-                        Assert(PageField<ReactionEditor>(pageF, "_editor") == null &&
-                               PageField<ScrollHost>(pageF, "_detailBody").Visible,
-                               "Cancelar no editor embutido não voltou aos Detalhes da reação");
-                    }
+                    try { ChooseCard3515(card, "image", "pick"); }
                     finally { MainForm.ShowViewerForTests = null; }
-                    StringContains(rfSeen, "pick=True foto=True etiqueta=0:10 na gravação", "o editor aberto pela página não soube da gravação do fluxo: " + rfSeen);
-                    Assert(rfPickDriven, "Escolher na gravação, pela página, não abriu a gravação: " + rfSeen);
-                    StringContains(rfSeen, "depois=Imagem nova, da foto de", "a escolha na gravação não voltou para o editor aberto pela página: " + rfSeen);
-                    Equal(flowBeforePage, File.ReadAllText(flowPath), "Cancelar no editor da reação, depois de escolher, mudou o fluxo");
+                    Assert(pickDriven, "Escolher nas fotos da rodada, pelo painel, não abriu as fotos");
+                    Equal("Cut", pickMode, "Escolher nas fotos da rodada, pelo painel, não abriu no recorte");
+                    Equal(rec.ShotAt(10000), pickShot, "as fotos não abriram na de onde a reação veio");
+                    Equal(new Rectangle(160, 60, 90, 40), pickCut, "o recorte de antes não veio marcado");
+                    Equal("Clicks", pickNext, "o recorte novo não levou aos cliques");
+                    Assert(string.IsNullOrEmpty(pickedId), "Cancelar nas fotos, vindo do painel, salvou a reação (" + pickedId + ")");
+                    Equal(flowBeforePage, File.ReadAllText(flowPath), "Cancelar nas fotos, vindo do painel, mudou o fluxo");
                     Equal(flowBefore, File.ReadAllText(flowPath), "escolher para a janela da reação escreveu no fluxo");
                     DriveViewer(form, flowPath, newId, delegate(RecordingViewer v)
                     {
@@ -673,18 +677,18 @@ namespace MacroTouch.Tests
                         rows12 = v.TestRows;
                         return null;
                     });
-                    Assert(rows12 != null && rows12.Exists(x => x.StartsWith("Extra 5: ") && x.Contains("não dá para procurar nesta gravação") && x.EndsWith("[não dá]")),
+                    Assert(rows12 != null && rows12.Exists(x => x.StartsWith("Extra 5: ") && x.Contains("não dá para procurar nestas fotos") && x.EndsWith("[não dá]")),
                            "a reação de uma janela de outra forma disse que não apareceu: " + (rows12 == null ? "" : string.Join(" | ", rows12.ToArray())));
 
                     // No recording: said, and no window.
-                    var bare = new Flow { Name = "Sem gravação" };
-                    string barePath = FlowLibrary.Save(bare, "Sem gravação");
+                    var bare = new Flow { Name = "Sem fotos da rodada" };
+                    string barePath = FlowLibrary.Save(bare, "Sem fotos da rodada");
                     Assert(DriveViewer(form, barePath, null, delegate(RecordingViewer v) { return null; }) == null, "a janela abriu num fluxo sem gravação");
                     // Said where the person is: the Fluxos page (the status line is on Controle).
                     Equal("fluxos", FormField<string>(form, "_page"), "a janela da gravação não voltou para a página Fluxos (a prova não valeria)");
                     var barePage = (FlowsPage)PageOf(form, "fluxos");
-                    StringContains(PageField<TextLabel>(barePage, "_msg").Text, "Este fluxo não tem gravação", "sem gravação, a página não disse");
-                    StringContains(PageField<TextLabel>(barePage, "_msg").Text, "Grave uma rodada", "sem gravação, a página não disse o que fazer");
+                    StringContains(barePage.MessageText, "Este fluxo não tem fotos de uma rodada", "sem gravação, a página não disse");
+                    StringContains(barePage.MessageText, "Fotografe uma para montar as reações nelas", "sem gravação, a página não disse o que fazer");
                     form.Hide();
                 }
             }

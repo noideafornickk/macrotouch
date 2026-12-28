@@ -29,7 +29,7 @@ namespace MacroTouch
         {
             why = null;
             if (_recording || RunningCount != 0 || Probing || _cameraBusy || _disposedOrClosing)
-                why = "Pare gravações, execuções e verificações antes de abrir o enquadramento.";
+                why = "Pare o que está gravando ou rodando antes de abrir a foto do jogo.";
             return why == null;
         }
 
@@ -44,7 +44,7 @@ namespace MacroTouch
             if (!ReferenceIdle(out why)) return false;
             bool canCapture = SupportsVisualReference(target);
             if (!canCapture && initial == null)
-            { why = "O guia precisa de um macro do PC vinculado à área interna do jogo."; return false; }
+            { why = "Só dá para preparar um macro da tela do PC que segue a janela do jogo."; return false; }
             var snapshot = target == null ? null : target.Clone();
             VisualReference made = null;
             try
@@ -112,15 +112,76 @@ namespace MacroTouch
                 result = made;
                 return true;
             }
-            catch (Exception ex) { why = "Não consegui abrir o enquadramento: " + ex.Message; return false; }
+            catch (Exception ex) { why = "Não consegui abrir a foto do jogo: " + ex.Message; return false; }
         }
 
-        private void EditSelectedVisualReference()
+        // Where the macro's new picture comes from: true with it (null: the
+        // macro goes without one); false: nothing changes (why, null when the
+        // person gave up).
+        private delegate bool PictureSource(Slot slot, out VisualReference made, out string why);
+
+        private void EditSelectedVisualReference() { ChangeGamePicture(PictureFromEditor); }
+
+        private bool PictureFromEditor(Slot slot, out VisualReference made, out string why)
+        {
+            return EditVisualReferenceDocument(slot.Macro, slot.Macro.VisualReference, MacroName(slot), true, out made, out why);
+        }
+
+        // 3.6: the wide Controle's "Foto do jogo" does each of these at once.
+        private bool PictureFromRecording(Slot slot, out VisualReference made, out string why)
+        {
+            made = null;
+            why = null;
+            var snapshot = slot.Macro.Clone();
+            try
+            {
+                made = WithModal(delegate
+                {
+                    var frames = MacroFrameRecording.Open(snapshot);
+                    if (frames == null) throw new InvalidOperationException("As fotos ainda estão sendo salvas ou não estão mais guardadas. Espere um instante e tente de novo, ou tire uma foto do jogo agora.");
+                    RoundRecordings.Touch(frames.Id, DateTime.Now);
+                    using (var choose = new MacroPhotoPicker(_theme, _settings, snapshot, frames))
+                    {
+                        choose.ShowDialog(this);
+                        return choose.Result == null ? null : choose.Result.Clone();
+                    }
+                });
+                return made != null;
+            }
+            catch (Exception ex) { why = ex.Message; return false; }
+        }
+
+        private bool PictureFromGame(Slot slot, out VisualReference made, out string why)
+        {
+            made = null;
+            why = null;
+            var snapshot = slot.Macro.Clone();
+            string label = ReferenceLabel(MacroName(slot));
+            try
+            {
+                made = WithModal(delegate
+                {
+                    try { using (var picture = CaptureReferencePicture(snapshot)) return VisualReference.FromBitmap(picture, snapshot.AppProcess, label); }
+                    finally { if (!IsDisposed && IsHandleCreated) Activate(); }
+                });
+                return made != null;
+            }
+            catch (Exception ex) { why = ex.Message; return false; }
+        }
+
+        private bool NoPicture(Slot slot, out VisualReference made, out string why)
+        {
+            made = null;
+            why = null;
+            return true;
+        }
+
+        private void ChangeGamePicture(PictureSource pick)
         {
             Slot slot = Sel;
             if (slot.HasFlow) { GoToPage("fluxos"); return; }
             string why;
-            if (!ReferenceIdle(out why)) { CameraNotice("Enquadramento indisponível", why); return; }
+            if (!ReferenceIdle(out why)) { CameraNotice("A foto não mudou", why); return; }
             string path = slot.Path;
             string disk = null;
             try
@@ -133,9 +194,8 @@ namespace MacroTouch
                     disk = ReferenceMacroSignature(loaded);
                 }
                 VisualReference result;
-                if (!EditVisualReferenceDocument(slot.Macro, slot.Macro.VisualReference,
-                    MacroName(slot), true, out result, out why))
-                { if (why != null) CameraNotice("Enquadramento indisponível", why); return; }
+                if (!pick(slot, out result, out why))
+                { if (why != null) CameraNotice("A foto não mudou", why); return; }
                 if (!ReferenceIdle(out why)) throw new InvalidOperationException(why);
                 if ((!(string.IsNullOrEmpty(slot.Path) && string.IsNullOrEmpty(path)) && !SamePath(slot.Path, path)) ||
                     ReferenceMacroSignature(slot.Macro) != original)
@@ -158,10 +218,11 @@ namespace MacroTouch
                 if (persisted)
                 {
                     SetStatus("Foto salva", _theme.Text);
-                    lblInfo.Text = "Use Preparar macro para ver a foto e os passos sobre o jogo.";
+                    lblInfo.Text = result == null ? "A foto saiu. Os passos continuam iguais." : "Em Preparar antes de rodar, ela aparece por cima do jogo.";
+                    if (WideFull) SayFull(result == null ? "A foto saiu. Os passos continuam iguais." : "Foto guardada com o macro.");
                 }
             }
-            catch (Exception ex) { CameraNotice("Referência não salva", ex.Message); }
+            catch (Exception ex) { CameraNotice("A foto não mudou", ex.Message); }
         }
 
         private IntPtr ReferenceWindow(Macro macro, out Rectangle client)
@@ -228,13 +289,13 @@ namespace MacroTouch
                 throw new InvalidOperationException(MissingGuideSize);
             if (client.Size != expected)
                 throw new InvalidOperationException("Deixe a área interna do jogo em " + expected.Width + " × " + expected.Height +
-                    ". O guia não estica a imagem para simular um enquadramento correto.");
+                    ". A foto não é esticada para parecer certa.");
             var curtain = new ReferenceCurtain();
             try
             {
                 Native.SetForegroundWindow(hwnd);
                 Native.TryDwmFlush();
-                if (Native.GetForegroundWindow() != hwnd) throw new InvalidOperationException("Deixe o jogo em foco antes de mostrar o guia.");
+                if (Native.GetForegroundWindow() != hwnd) throw new InvalidOperationException("Deixe o jogo na frente antes de preparar.");
                 var guide = VisualReferenceOverlay.ShowGuide(dialog, reference, GuideStepsOf(macro), hwnd, expected, _theme,
                     reference == null ? ReferenceGuideMode.Steps : ReferenceGuideMode.Both);
                 _visualGuide = guide;
@@ -247,7 +308,7 @@ namespace MacroTouch
                     curtain.Dispose();
                     // A focus change belongs to the user. Only the explicit
                     // Close guide action returns focus to this modal editor.
-                    if (guide.StopReason == "Guia fechado." && !dialog.IsDisposed && !Disposing && !_disposedOrClosing)
+                    if (guide.StopReason == "Preparação fechada." && !dialog.IsDisposed && !Disposing && !_disposedOrClosing)
                         dialog.Activate();
                 };
                 guide.FormClosed += delegate { restore(guide, EventArgs.Empty); };
@@ -258,7 +319,7 @@ namespace MacroTouch
                     // The target may lose focus between the precheck and Show.
                     // Do not leave the editor transparent waiting indefinitely.
                     guide.Dispose();
-                    throw new InvalidOperationException("O jogo saiu do foco antes de abrir o guia. Tente novamente.");
+                    throw new InvalidOperationException("O jogo saiu da frente antes da preparação. Tente de novo.");
                 }
             }
             catch { curtain.Dispose(); throw; }
@@ -296,7 +357,7 @@ namespace MacroTouch
             return Size.Empty;
         }
 
-        private const string MissingGuideSize = "O tamanho gravado da janela está ausente ou é inválido. Grave o macro novamente para usar o guia.";
+        private const string MissingGuideSize = "Falta o tamanho da janela neste macro. Grave de novo para preparar com ele.";
 
         internal static string ReferenceCaptureSizeReason(Macro macro, Size current)
         {

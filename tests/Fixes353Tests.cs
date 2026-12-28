@@ -23,8 +23,9 @@ namespace MacroTouch.Tests
             Run("3.5.3 motor: espera antes de agir: o que rodava para, a reação espera e age; sem ação, espera e segue o Depois; a de cima interrompe", TestActDelay353);
             Run("3.5.3 arquivo: as esperas ficam no fluxo, numa chave que as versões antigas não leem; sem espera, como antes; de 0 a 60 s", TestWaitFile353);
             Run("3.5.3 rodada: as esperas do fluxo chegam à rodada que o app monta (principal, ramificação, reação; Só olhar sem)", TestRunWaits353);
-            Run("3.5.3 cartão do macro: Espera ao chegar no principal e na ramificação (não no Só olhar), salva na hora, relógio no mapa, a 100%, 125% e 150%", TestWaitCard353);
-            Run("3.5.3 Avançado: Espera antes de agir salva e dita na frase; a janela rola quando não cabe (150%) e os botões ficam à vista", TestAdvancedWait353);
+            Run("3.5.3 cartão da etapa: espera ao voltar (etapa 1) e ao entrar (as outras; não numa espera), salva na hora, dita no mapa, a 100%, 125% e 150%", TestWaitCard353);
+            Run("3.5.3 mapa: a espera ao voltar da etapa 1 aparece na linha dela, como a das outras", TestMainWaitOnMap353);
+            Run("3.5.3 janela da reação: Espera antes de agir salva e dita na frase; a janela rola quando não cabe (150%) e os botões ficam à vista", TestAdvancedWait353);
             Run("3.5.3 mapa: o cartão fora da vista não apaga o que vem depois dele; o clique traz o item e de onde ele vem", TestMapParts353);
         }
 
@@ -423,11 +424,11 @@ namespace MacroTouch.Tests
                 {
                     var map = PageField<FlowMap>(page, "_map");
                     var card = PageField<NodeCard>(page, "_nodeCard");
+                    MapComplete3515(page);   // the lying map: a clock with each wait
                     ClickMap(map, map.CenterOfMain);
-                    Assert(OwnVisibleState(card) && card.ForMain && card.WaitShown && OwnVisibleState(card.WaitControl), "o cartão do principal não ofereceu a espera ao chegar");
-                    // 3.5.15 (I4): "recomeçar", the Depois' word.
-                    StringContains(card.WaitHint, "ao voltar ou recomeçar por uma reação", "a espera do principal não disse quando vale");
-                    StringContains(card.WaitHint, "Não muda a contagem do início", "a espera do principal foi confundida com a contagem antes de Rodar");
+                    Assert(OwnVisibleState(card) && card.ForMain && card.WaitShown && OwnVisibleState(card.WaitControl), "o cartão do principal não ofereceu a espera ao voltar");
+                    StringContains(card.WaitHint, "Conta quando o fluxo volta para cá, antes do primeiro passo.", "a espera do principal não disse quando vale");
+                    StringContains(card.WaitHint, "A primeira vez começa na hora.", "a espera do principal foi confundida com a contagem antes de Rodar");
                     Equal("0 s", card.WaitControl.ShownText, "sem espera, o campo não disse 0 s");
                     map.Refresh();
                     Equal("", map.WaitDrawn("Enel-Portal"), "sem espera, o mapa desenhou uma");
@@ -461,15 +462,17 @@ namespace MacroTouch.Tests
                     Equal(2600, saved.MainArriveMs, "a espera da ramificação mexeu na do principal");
                     map.Refresh();
                     Equal("0,8 s", map.WaitDrawn("Luta do boss"), "o mapa não mostrou a espera da ramificação");
+                    // The standing map says it in the stage's line.
+                    Equal("espera 0,8 s · 2 passos · repete", map.Rows.Find(x => x.Name == "Tela do chefão").Next.Line, "a linha da etapa no mapa não disse a espera dela");
                     CheckPage35(form, page, "Fluxos com a espera da ramificação");
                     ClickMap(map, map.CenterOfMain);
                     if (!(OwnVisibleState(card) && card.ForMain)) ClickMap(map, map.CenterOfMain);
                     Equal("2,6 s", card.WaitControl.ShownText, "aberto de novo, o cartão do principal não mostrou a espera dele");
                     ClickMap(map, map.CenterOfNode(fightId));
                     Equal("0,8 s", card.WaitControl.ShownText, "aberto de novo, o cartão da ramificação não mostrou a espera dela");
-                    // "Só olhar": none (nothing plays there).
+                    // One that only waits for a screen: none (nothing plays there).
                     ClickMap(map, map.CenterOfNode(watchId));
-                    Assert(OwnVisibleState(card) && !card.WaitShown && !OwnVisibleState(card.WaitControl), "o Só olhar ofereceu uma espera");
+                    Assert(OwnVisibleState(card) && !card.WaitShown && !OwnVisibleState(card.WaitControl), "uma etapa que só espera uma tela ofereceu tempo de espera");
                     // Back to 0: the flow is as 3.5.2 writes it (no key a 3.5.2 refuses).
                     ClickMap(map, map.CenterOfNode(fightId));
                     card.WaitControl.Value = 0;
@@ -479,8 +482,9 @@ namespace MacroTouch.Tests
                     var root = (Dictionary<string, object>)Flow.NewSerializer().DeserializeObject(File.ReadAllText(path));
                     Assert(!root.ContainsKey(Flow.WaitedKey), "sem nenhuma espera, o arquivo ficou na chave das esperas");
                 });
-                // The card alone at 100%, 125% and 150%, wide (the hint beside the
-                // box) and narrow (under it): nothing cut, nothing over another.
+                // The card alone at 100%, 125% and 150%, wide (the wait beside how
+                // it runs) and narrow (beside it or under it, as it fits): nothing
+                // cut, nothing over another.
                 var problems = new List<string>();
                 Action<string> lay = delegate(string at)
                 {
@@ -491,7 +495,7 @@ namespace MacroTouch.Tests
                             host.Controls.Add(c);
                             host.ClientSize = new Size(host.LogicalToDeviceUnits(width) + 20, host.LogicalToDeviceUnits(420));
                             c.Bounds = new Rectangle(10, 10, host.LogicalToDeviceUnits(width), 100);
-                            c.FillMain("Enel-Portal", "macro principal · 3 passos · Roblox", false, "O fluxo começa por ele e o repete até parar.", false, true, true, "", 2500);
+                            c.FillMain("Enel-Portal", "primeiro macro · 3 passos · Roblox", false, "O fluxo começa por ele e o repete até parar.", false, true, true, "", 2500);
                             host.Show();
                             PumpFor(40);
                             c.Relayout();
@@ -499,13 +503,12 @@ namespace MacroTouch.Tests
                             PumpFor(20);
                             try { CheckLayout(host, "cartão do principal com a espera, " + width + " de largura, a " + at); }
                             catch (Exception ex) { problems.Add(ex.Message); }
-                            // Wide: the hint beside the box; narrow: under it, the whole width.
                             var box = c.WaitControl;
-                            var hint = PageField<TextLabel>(c, "_waitHint");
-                            bool beside = hint.Left > box.Right && hint.Top < box.Bottom;
-                            bool under = hint.Top >= box.Bottom && hint.Left <= box.Left && hint.Width > box.Width;   // 3.5.15: the box starts the column
-                            if (width == 900 && !beside) problems.Add("a " + at + ", no cartão largo a dica não ficou ao lado da caixa (" + hint.Bounds + ", caixa " + box.Bounds + ")");
-                            if (width == 340 && !under) problems.Add("a " + at + ", no cartão estreito a dica não foi para baixo da caixa (" + hint.Bounds + ", caixa " + box.Bounds + ")");
+                            var once = c.OnceControl;
+                            bool beside = box.Left > once.Right && box.Top == once.Top;
+                            bool under = box.Top >= once.Bottom && box.Left == once.Left;
+                            if (width == 900 && !beside) problems.Add("a " + at + ", no cartão largo a espera não ficou ao lado de Como roda (" + once.Bounds + ", espera " + box.Bounds + ")");
+                            if (!beside && !under) problems.Add("a " + at + ", com " + width + " de largura, a espera não ficou nem ao lado nem embaixo de Como roda (" + once.Bounds + ", espera " + box.Bounds + ")");
                             host.Close();
                         }
                 };
@@ -521,7 +524,29 @@ namespace MacroTouch.Tests
             finally { FreshFlows(); DeleteMacros("Enel-Portal", "Luta do boss"); }
         }
 
-        // ---------------- the Avançado ----------------
+        // The first stage's own wait (counted when the flow comes back to it).
+        private static void TestMainWaitOnMap353()
+        {
+            ResetFormState();
+            Flow flow;
+            string path = BossFlowPath35(out flow);
+            try
+            {
+                WithFlowsPage35(delegate(MainForm form, FlowsPage page)
+                {
+                    var map = PageField<FlowMap>(page, "_map");
+                    var card = PageField<NodeCard>(page, "_nodeCard");
+                    ClickMap(map, map.CenterOfMain);
+                    Assert(!map.MainLine.Contains("espera"), "sem espera, a linha da etapa 1 disse uma: " + map.MainLine);
+                    card.WaitControl.Value = 5000;
+                    Equal(5000, Flow.Load(path).MainArriveMs, "a espera da etapa 1 não foi salva");
+                    StringContains(map.MainLine, "espera 5 s", "o mapa não mostrou a espera da etapa 1");
+                });
+            }
+            finally { FreshFlows(); DeleteMacros("Enel-Portal", "Luta do boss"); }
+        }
+
+        // ---------------- the reaction's window ----------------
 
         private static void TestAdvancedWait353()
         {
@@ -544,14 +569,14 @@ namespace MacroTouch.Tests
                 {
                     f.Show();
                     PumpFor(60);
-                    Assert(OwnVisibleState(f.WaitControl), "o Avançado não ofereceu a espera antes de agir");
+                    Assert(OwnVisibleState(f.WaitControl), "a janela da reação não ofereceu a espera antes de agir");
                     Equal("0 s", f.WaitControl.ShownText, "sem espera, o campo não disse 0 s");
-                    Assert(f.SayText.StartsWith("Roda o Farm PC"), "sem espera, a frase mudou: " + f.SayText);
+                    Assert(f.SayText.StartsWith("Quando Aviso aparecer, roda Farm PC uma vez."), "sem espera, a frase mudou: " + f.SayText);
                     string images = PageField<TextLabel>(f, "_images").Text;
                     StringContains(images, "Tem 3 imagens: vale qualquer uma. Trocar esta (no jogo ou da gravação) e Remover esta mudam só a que está à mostra.", "a frase das imagens não disse o que as trocas fazem");
                     Assert(images.IndexOf("uma só", StringComparison.Ordinal) < 0, "a frase das imagens ainda diz que uma troca deixa uma só: " + images);
                     f.WaitControl.Value = 2000;
-                    Assert(f.SayText.StartsWith("Espera 2 s, roda o Farm PC e "), "a frase não disse a espera antes de agir: " + f.SayText);
+                    Assert(f.SayText.StartsWith("Quando Aviso aparecer, espera 2 s e roda Farm PC uma vez."), "a frase não disse a espera antes de agir: " + f.SayText);
                     ClickControl(PageField<IconButton>(f, "_ok"));
                     Assert(f.Result != null && f.Result.ActDelayMs == 2000, "OK não levou a espera antes de agir");
                 }
@@ -561,13 +586,13 @@ namespace MacroTouch.Tests
                 {
                     f.Show();
                     PumpFor(40);
-                    Equal("1,5 s", f.WaitControl.ShownText, "a reação com espera abriu o Avançado sem ela");
+                    Equal("1,5 s", f.WaitControl.ShownText, "a reação com espera abriu a janela sem ela");
                     f.Close();
                 }
-                // One that does nothing: it waits "sem fazer nada".
+                // One that does nothing: it waits, "sem clicar".
                 var n = Reaction35("Só olha", "continue");
                 n.ActDelayMs = 1500;
-                StringContains(ReactionCard.SayFor(n, "Enel-Portal"), "Espera 1,5 s sem fazer nada e ", "a reação sem ação não disse a espera");
+                StringContains(ReactionCard.SayFor(n, "Enel-Portal"), "espera 1,5 s e segue, sem clicar.", "a reação sem ação não disse a espera");
                 // The whole window at 100%, 125% and 150%: at 150% it holds more
                 // than the screen, so the middle scrolls, and the answer's line
                 // (Cancelar, OK) is in the window.
@@ -582,7 +607,7 @@ namespace MacroTouch.Tests
                         if (f.Height > wa.Height) problems.Add("a " + at + ", a janela (" + f.Height + ") passa da tela (" + wa.Height + ")");
                         if (at == "100%" && f.BodyScrolls) problems.Add("a 100%, o meio rolava (cabe na tela)");
                         if (at == "150%" && !f.BodyScrolls) problems.Add("a 150%, o meio não rolou (a prova não valeria: coube na tela)");
-                        try { CheckLayout(f, "Avançado com a espera e três imagens a " + at); }
+                        try { CheckLayout(f, "janela da reação com a espera e três imagens a " + at); }
                         catch (Exception ex) { problems.Add(ex.Message); }
                         var ok = PageField<IconButton>(f, "_ok");
                         var okInForm = f.RectangleToClient(ok.RectangleToScreen(ok.ClientRectangle));

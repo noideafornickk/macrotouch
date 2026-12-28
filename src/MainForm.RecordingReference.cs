@@ -72,7 +72,7 @@ namespace MacroTouch
                     _recordingReference = null;
                     if (_recording) StopRecording();
                     SetStatus("Gravação não iniciada", _theme.Warning);
-                    lblInfo.Text = "Não consegui guardar o enquadramento: " + ex.Message + " O macro anterior foi preservado.";
+                    lblInfo.Text = "Não consegui guardar a foto do jogo: " + ex.Message + " O macro anterior foi preservado.";
                 }
                 finally { _recordingReferenceBusy = false; }
             };
@@ -83,7 +83,7 @@ namespace MacroTouch
         {
             // Disk setup and the initial cache frame belong to preparation,
             // before the action clock is released and the start sound plays.
-            _recordNote = "Enquadramento guardado. Agora grave os passos normalmente.";
+            _recordNote = "Foto do jogo guardada. Agora grave os passos normalmente.";
             _recordNoteUntil = Environment.TickCount + 5000;
             try
             {

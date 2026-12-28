@@ -27,9 +27,12 @@ namespace MacroTouch
         public static int Middle(bool two, int row) { return two ? (row == 0 ? 24 : 50) : 22; }
 
         // A line's button (stop, or run again), before the strip widens.
-        public static Rectangle Stop(bool two, int row)
+        // 3.6: `alone`: without the way back to the window it takes its end.
+        public static Rectangle Stop(bool two, int row, bool alone = false)
         {
-            return two ? new Rectangle(258, row == 0 ? 13 : 39, 22, 22) : new Rectangle(218, 7, 30, 30);
+            var r = two ? new Rectangle(284, row == 0 ? 13 : 39, 22, 22) : new Rectangle(218, 7, 30, 30);
+            if (alone) r.X = Expand(two).Right - r.Width;
+            return r;
         }
 
         public static int StopRadius(bool two) { return two ? 6 : 8; }
@@ -54,29 +57,31 @@ namespace MacroTouch
         // Room kept after a name for "· [logo] Roblox" (two slots).
         public const int AppReserve = 46;
 
-        // The flows' lines under the rows: their top, their right margin.
-        public static int LinesTop(bool two) { return two ? 66 : 40; }
+        // The lines under the rows (3.6: from the dot's edge, a macro's too):
+        // their top, their right margin, how tall one is, what is under them.
+        public static int LinesTop(bool two) { return two ? 70 : 44; }
+        public static int LinesLeft(bool two) { return Dot(two, 0).X; }
 
-        public const int LinesRight = 12;
+        public const int LinesRight = 12, LineHeight = 28, LinesFoot = 2;
 
         // The window's corners: round ends with one line, less round with
         // two, softer with a line under the rows (or a recording's).
         public static int Corner(bool two, bool lines) { return lines ? 14 : two ? 18 : 22; }
 
-        // While recording (3.4): at least this wide, for the game, the clock
-        // and the actions, with a line under the rows for what did not enter.
-        public const int RecordingWidth = 384, RecordingLine = 40;
+        // While recording (3.4): this wide, for the clock and the actions
+        // (they change all the time: the strip does not follow them), with a
+        // line under the rows for what to do or what did not enter.
+        public const int RecordingWidth = 330;
 
         public static Size Recording(bool two)
         {
-            var b = Base(two);
-            return new Size(Math.Max(b.Width, RecordingWidth), b.Height + RecordingLine);
+            return new Size(Math.Max(Base(two).Width, RecordingWidth), LinesTop(two) + LineHeight + LinesFoot);
         }
     }
 
-    // 3.5.20: what the Janela page's picture of the strip shows: the
-    // person's slots as the strip says them, the first one mid-run, the
-    // second one waiting, the keys that run them and a flow's line.
+    // 3.5.20: what the Janela page's picture of the strip shows: what the
+    // person has on the Controle as the strip says it, the first one mid-run,
+    // the second one waiting, the keys that run them and a flow's line.
     internal sealed class StripSample
     {
         public bool Two;
@@ -90,7 +95,7 @@ namespace MacroTouch
         public Image Icon;             // the game's logo, before App
         public bool Running;           // a green dot and the stop button; else a grey dot and Rodar
         public bool Enabled = true;    // Rodar (nothing to run: dimmed)
-        public bool FlowName;          // its words are a flow's name: never cut, the strip widens
+        public bool FlowName;          // its words are a name: never cut, the strip widens
         public bool Preparation = false; // stopped PC macro: eye beside the play key
     }
 
@@ -138,7 +143,7 @@ namespace MacroTouch
             return px(StripLayout.Base(s.Two).Width) - px(stop.X) + keyW + guideW + px(StripLayout.WordsGap);
         }
 
-        // A flow's name whole on its line (MainForm.RowNeed).
+        // A name whole on its line (MainForm.RowNeed).
         private static int RowNeed(StripSample s, int row, Func<int, int> px)
         {
             var r = s.Rows[row];
@@ -162,14 +167,15 @@ namespace MacroTouch
             if (s.Line == null && need > w) w = Math.Min(most, need);
             if (s.Line != null)
             {
+                int lineX = px(StripLayout.LinesLeft(two));
                 sc.LineSlot = two ? 1 : 0;
-                int natural = left + px(StripLayout.LinesRight) + FlowStripLine.NaturalWidthOf(s.Line, sc.LineSlot, px);
+                int natural = lineX + px(StripLayout.LinesRight) + FlowStripLine.NaturalWidthOf(s.Line, sc.LineSlot, px);
                 w = Math.Max(w, Math.Min(most, Math.Max(need, natural)));
-                int lineW = w - left - px(StripLayout.LinesRight);
+                int lineW = w - lineX - px(StripLayout.LinesRight);
                 int lineH = FlowStripLine.HeightOf(s.Line, sc.LineSlot, lineW, px);
                 int top = px(StripLayout.LinesTop(two));
-                h = Math.Max(h, top + lineH + px(4));
-                sc.Line = new Rectangle(left, top, lineW, lineH);
+                h = Math.Max(h, top + lineH + px(StripLayout.LinesFoot));
+                sc.Line = new Rectangle(lineX, top, lineW, lineH);
             }
             sc.Size = new Size(w, h);
             sc.Corner = px(StripLayout.Corner(two, s.Line != null));

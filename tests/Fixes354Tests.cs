@@ -18,10 +18,10 @@ namespace MacroTouch.Tests
             Run("3.5.4 toda janela que abre por cima da principal (ShowDialog) fica acima dela quando ela fica por cima", TestDialogsAboveTopmost354);
             Run("3.5.4 faixa: o topo primeiro (dentro e fora do jogo), embaixo só com os cliques em cima; sem o jogo, no topo da tela", TestBarPlacesTop354);
             Run("3.5.4 faixas da gravação e do ensaio no topo do jogo (eu jogo, mesmo com clique alto no principal)", TestBarsOnTopLive354);
-            Run("3.5.4 Regravar no \"Macro gravado e salvo\": a gravação vai para a Lixeira e a vaga fica como antes, pronta", TestRetake354);
-            Run("3.5.4 Regravar do macro novo de um fluxo: o fluxo continua esperando, nada é ligado", TestRetakeForFlow354);
-            Run("3.5.4 Gravar outra rodada: o nome na faixa do fluxo e na janela da gravação, e cabe", TestAnotherRound354);
-            Run("3.5.4 Depois: Espera a próxima reação direto (sem a lista), o mapa diz, e encadeia uma na outra", TestWaitNextPage354);
+            Run("3.5.4 Gravar de novo no \"Macro gravado e salvo\": a gravação vai para a Lixeira e a vaga fica como antes, pronta", TestRetake354);
+            Run("3.5.4 Gravar de novo o macro novo de um fluxo: o fluxo continua esperando, nada é ligado", TestRetakeForFlow354);
+            Run("3.5.4 Fotografar outra rodada: o nome nos Ajustes do fluxo e na janela das fotos, e cabe", TestAnotherRound354);
+            Run("3.5.4 Depois: Só esperar a próxima tela direto (sem a lista), o mapa diz, e encadeia uma na outra", TestWaitNextPage354);
             Run("3.5.4 motor: espera a próxima reação em corrente (a de lá só age depois da que a libera; nada roda enquanto espera)", TestWaitNextChain354);
             Run("3.5.4 listas de macro: a da gravação, a da captura e a do Avançado são a do Trocar (ícone, jogo · passos · quando; Gravar no alto), dentro da janela", TestMacroLists354);
             Run("3.5.4 lista de macro dentro da janela: embaixo da caixa, em cima quando não cabe, junto da borda; com o tema da janela", TestMacroListFits354);
@@ -268,31 +268,30 @@ namespace MacroTouch.Tests
                     var card = PageField<ReactionCard>(page, "_card");
                     var picker = PageField<MacroPicker>(page, "_picker");
                     int row = map.Rows.FindIndex(x => x.Name == "Recompensa");
-                    ClickMap(map, map.CenterOfRow(row));
+                    WorkspaceSelectReaction3510(page, map.Rows[row].Id);
                     Equal("Recompensa", PaneTitle3515(card), "o clique no mapa não escolheu a Recompensa");
-                    Equal("continue,restart,watch,switch,stop", string.Join(",", card.ThenValues.ToArray()), "o Depois não tem Espera a próxima reação antes de Passa para");
-                    int wait = card.ThenValues.IndexOf("watch");
-                    Equal("Passa para uma espera ▶", card.ThenControl.Items[wait], "a escolha não diz que muda de etapa");
-                    Equal("Passa para outro macro ▶", card.ThenControl.Items[card.ThenValues.IndexOf("switch")], "o Passa para mudou de nome");
-                    // With the mouse, as a person does it: at once, no list.
-                    ChooseInBox35(card.ThenControl, wait);
-                    Assert(!picker.Visible, "Espera a próxima reação abriu a lista dos macros");
+                    Equal("continue,restart,watch,switch,stop", string.Join(",", card.ThenValues.ToArray()), "o Depois não tem Só esperar a próxima tela antes de Rodar um macro");
+                    Equal("Só esperar a próxima tela", ThenWords36(card, "watch"), "a escolha não diz que só espera");
+                    Equal("Rodar um macro…", ThenWords36(card, "switch"), "a escolha de avançar para um macro mudou de nome");
+                    // At once, no list.
+                    ChooseThen36(card, "watch");
+                    Assert(!picker.Visible, "Só esperar a próxima tela abriu a lista dos macros");
                     var f = Flow.Load(path);
                     var r = f.Reactions.Find(x => x.Name == "Recompensa");
-                    Assert(r.Then == "switch" && r.Next != null && r.Next.Kind == "watch" && r.Next.Macro == "", "Espera a próxima reação não fez a ramificação que espera: " + TreeText35(f));
-                    Equal("Passa para uma espera ▶", card.ThenControl.Items[card.ThenControl.SelectedIndex], "a caixa não mostra a escolha");
+                    Assert(r.Then == "switch" && r.Next != null && r.Next.Kind == "watch" && r.Next.Macro == "", "Só esperar a próxima tela não fez a espera: " + TreeText35(f));
+                    Equal("Só esperar a próxima tela", ThenWords36(card), "a caixa não mostra a escolha");
                     // The enabled global "Desconectou" is also an exit from this wait.
-                    StringContains(card.SayText, "passa para uma espera: nenhum macro roda", "a espera ignorou a saída global");
+                    StringContains(card.SayText, "Espera a próxima tela.", "a espera ignorou a saída global");
                     row = map.Rows.FindIndex(x => x.Name == "Recompensa");
-                    Equal("Espera a próxima reação", map.Rows[row].Next.Name, "a caixa no mapa não diz Espera a próxima reação");
-                    StringContains(map.Rows[row].Then, "passa para uma espera", "a linha da reação no mapa não diz o Depois");
+                    Equal("Espera a próxima tela", map.Rows[row].Next.Name, "a caixa no mapa não diz Espera a próxima tela");
+                    Equal("espera", map.Rows[row].Then, "a linha da reação no mapa não diz o Depois");
                     var node = map.NodeOnScreen(r.Next.Id);
                     Assert(!node.IsEmpty && node.IntersectsWith(map.ClientRectangle), "a caixa da espera não apareceu no mapa na hora: " + node);
-                    CheckPage35(form, page, "Fluxos com Espera a próxima reação");
+                    CheckPage35(form, page, "Fluxos com Só esperar a próxima tela");
                     // Chosen again: nothing changes.
                     byte[] before = File.ReadAllBytes(path);
-                    ChooseInBox35(card.ThenControl, card.ThenValues.IndexOf("watch"));
-                    Assert(Equal35(before, File.ReadAllBytes(path)), "escolher de novo Espera a próxima reação mudou o fluxo");
+                    ChooseThen36(card, "watch");
+                    Assert(Equal35(before, File.ReadAllBytes(path)), "escolher de novo Só esperar a próxima tela mudou o fluxo");
                     // A chain: the reaction it waits for waits for the next one.
                     f = Flow.Load(path);
                     r = f.Reactions.Find(x => x.Name == "Recompensa");
@@ -300,7 +299,7 @@ namespace MacroTouch.Tests
                     f.Save(path);
                     page.ShowAgain(path, r.Id);
                     PumpFor(40);
-                    StringContains(card.SayText, "passa para uma espera sem reação", "a espera sem saída não alertou após excluir a reação geral");
+                    StringContains(card.SayText, "Espera a próxima tela, que ainda falta mostrar.", "a espera sem saída não alertou após excluir a reação geral");
                     r.Next.Reactions.Add(Reaction35("Parte 2", "continue"));
                     f.Save(path);
                     string part2 = r.Next.Reactions[0].Id;
@@ -308,31 +307,34 @@ namespace MacroTouch.Tests
                     GoTo(form, "controle");
                     GoTo(form, "fluxos");
                     PumpFor(40);
-                    Equal("Parte 2", PaneTitle3515(card), "a página não abriu na Parte 2"); StringContains(PaneSub3515(card), "espera", "a página não abriu na Parte 2 (com o caminho até ela)");
-                    Equal("Continuar esperando", card.ThenControl.Items[0], "o Nada de uma reação da espera falou de um macro");
-                    ChooseInBox35(card.ThenControl, card.ThenValues.IndexOf("watch"));
+                    Equal("Parte 2", PaneTitle3515(card), "a página não abriu na Parte 2");
+                    Equal("Espera depois de Recompensa", PaneSub3515(card), "a página não abriu na Parte 2 (com o lugar dela)");
+                    Equal("Continua esperando", card.ThenWords[0], "o Continua de uma reação da espera falou de um macro");
+                    ChooseThen36(card, "watch");
                     f = Flow.Load(path);
                     var p2 = f.FindReaction(part2);
                     Assert(p2.Then == "switch" && p2.Next != null && p2.Next.IsWatch, "a Parte 2 não passou a esperar a próxima: " + TreeText35(f));
                     int row2 = map.Rows.FindIndex(x => x.Name == "Parte 2");
-                    Equal("Espera a próxima reação", map.Rows[row2].Next.Name, "a segunda espera não apareceu no mapa");
+                    Equal("Espera a próxima tela", map.Rows[row2].Next.Name, "a segunda espera não apareceu no mapa");
                     Assert(map.Rows[row2].Next.Depth > map.Rows[row].Next.Depth, "a segunda espera não ficou depois da primeira no mapa");
+                    // 3.6: down the map the flow goes on.
+                    Assert(map.NodeOnCanvas(p2.Next.Id).Top > map.NodeOnCanvas(r.Next.Id).Top, "a segunda espera não ficou abaixo da primeira no mapa");
                     CheckPage35(form, page, "Fluxos com duas esperas em corrente");
                     // A branch with a macro: its card offers to make it wait, by the
                     // same name; from the Depois, the macro goes and its reactions stay.
                     var nodeCard = PageField<NodeCard>(page, "_nodeCard");
                     string luta = Flow.Load(path).Reactions.Find(x => x.Name == "Tela do chefão").Next.Id;
-                    ClickMap(map, map.CenterOfNode(luta));
+                    WorkspaceSelectBox3510(page, luta);
                     Assert(OwnVisibleState(nodeCard), "o cartão do Luta do boss não abriu");
                     // 3.5.15: under the card's ⋯, by the same name.
                     nodeCard.OpenMoreMenu(); PumpFor(10);
                     var toWait = nodeCard.MenuShown.Items["watch"];
-                    Assert(toWait != null && toWait.Enabled, "o cartão de um nó com macro não ofereceu esperar a próxima reação");
-                    Equal("Esperar a próxima reação", toWait.Text, "o item do cartão do nó não usa o nome novo");
+                    Assert(toWait != null && toWait.Enabled, "o cartão de um nó com macro não ofereceu esperar a próxima tela");
+                    Equal("Só esperar, sem rodar macro", toWait.Text, "o item do cartão do nó não usa o nome novo");
                     nodeCard.MenuShown.Close();
-                    CheckPage35(form, page, "cartão do nó com Esperar a próxima reação");
-                    ClickMap(map, map.CenterOfRow(map.Rows.FindIndex(x => x.Name == "Tela do chefão")));
-                    ChooseInBox35(card.ThenControl, card.ThenValues.IndexOf("watch"));
+                    CheckPage35(form, page, "cartão do nó com Só esperar, sem rodar macro");
+                    WorkspaceSelectReaction3510(page, map.Rows.Find(x => x.Name == "Tela do chefão").Id);
+                    ChooseThen36(card, "watch");
                     var lutaNow = Flow.Load(path).FindNode(luta);
                     Assert(lutaNow != null && lutaNow.IsWatch && lutaNow.Macro == "", "do Depois, o nó do Luta do boss não passou a esperar");
                     Equal(2, lutaNow.Reactions.Count, "passando a esperar, o nó perdeu as reações dele");
@@ -419,33 +421,35 @@ namespace MacroTouch.Tests
                     page.OpenOn(path, null, false);
                     PumpFor(60);
                     var again = FlowRunControl3511<IconButton>(page, "_paneRecord");
-                    Equal("Gravar outra rodada", again.Caption, "o botão de Como rodar ainda não diz que grava outra RODADA (parecia regravar o macro)");
-                    CheckPage35(form, page, "Como rodar com Gravar outra rodada");
+                    // 3.6: under "Fotos da rodada" the button says only the verb; read aloud, all of it.
+                    Equal("Fotografar outra", again.Caption, "o botão dos Ajustes não diz que fotografa de novo (parecia regravar o macro)");
+                    Equal("Fotografar outra rodada", again.AccessibleName, "o botão dos Ajustes não diz, a quem ouve a tela, que é outra RODADA");
+                    CheckPage35(form, page, "Ajustes com Fotografar outra rodada");
                     // At minimum width the pane moves below the map, and the
                     // recording command must still be reachable by scrolling.
                     var size = form.Size;
                     form.Size = form.MinimumSize;
                     PumpFor(60);
                     again = FlowRunControl3511<IconButton>(page, "_paneRecord");
-                    CheckPage35(form, page, "Como rodar com Gravar outra rodada, janela na largura mínima");
+                    CheckPage35(form, page, "Ajustes com Fotografar outra rodada, janela na largura mínima");
                     // Compare screen coordinates, including the optional compact
                     // recording chip only when it is actually shown on the map.
                     // 3.5.15: the name pill (Renomear went into the flow's ⋯) and the recording's chip.
                     var chip354 = PageField<Control>(page, "_recButton");
                     var pencil354 = PageField<Control>(page, "_title");
                     Assert(!again.RectangleToScreen(again.ClientRectangle).IntersectsWith(pencil354.RectangleToScreen(pencil354.ClientRectangle)),
-                           "na largura mínima, Gravar outra rodada passou por cima do nome");
+                           "na largura mínima, Fotografar outra rodada passou por cima do nome");
                     Assert(!chip354.Visible || !chip354.RectangleToScreen(chip354.ClientRectangle).IntersectsWith(pencil354.RectangleToScreen(pencil354.ClientRectangle)),
-                           "na largura mínima, a gravação passou por cima do nome");
+                           "na largura mínima, as fotos da rodada passaram por cima do nome");
                     form.Size = size;
                 });
                 var settings = new Settings();
                 using (var v = Quiet<RecordingViewer>(delegate { return new RecordingViewer(Theme.Resolve(settings), settings, rec, path, null, 0); }))
                 {
-                    Equal("Gravar outra rodada", ViewerField<IconButton>(v, "_again").Caption, "a janela da gravação ainda diz Gravar de novo");
+                    Equal("Fotografar outra rodada", ViewerField<IconButton>(v, "_again").Caption, "a janela das fotos não diz que é outra RODADA (parecia regravar o macro)");
                     var banner = typeof(RecordingViewer).GetField("_banner", Hidden).GetValue(v);
-                    Equal("Gravar outra rodada", ((IconButton)banner.GetType().GetField("_again", Hidden).GetValue(banner)).Caption,
-                          "o aviso de quando a gravação parou sozinha ainda diz Gravar de novo");
+                    Equal("Fotografar outra rodada", ((IconButton)banner.GetType().GetField("_again", Hidden).GetValue(banner)).Caption,
+                          "o aviso de quando a rodada parou sozinha não diz que é outra RODADA");
                 }
             }
             finally
@@ -515,23 +519,23 @@ namespace MacroTouch.Tests
                     PumpFor(150);
                     GoTo(form, "controle");
                     FormField<Settings>(form, "_settings").Target = "desktop";
-                    // An empty slot, a take: Regravar.
+                    // An empty slot, a take: Gravar de novo.
                     InvokeForm(form, "NewMacro", new Type[0]);
                     Record(form, 2);
                     string made, buttons, texts;
-                    Assert(AnswerName354(form, "Regravar", delegate { InvokeForm(form, "StopRecording", new Type[0]); }, out made, out buttons, out texts),
+                    Assert(AnswerName354(form, "Gravar de novo", delegate { InvokeForm(form, "StopRecording", new Type[0]); }, out made, out buttons, out texts),
                            "a pergunta do nome não veio depois da gravação");
                     InvokeForm(form, "ExitCompact", new Type[0]);
                     form.Opacity = 0;
-                    Equal("Regravar · Depois · Salvar nome", buttons, "os botões da pergunta não estão na ordem pedida");
-                    StringContains(texts, "Regravar", "a pergunta não diz o que o Regravar faz");
+                    Equal("Gravar de novo · Depois · Salvar nome", buttons, "os botões da pergunta não estão na ordem pedida");
+                    StringContains(texts, "Gravar de novo", "a pergunta não diz o que o Gravar de novo faz");
                     StringContains(texts, "Lixeira", "a pergunta não diz para onde vai a gravação");
                     Assert(!string.IsNullOrEmpty(made), "a gravação não estava salva quando a pergunta veio");
-                    Assert(!File.Exists(made), "Regravar deixou a gravação na Biblioteca: " + made);
+                    Assert(!File.Exists(made), "Gravar de novo deixou a gravação na Biblioteca: " + made);
                     Assert(InTrash354(made), "a gravação não foi para a Lixeira (sumiu sem volta?)");
-                    Equal("", SlotString(Slot(form, 0), "Path"), "depois do Regravar, a vaga não ficou vazia como antes");
-                    Assert(!((Macro)Slot(form, 0).GetType().GetField("Macro").GetValue(Slot(form, 0))).HasContent, "depois do Regravar, a vaga ficou com os passos");
-                    Assert(!FormField<bool>(form, "_recording"), "Regravar começou a gravar sozinho (a primeira ação no jogo iria para o macro)");
+                    Equal("", SlotString(Slot(form, 0), "Path"), "depois do Gravar de novo, a vaga não ficou vazia como antes");
+                    Assert(!((Macro)Slot(form, 0).GetType().GetField("Macro").GetValue(Slot(form, 0))).HasContent, "depois do Gravar de novo, a vaga ficou com os passos");
+                    Assert(!FormField<bool>(form, "_recording"), "Gravar de novo começou a gravar sozinho (a primeira ação no jogo iria para o macro)");
                     Equal("Gravação descartada", FormField<TextLabel>(form, "lblStatus").Text, "o alto não disse que a gravação foi descartada");
                     StringContains(FormField<TextLabel>(form, "lblInfo").Text, "A gravação foi para a Lixeira. Aperte Gravar (", "a linha não disse como gravar de novo");
                     var slot0 = Slot(form, 0);
@@ -540,15 +544,15 @@ namespace MacroTouch.Tests
                     Record(form, 3);
                     string made2;
                     Assert(AnswerName354(form, "Depois", delegate { InvokeForm(form, "StopRecording", new Type[0]); }, out made2, out buttons, out texts),
-                           "depois do Regravar, a próxima gravação não perguntou o nome (não era mais nova)");
+                           "depois do Gravar de novo, a próxima gravação não perguntou o nome (não era mais nova)");
                     InvokeForm(form, "ExitCompact", new Type[0]);
                     form.Opacity = 0;
                     kept = SlotString(Slot(form, 0), "Path");
-                    Assert(File.Exists(kept), "a gravação de depois do Regravar não ficou na Biblioteca");
-                    Equal(3, Macro.Load(kept).Steps.Count, "a gravação de depois do Regravar não tem os passos dela");
+                    Assert(File.Exists(kept), "a gravação de depois do Gravar de novo não ficou na Biblioteca");
+                    Equal(3, Macro.Load(kept).Steps.Count, "a gravação de depois do Gravar de novo não tem os passos dela");
 
                     // A take over a macro whose copy to the Lixeira failed (saved
-                    // as new): Regravar gives the slot that macro back. The
+                    // as new): Gravar de novo gives the slot that macro back. The
                     // Lixeira here is a file: nothing goes there, and it is said.
                     old = kept;
                     kept = null;
@@ -559,14 +563,14 @@ namespace MacroTouch.Tests
                     try
                     {
                         Record(form, 2);
-                        Assert(AnswerName354(form, "Regravar", delegate { InvokeForm(form, "StopRecording", new Type[0]); }, out madeAsNew, out buttons, out texts),
+                        Assert(AnswerName354(form, "Gravar de novo", delegate { InvokeForm(form, "StopRecording", new Type[0]); }, out madeAsNew, out buttons, out texts),
                                "gravada como nova (a cópia de segurança falhou), a pergunta do nome não veio");
                     }
                     finally { FileRetry.Attempts = attempts; }
                     InvokeForm(form, "ExitCompact", new Type[0]);
                     form.Opacity = 0;
                     Assert(!string.Equals(madeAsNew, old, StringComparison.OrdinalIgnoreCase), "a gravação não foi salva como nova (a prova seria outra)");
-                    Equal(old, SlotString(Slot(form, 0), "Path"), "Regravar não devolveu à vaga o macro que ela tinha");
+                    Equal(old, SlotString(Slot(form, 0), "Path"), "Gravar de novo não devolveu à vaga o macro que ela tinha");
                     Equal(3, ((Macro)Slot(form, 0).GetType().GetField("Macro").GetValue(Slot(form, 0))).Steps.Count, "a vaga voltou sem os passos do macro de antes");
                     Assert(File.Exists(madeAsNew), "sem a Lixeira, a gravação sumiu");
                     StringContains(FormField<TextLabel>(form, "lblInfo").Text, "para a Lixeira: ele continua na Biblioteca", "sem a Lixeira, a linha não disse onde a gravação ficou");
@@ -595,25 +599,26 @@ namespace MacroTouch.Tests
                 {
                     var map = PageField<FlowMap>(page, "_map");
                     var nodeCard = PageField<NodeCard>(page, "_nodeCard");
-                    ClickMap(map, map.CenterOfNode(luta));
+                    WorkspaceSelectBox3510(page, luta);
                     Assert(OwnVisibleState(nodeCard), "o cartão do nó não abriu");
                     ChooseNode3515(nodeCard, "more", "record");
                     Assert(form.FlowRecordActive, "a gravação para o fluxo não começou");
                     byte[] before = File.ReadAllBytes(path);
                     Record(form, 2);
                     string made, buttons, texts;
-                    Assert(AnswerName354(form, "Regravar", delegate { InvokeForm(form, "StopRecording", new Type[0]); }, out made, out buttons, out texts),
+                    Assert(AnswerName354(form, "Gravar de novo", delegate { InvokeForm(form, "StopRecording", new Type[0]); }, out made, out buttons, out texts),
                            "a pergunta do nome não veio depois da gravação para o fluxo");
                     InvokeForm(form, "ExitCompact", new Type[0]);
                     form.Opacity = 0;
-                    Assert(form.FlowRecordActive, "Regravar terminou a espera do fluxo (ele devia continuar esperando o macro novo)");
-                    Assert(OnPage35(form, "controle"), "Regravar saiu do Controle");
-                    Assert(Equal35(before, File.ReadAllBytes(path)), "Regravar ligou algo ao fluxo");
+                    Assert(form.FlowRecordActive, "Gravar de novo terminou a espera do fluxo (ele devia continuar esperando o macro novo)");
+                    Assert(OnPage35(form, "controle"), "Gravar de novo saiu do Controle");
+                    Assert(Equal35(before, File.ReadAllBytes(path)), "Gravar de novo ligou algo ao fluxo");
                     Assert(!File.Exists(made) && InTrash354(made), "a gravação para o fluxo não foi para a Lixeira: " + made);
                     Equal("", SlotString(Slot(form, 0), "Path"), "a vaga emprestada não ficou vazia para a próxima gravação");
-                    Assert(!FormField<bool>(form, "_recording"), "Regravar começou a gravar sozinho");
+                    Assert(!FormField<bool>(form, "_recording"), "Gravar de novo começou a gravar sozinho");
                     Equal("Macro novo para o fluxo", FormField<TextLabel>(form, "lblStatus").Text, "o alto não disse que o fluxo ainda espera o macro novo");
-                    StringContains(FormField<TextLabel>(form, "lblInfo").Text, "A gravação foi para a Lixeira. Macro novo para o fluxo Farm do boss", "a linha não disse que a gravação saiu e o fluxo espera");
+                    StringContains(FormField<TextLabel>(form, "lblInfo").Text, "A gravação foi para a Lixeira. Aperte Gravar (", "a linha não disse que a gravação saiu e como gravar outra");
+                    Equal("Para Farm do boss | Vai rodar na etapa 2, depois de Tela do chefão.", ForFlow352(form), "o cartão não disse que o fluxo ainda espera o macro novo");
                     Assert(OwnVisibleState(FormField<IconButton>(form, "btnBackToFlow")), "o Voltar ao fluxo sumiu com o fluxo esperando");
                     // The next take goes on as ever: named after the flow, and the
                     // wait ends (tied or said why not).
@@ -622,9 +627,9 @@ namespace MacroTouch.Tests
                            "a segunda gravação para o fluxo não perguntou o nome");
                     InvokeForm(form, "ExitCompact", new Type[0]);
                     form.Opacity = 0;
-                    Assert(!form.FlowRecordActive, "a gravação depois do Regravar não terminou a espera do fluxo");
-                    Assert(OnPage35(form, "fluxos"), "a gravação depois do Regravar não voltou à página Fluxos");
-                    Assert(File.Exists(MacroLibrary.PathFor("Farm do boss - Tela do chefão")), "a gravação depois do Regravar não ficou na Biblioteca com o nome do fluxo");
+                    Assert(!form.FlowRecordActive, "a gravação depois do Gravar de novo não terminou a espera do fluxo");
+                    Assert(OnPage35(form, "fluxos"), "a gravação depois do Gravar de novo não voltou à página Fluxos");
+                    Assert(File.Exists(MacroLibrary.PathFor("Farm do boss - Tela do chefão")), "a gravação depois do Gravar de novo não ficou na Biblioteca com o nome do fluxo");
                 });
             }
             finally
@@ -906,7 +911,7 @@ namespace MacroTouch.Tests
                     Assert(PumpUntil(delegate { return ActiveTake(form) == null; }, 10000), "a gravação não terminou");
 
                     // The rehearsal's bar.
-                    Assert(host.Rehearse(rig.FlowPath, out why), "o ensaio não começou: " + why);
+                    Assert(host.Rehearse(rig.FlowPath, out why), "o teste não começou: " + why);
                     var active = FormField<object>(form, "_activeRehearsal");
                     Assert(active != null, "o ensaio não abriu");
                     var rbar = (RehearsalBar)active.GetType().GetField("_bar", Hidden).GetValue(active);

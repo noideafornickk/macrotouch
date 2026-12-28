@@ -71,7 +71,7 @@ namespace MacroTouch
         }
 
         // Why no HD-Adb.exe was used when one exists, in words; null when none
-        // exists where the app looks. "ADB não encontrado" alone made a
+        // exists where the app looks. "BlueStacks não encontrado" alone made a
         // BlueStacks whose publisher got a new name look like one that is not
         // installed at all.
         public static string LastLocateReason { get; private set; }
@@ -708,6 +708,14 @@ namespace MacroTouch
         // alone explains it), and the headline for a paused macro.
         public string DeviceProblem { get; private set; }
         public string DeviceProblemPause { get; private set; }
+
+        // Whether a headline is one of these: BlueStacks open, and its ADB not answering.
+        internal static bool IsDeviceProblem(string headline)
+        {
+            foreach (var p in new[] { ProblemOff, ProblemStarting, ProblemStartingOrOff, ProblemRefused, ProblemWaiting, ProblemNoDevice, ProblemMany, ProblemPort, ProblemServer })
+                if (p[0] == headline) return true;
+            return false;
+        }
 
         private void SetProblem(string[] problem)
         {

@@ -25,9 +25,9 @@ namespace MacroTouch.Tests
             Run("3.5.1 gravação: o segundo passo é a Ação (Clicar, Rodar um macro, Nada), com os macros do tipo do principal", TestViewerAct351);
             Run("3.5.1 captura no jogo pelo cartão: o último passo é a Ação", TestCaptureAct351);
             Run("3.5.1 Ação no cartão e no Avançado, com retorno da escolha na gravação", TestActLabel351);
-            Run("3.5.1 mapa: o depois diz o nome do macro, com as palavras do cartão", TestMapThenNames351);
+            Run("3.5.1 mapa: o depois de cada reação, com as palavras do painel (fica, recomeça, volta à etapa 1)", TestMapThenNames351);
             Run("3.5.1 mapa: as etiquetas de cada leque em colunas de uma largura", TestMapColumns351);
-            Run("3.5.1 linhas: o depois com o nome do macro no Controle e na linha do cartão (a mesma classe do mapa)", TestThenLines351);
+            Run("3.5.1 linhas: o depois com o nome do macro no Controle, e em poucas palavras numa linha", TestThenLines351);
             Run("3.5.1 faixa: a tecla esperada aparece inteira no lugar da foto (F5 grande; Scroll Lock, a padrão; combinações longas), a 100%, 125% e 150%", TestTakeBarKey351);
         }
 
@@ -112,12 +112,12 @@ namespace MacroTouch.Tests
 
                     // The sheet: "Ir para o jogo", and the key that starts it.
                     front = game.Handle;
-                    var question = Answering("O Principal joga", delegate { started = host.RecordRound(flowPath, out why); });
+                    var question = Answering("O macro joga", delegate { started = host.RecordRound(flowPath, out why); });
                     Assert(question != null, "Gravar uma rodada não abriu a folha");
                     string asked = string.Join(" | ", question);
                     StringContains(asked, "Ir para o jogo", "o botão da folha não virou Ir para o jogo");
-                    Assert(!asked.Contains("Começar a gravar"), "a folha ainda diz Começar a gravar: " + asked);
-                    StringContains(asked, "No jogo, aperte " + key + ": o Principal começa, e a gravação com ele.", "a folha não disse que a tecla começa");
+                    Assert(!asked.Contains("Começar"), "a folha ainda diz Começar: " + asked);
+                    StringContains(asked, "No jogo, aperte " + key + ": o Principal começa, e as fotos com ele.", "a folha não disse que a tecla começa");
                     Assert(started, "a gravação não foi para o jogo: " + why);
                     var take = ActiveTake(form);
                     Assert(take != null, "a gravação não abriu: " + status.Text + " · " + info.Text);
@@ -132,7 +132,7 @@ namespace MacroTouch.Tests
                     PumpFor(1200);
                     Assert(player.WaitingForGo, "a espera acabou sozinha, sem a tecla");
                     Assert(!form.Visible, "esperando a tecla, o app ficou à vista");
-                    Equal("Pronto para gravar", bar.Head, "a faixa não disse que está pronta");
+                    Equal("Pronto para fotografar", bar.Head, "a faixa não disse que está pronta");
                     Equal("Aperte " + key + " no jogo para começar.", bar.Detail, "a faixa não disse a tecla que começa");
                     StringContains(bar.Status, "não mexa no mouse", "no PC, a faixa não avisou que o mouse é do macro");
                     Equal(key, bar.WaitKey, "a faixa não mostrou a tecla no lugar da foto");
@@ -147,7 +147,7 @@ namespace MacroTouch.Tests
                     Assert(ActiveTake(form) != null, "a tecla parou a gravação em vez de começar");
                     Assert(PumpUntil(delegate { return rec.Now().Shots >= 2 && presses > pressedBefore; }, 8000),
                            "depois da tecla, a gravação não tirou fotos ou o principal não jogou: " + bar.Head + " · " + rec.Now().Shots + " fotos");
-                    Assert(PumpUntil(delegate { return bar.Head.StartsWith("Gravando"); }, 3000), "a faixa não disse que grava: " + bar.Head);
+                    Assert(PumpUntil(delegate { return bar.Head.StartsWith("Fotografando"); }, 3000), "a faixa não disse que fotografa: " + bar.Head);
                     Equal("Parar", bar.StopCaption, "depois da tecla, o botão não voltou a Parar");
                     Equal(key, bar.StopHint, "depois da tecla, o Parar não mostrou a tecla que para");
                     Assert(bar.WaitKey == null, "depois da tecla, ela continuou no lugar da foto");
@@ -167,14 +167,14 @@ namespace MacroTouch.Tests
                     // Cancelar while it waits: nothing recorded, the flow keeps its recording.
                     front = game.Handle;
                     question = Answering("Eu jogo", delegate { started = host.RecordRound(flowPath, out why); });
-                    StringContains(string.Join(" | ", question), "No jogo, aperte " + key + " quando for jogar: a gravação começa na hora.",
+                    StringContains(string.Join(" | ", question), "No jogo, aperte " + key + " quando for jogar: as fotos começam na hora.",
                                    "a folha do Eu jogo não disse a tecla");
                     take = ActiveTake(form);
                     Assert(take != null, "a segunda gravação não abriu: " + status.Text + " · " + info.Text);
                     bar = TakeBarOf(take);
                     Assert(PumpUntil(delegate { return player.WaitingForGo; }, 3000), "a segunda gravação não esperou a tecla");
                     Equal("Aperte " + key + " quando for jogar.", bar.Detail, "com você jogando, a faixa não disse quando apertar");
-                    StringContains(bar.Status, "Nada é gravado até lá", "a faixa não disse que nada é gravado antes da tecla");
+                    StringContains(bar.Status, "Nenhuma foto sai até lá", "a faixa não disse que nenhuma foto sai antes da tecla");
                     CallHidden(take, "Stop");   // the bar's Cancelar
                     Assert(PumpUntil(delegate { return ActiveTake(form) == null; }, 10000), "Cancelar na espera não encerrou a gravação");
                     Equal(made.Id, FlowRecording(flowPath), "Cancelar na espera mexeu na gravação do fluxo");
@@ -269,7 +269,7 @@ namespace MacroTouch.Tests
                     string asked = string.Join(" | ", question);
                     StringContains(asked, "Ir para o jogo", "o botão da folha do ensaio não virou Ir para o jogo");
                     StringContains(asked, "No jogo, aperte " + key + " quando for jogar", "a folha do ensaio não disse a tecla");
-                    Assert(started, "o ensaio não começou: " + why);
+                    Assert(started, "o teste não começou: " + why);
                     var slot = Slot(form, 0);
                     var player = (Player)slot.GetType().GetField("Player").GetValue(slot);
                     var active = FormField<object>(form, "_activeRehearsal");
@@ -278,12 +278,12 @@ namespace MacroTouch.Tests
                     Func<string> statusOf = delegate { return ((TextLabel)typeof(RehearsalBar).GetField("_status", Hidden).GetValue(bar)).Text; };
                     Assert(PumpUntil(delegate { return player.WaitingForGo; }, 3000), "o ensaio não ficou esperando a tecla");
                     PumpFor(300);
-                    Equal("Pronto. Aperte " + key + " quando for jogar: o ensaio começa na hora.", statusOf(), "a faixa do ensaio não disse que espera a tecla");
+                    Equal("Pronto. Aperte " + key + " quando for jogar: o teste começa na hora.", statusOf(), "a faixa do ensaio não disse que espera a tecla");
                     // "Deixou passar" before the key: nothing ran, nothing was let pass.
                     ClickControl((IconButton)typeof(RehearsalBar).GetField("_miss", Hidden).GetValue(bar));
                     PumpFor(100);
                     Assert(active.GetType().GetField("_missed", Hidden).GetValue(active) == null, "antes da tecla, Deixou passar abriu");
-                    Equal("O ensaio ainda não começou: aperte " + key + " no jogo.", statusOf(), "Deixou passar antes da tecla não disse por quê");
+                    Equal("O teste ainda não começou: aperte " + key + " no jogo.", statusOf(), "Deixou passar antes da tecla não disse por quê");
                     Assert(player.WaitingForGo, "Deixou passar começou o ensaio");
                     // The key: it starts, and the bar says what the rehearsal does.
                     CallHidden(form, "WndProc", RecordKeyMessage(form));
@@ -327,25 +327,25 @@ namespace MacroTouch.Tests
                 {
                     var handle = form.Handle;
                     Func<Macro, object> record = delegate(Macro m) { return InvokeForm(form, "RecordSheet", new[] { typeof(Flow), typeof(Macro), typeof(RoundRecording) }, flow, m, null); };
-                    Func<Macro, object> rehearse = delegate(Macro m) { return InvokeForm(form, "RehearsalSheet", new[] { typeof(Flow), typeof(Macro) }, flow, m); };
+                    Func<Macro, object> rehearse = delegate(Macro m) { return InvokeForm(form, "RehearsalSheet", new[] { typeof(Flow), typeof(Macro), typeof(bool?) }, flow, m, null); };
                     Func<object, string, string> field = delegate(object info, string name) { return (string)info.GetType().GetField(name).GetValue(info); };
                     var rs = record(main);
                     Equal("Ir para o jogo", field(rs, "StartCaption"), "o botão da folha da gravação");
-                    Equal("No jogo, aperte " + key + ": o Principal começa, e a gravação com ele. Depois, não mexa no mouse: ele é do macro.",
+                    Equal("No jogo, aperte " + key + ": o Principal começa, e as fotos com ele. Depois, não mexa no mouse: ele é do macro.",
                           field(rs, "MainNote"), "a nota do principal na folha da gravação");
-                    Equal("No jogo, aperte " + key + " quando for jogar: a gravação começa na hora.", field(rs, "MeNote"), "a nota do Eu jogo na folha da gravação");
+                    Equal("No jogo, aperte " + key + " quando for jogar: as fotos começam na hora.", field(rs, "MeNote"), "a nota do Eu jogo na folha da gravação");
                     var hs = rehearse(main);
                     Equal("Ir para o jogo", field(hs, "StartCaption"), "o botão da folha do ensaio");
-                    Equal("No jogo, aperte " + key + ": o Principal começa, e o ensaio com ele. Depois, não mexa no mouse: ele é do macro.",
+                    Equal("No jogo, aperte " + key + ": o Principal começa, e o teste com ele. Depois, não mexa no mouse: ele é do macro.",
                           field(hs, "MainNote"), "a nota do principal na folha do ensaio");
                     // In the emulator the mouse is the person's: nothing said of it.
-                    Equal("No jogo, aperte " + key + ": o Farm começa, e a gravação com ele.", field(record(emu), "MainNote"), "a nota do principal do emulador");
+                    Equal("No jogo, aperte " + key + ": o Farm começa, e as fotos com ele.", field(record(emu), "MainNote"), "a nota do principal do emulador");
                     // With no record key: Ao rodar's countdown, as before.
                     FormField<Settings>(form, "_settings").RecordKey = new Hotkey(0, Keys.None);
                     rs = record(main);
-                    Equal("Começar a gravar", field(rs, "StartCaption"), "sem tecla de gravar, a folha da gravação prometeu a tecla");
+                    Equal("Começar", field(rs, "StartCaption"), "sem tecla de gravar, a folha da gravação prometeu a tecla");
                     StringContains(field(rs, "MainNote"), "3 s depois do clique", "sem tecla de gravar, a folha não disse a contagem");
-                    Equal("Começar o ensaio", field(rehearse(main), "StartCaption"), "sem tecla de gravar, a folha do ensaio prometeu a tecla");
+                    Equal("Começar", field(rehearse(main), "StartCaption"), "sem tecla de gravar, a folha do ensaio prometeu a tecla");
                 }
             }
             finally
@@ -411,7 +411,8 @@ namespace MacroTouch.Tests
                     {
                         toAct(v);
                         Equal("Clicks", v.ModeName, "Próximo não foi ao segundo passo");
-                        Equal("Recortar,Ação,Pronto", string.Join(",", v.StepNames), "os passos de fazer a reação");
+                        Equal("Escolha a foto,Marque o que importa,Dê um nome", string.Join(",", v.StepNames), "os passos de fazer a reação");
+                        StringContains(v.AskText, "O que ele faz quando essa tela aparecer?", "o segundo passo não perguntou o que ele faz");
                         Assert(v.ActControl.Visible, "o segundo passo não mostrou a Ação");
                         Equal("Clicar,Rodar macro,Só olhar", string.Join(",", v.ActControl.Items.ToArray()), "as escolhas da Ação");   // 3.5.15 (I4)
                         Equal("clicks", v.ActNow, "uma reação nova não começou em Clicar");
@@ -433,10 +434,10 @@ namespace MacroTouch.Tests
                         Assert(!v.CanSave && v.VerdictText.Contains("noutra forma"), "aceitou o mesmo jogo em janela incompatível");
                         v.ActMacroControl.SelectedIndex = IndexOfItem(v.ActMacroControl.Items, "Luta PC");
                         Assert(v.CanSave, "com o macro escolhido, Salvar não ficou ativo");
-                        StringContains(v.VerdictText, "a reação roda o Luta PC", "o quadro não disse o macro que roda");
+                        StringContains(v.VerdictText, "Roda o Luta PC uma vez, quando ela aparecer.", "o quadro não disse o macro que roda");
                         using (var held = new FileStream(MacroLibrary.PathFor("Principal PC"), FileMode.Open, FileAccess.Read, FileShare.None))
                         {
-                            Assert(v.Save() != null && !v.CanSave && v.VerdictText.Contains("macro principal"),
+                            Assert(v.Save() != null && !v.CanSave && v.VerdictText.Contains("primeiro macro"),
                                 "a falha de leitura do principal validou o candidato contra ele mesmo");
                             Assert(Flow.Load(flowPath).Reactions.Count == 0, "o macro entrou sem validar o principal");
                             Assert(FlowsPage.CheckActMacro("", "Luta PC.json") == null, "um rascunho sem principal deixou de aceitar uma resposta");
@@ -476,7 +477,7 @@ namespace MacroTouch.Tests
                         Assert(!v.MarksForTests.AllowClicks && v.MarksForTests.FaintClicks, "com Nada, a foto aceitou cliques (ou os marcados sumiram)");
                         clickPhoto(v, new Point(120, 200));
                         Equal(1, v.MarksForTests.Clicks.Count, "com Nada, um clique na foto marcou um ponto");
-                        StringContains(v.SayText, "A reação não clica", "com Não clicar, o passo não disse o que ela faz");
+                        StringContains(v.VerdictText, "Nada é clicado. No fluxo, você escolhe o que vem depois dela", "com Só olhar, o passo não disse o que ela faz");
                         Assert(v.CanSave, "com Nada, Salvar não ficou ativo");
                         v.ActControl.SelectedIndex = 0;
                         Assert(v.MarksForTests.AllowClicks && !v.MarksForTests.FaintClicks, "de volta a Clicar, a foto não aceitou cliques");
@@ -506,20 +507,30 @@ namespace MacroTouch.Tests
                     Equal("clicks", clicks.Act, "com Clicar, a reação não ficou clicando");
                     Equal(1, clicks.Clicks.Count, "com Clicar, o clique não foi salvo");
 
-                    // "Escolher na gravação" of the one that runs a macro: the step
-                    // opens on its Ação, with its macro chosen.
+                    // Another photo for the one that runs a macro: only the photo
+                    // and its cut change, saved from that screen; what it runs stays.
+                    string pictureBefore = Flow.Load(flowPath).FindReaction(macroId).Images[0].Png;
                     DriveViewer(form, flowPath, macroId, delegate(RecordingViewer v)
                     {
-                        Equal("Cut", v.ModeName, "Escolher na gravação não abriu no recorte");
+                        Equal("Cut", v.ModeName, "Trocar a foto não abriu no recorte");
+                        StringContains(v.AskText, "Trocar a foto de ", "a janela não disse de quem é a foto");
+                        StringContains(v.AskText, "Só a foto e o recorte mudam", "a janela não disse que o resto da reação fica");
+                        Equal("Usar esta foto", v.NextCaption, "a foto trocada não se usa daqui");
+                        v.MarksForTests.Set(new Rectangle(165, 62, 80, 36), null);
                         v.Recount();
                         WaitCount(v, "de novo");
+                        Assert(v.CanNext, "o recorte novo não deixou seguir: " + v.VerdictText);
                         v.Next();
-                        Equal("macro", v.ActNow, "a reação que roda um macro não abriu na Ação dela");
-                        StringContains(v.ActMacroControl.Items[v.ActMacroControl.SelectedIndex], "Luta PC", "o macro dela não veio escolhido");
-                        Assert(v.CanSave, "com a Ação dela completa, Salvar não ficou ativo");
-                        v.Back();
-                        return null;
+                        Assert(v.IsDisposed || !v.Visible, "Usar esta foto não salvou: ficou em " + (v.IsDisposed ? "" : v.ModeName + " · " + v.NoteText));
+                        Equal(macroId, v.SavedReactionId, "a foto trocada não foi salva na reação dela");
+                        return v.SavedReactionId;
                     });
+                    var changedPhoto = Flow.Load(flowPath).FindReaction(macroId);
+                    Equal(1, changedPhoto.Images.Count, "trocar a foto somou uma em vez de trocar");
+                    Assert(changedPhoto.Images[0].Png != pictureBefore, "a foto trocada não ficou no arquivo");
+                    Equal("macro", changedPhoto.Act, "trocar a foto mudou o que a reação faz");
+                    Equal("Luta PC.json", changedPhoto.Macro, "trocar a foto tirou o macro da reação");
+                    Equal(0, changedPhoto.Clicks.Count, "trocar a foto pôs cliques numa reação que roda um macro");
                 }
             }
             finally
@@ -657,7 +668,7 @@ namespace MacroTouch.Tests
                 WithFlowsPage35(delegate(MainForm form, FlowsPage page)
                 {
                     var card = PageField<ReactionCard>(page, "_card");
-                    Equal("FAZER", PageField<TextLabel>(card, "_actCap").Text, "o cartão não usa Quando aparecer / Fazer / Depois");
+                    Equal("Fazer", PageField<TextLabel>(card, "_actCap").Text, "o cartão não usa Quando aparecer / Fazer / Depois");
                 });
                 var s = new Settings();
                 var r = Reaction35("Aviso", "continue");
@@ -718,22 +729,23 @@ namespace MacroTouch.Tests
                     var map = PageField<FlowMap>(page, "_map");
                     MapComplete3515(page);   // 3.5.15: the complete map's cards say what comes after
                     Func<string, string> thenOf = delegate(string name) { return map.Rows.Find(x => x.Name == name).Then; };
-                    Equal("continuar com o Enel-Portal", thenOf("Recompensa"), "o Nada do principal não disse o nome dele");
-                    Equal("volta ao Enel-Portal ↩", thenOf("Boss derrotado"), "a volta não disse para onde, com as palavras do cartão");
-                    Equal("recomeça o Luta do boss", thenOf("Derrota"), "o Recomeça da Luta não disse o nome dela");
-                    Equal("volta ao Enel-Portal ↩", thenOf("Tela inicial"), "a volta do Só olhar");
-                    Equal("continuar esperando", thenOf("Ainda desconectado"), "o Nada do Só olhar falou de um macro");
-                    Equal("continuar com o que estava rodando", thenOf("Aviso global"), "o Nada de uma global falou de um macro só");
-                    // The same words as the card's Depois.
+                    Equal("fica na etapa", thenOf("Recompensa"), "o Fica da etapa 1");
+                    Equal("volta à etapa 1", thenOf("Boss derrotado"), "a volta não disse para onde");
+                    Equal("recomeça", thenOf("Derrota"), "o macro que volta ao primeiro passo");
+                    Equal("volta à etapa 1", thenOf("Tela inicial"), "a volta de uma espera");
+                    Equal("fica esperando", thenOf("Ainda desconectado"), "o Fica de uma espera falou de um macro");
+                    Equal("fica na etapa", thenOf("Aviso global"), "o Fica de uma que vale em qualquer etapa");
+                    // The panel says the same, whole.
                     ClickMap(map, map.CenterOfRow(map.Rows.FindIndex(x => x.Name == "Derrota")));
                     var card = PageField<ReactionCard>(page, "_card");
-                    Equal("Recomeça o Luta do boss", card.ThenControl.Items[card.ThenControl.SelectedIndex], "o cartão da Derrota");
-                    Equal("recomeça o Luta do boss", map.Rows.Find(x => x.Name == "Derrota").Then, "o mapa e o cartão não dizem o mesmo");
-                    // Drawn whole at 100% (the band has room for a name beside what it does).
+                    Equal("O macro volta ao primeiro passo", ThenWords36(card), "o cartão da Derrota");
+                    StringContains(card.SayText, "Luta do boss volta ao primeiro passo.", "o cartão da Derrota não disse o nome do macro");
+                    Equal("recomeça", thenOf("Derrota"), "o mapa e o cartão não dizem o mesmo");
+                    // Drawn whole at 100% (the band has room for it beside what it does).
                     int rec = map.Rows.FindIndex(x => x.Name == "Recompensa");
                     map.ZoomAt(map.CenterOfRow(rec), 100.0 / map.ZoomPercent);
                     using (var bmp = new Bitmap(map.Width, map.Height)) map.DrawToBitmap(bmp, new Rectangle(0, 0, map.Width, map.Height));
-                    Equal("continuar com o Enel-Portal", map.ThenDrawnAt(rec), "o nome do principal não coube no mapa");
+                    Equal("fica na etapa", map.ThenDrawnAt(rec), "o que vem depois não coube no mapa");
                 });
             }
             finally
@@ -747,7 +759,7 @@ namespace MacroTouch.Tests
         private static void TestMapColumns351()
         {
             var luta = new MapNode { Id = "n1", Name = "Luta do boss", Sub = "macro · 2 passos", Loop = "repete até sair" };
-            using (var map = new FlowMap { Size = new Size(1200, 560), MainName = "PC com emulador", MainSub = "macro principal · 5 passos", MainLoop = "repete até parar" })
+            using (var map = new FlowMap { Size = new Size(1200, 560), MainName = "PC com emulador", MainSub = "primeiro macro · 5 passos", MainLoop = "repete até parar" })
             {
                 map.Rows.Add(new MapRow { Id = "a", Number = 1, Name = "Reação 1", Act = "rodar Enel-Portal", Then = "continua o PC com emulador", Mark = RowMark.Ok });
                 map.Rows.Add(new MapRow { Id = "b", Number = 2, Name = "Reação 2", Act = "1 clique", Then = "continua o PC com emulador" });
@@ -806,8 +818,8 @@ namespace MacroTouch.Tests
             }
         }
 
-        // The same words wherever what comes after is said in few words: the
-        // Controle's line when a reaction acts in a run, and the card's one line.
+        // What comes after, in few words: the Controle's line when a reaction
+        // acts in a run (with the macro's name), and one line of a list.
         private static void TestThenLines351()
         {
             FreshFlows();
@@ -831,18 +843,18 @@ namespace MacroTouch.Tests
                 Assert(of("Aviso global").Everywhere && of("Desconectou").Everywhere, "a rodada não marcou as globais");
                 Assert(!of("Recompensa").Everywhere, "a rodada marcou uma do principal como global");
                 Assert(of("Ainda desconectado").InWatch && !of("Derrota").InWatch, "a rodada não marcou quem vive num Só olhar");
-                Equal(" · depois nada (segue o Enel-Portal)", MainForm.ThenWords(of("Recompensa"), "Enel-Portal"), "o Controle, no Nada do principal");
-                Equal(" · depois recomeça o Luta do boss", MainForm.ThenWords(of("Derrota"), "Enel-Portal"), "o Controle, no Recomeça da Luta");
-                Equal(" · depois nada (segue o que estava rodando)", MainForm.ThenWords(of("Aviso global"), "Enel-Portal"), "o Controle, no Nada de uma global");
-                Equal(" · depois nada (continua esperando)", MainForm.ThenWords(of("Ainda desconectado"), "Enel-Portal"), "o Controle, no Nada de um Só olhar");
-                Equal(" · o fluxo para", MainForm.ThenWords(new FlowRunReaction { Then = "stop" }, "Enel-Portal"), "o Controle, no Para o fluxo");
-                // The card's one line (many reactions): the Depois's own words.
+                Equal(" · Enel-Portal segue de onde parou", MainForm.ThenWords(of("Recompensa"), "Enel-Portal"), "o Controle, no Fica da etapa 1");
+                Equal(" · Luta do boss volta ao primeiro passo", MainForm.ThenWords(of("Derrota"), "Enel-Portal"), "o Controle, no macro que volta ao primeiro passo");
+                Equal(" · o que estava rodando segue de onde parou", MainForm.ThenWords(of("Aviso global"), "Enel-Portal"), "o Controle, no Fica de uma que vale em qualquer etapa");
+                Equal(" · continua esperando", MainForm.ThenWords(of("Ainda desconectado"), "Enel-Portal"), "o Controle, no Fica de uma espera");
+                Equal(" · o fluxo termina", MainForm.ThenWords(new FlowRunReaction { Then = "stop" }, "Enel-Portal"), "o Controle, no Termina");
+                // One line of a list: the Depois's own words.
                 var here = new ReactionPlace { Here = "Enel-Portal" };
-                Equal("continuar com o Enel-Portal", ReactionCard.ThenShort(new Reaction { Then = "continue" }, here), "a linha do cartão, no Nada");
-                Equal("recomeça o Enel-Portal", ReactionCard.ThenShort(new Reaction { Then = "restart" }, here), "a linha do cartão, no Recomeça");
-                Equal("para o fluxo", ReactionCard.ThenShort(new Reaction { Then = "stop" }, here), "a linha do cartão, no Para o fluxo");
-                Equal("continuar com o que estava rodando", ReactionCard.ThenShort(new Reaction { Then = "continue", Everywhere = true }, new ReactionPlace { Here = "Enel-Portal", Global = true }), "a linha do cartão, numa global");
-                Equal("continuar esperando", ReactionCard.ThenShort(new Reaction { Then = "continue" }, new ReactionPlace { Here = "Só olhar", HereWatch = true }), "a linha do cartão, num Só olhar");
+                Equal("fica · o macro segue de onde parou", ReactionCard.ThenShort(new Reaction { Then = "continue" }, here), "numa linha, o Fica");
+                Equal("fica · o macro volta ao primeiro passo", ReactionCard.ThenShort(new Reaction { Then = "restart" }, here), "numa linha, o macro que volta ao primeiro passo");
+                Equal("termina", ReactionCard.ThenShort(new Reaction { Then = "stop" }, here), "numa linha, o Termina");
+                Equal("fica · o que estava rodando continua", ReactionCard.ThenShort(new Reaction { Then = "continue", Everywhere = true }, new ReactionPlace { Here = "Enel-Portal", Global = true }), "numa linha, uma que vale em qualquer etapa");
+                Equal("fica · continua esperando", ReactionCard.ThenShort(new Reaction { Then = "continue" }, new ReactionPlace { HereWatch = true }), "numa linha, uma espera");
             }
             finally
             {
@@ -881,8 +893,8 @@ namespace MacroTouch.Tests
                            "a " + at + ", Scroll Lock coube nas letras maiores: a prova não valeria");
                     foreach (var key in keys)
                     {
-                        bar.SetState("Pronto para gravar", "Aperte " + key + " no jogo para começar.",
-                                     "Com o " + key + ", o Enel-Portal começa, e a gravação com ele. Depois, não mexa no mouse: ele é do macro.",
+                        bar.SetState("Pronto para fotografar", "Aperte " + key + " no jogo para começar.",
+                                     "Com o " + key + ", o Enel-Portal começa, e as fotos com ele. Depois, não mexa no mouse: ele é do macro.",
                                      false, false, true);
                         bar.SetCountdown(0, key);
                         PumpFor(20);

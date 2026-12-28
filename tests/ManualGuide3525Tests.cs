@@ -88,7 +88,7 @@ namespace MacroTouch.Tests
                 {
                     guide.SetActions(true, true, true);
                     var bar = guide.BarForTests;
-                    Equal("Opacidade da imagem: 30%", ReferenceField<TextLabel>(bar, "_label").Text, "percentual sem contexto");
+                    Equal("Opacidade da foto: 30%", ReferenceField<TextLabel>(bar, "_label").Text, "percentual sem contexto");
                     foreach (int width in new[] { 1366, 960 })
                     {
                         bar.LayoutForGuide(width, scale);

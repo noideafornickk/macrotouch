@@ -165,10 +165,11 @@ namespace MacroTouch.Tests
                         MacroLibrary.SaveOver(unbound, macroPath);
                     }
                     page.Reload(path); SelectReferenceOccurrence(page, 0);
-                    var button = PageField<IconButton>(page, "_visualReference");
-                    Assert(OwnVisibleState(button) && button.Enabled, "referência órfã ficou inacessível para ver/remover");
+                    // 3.6: an item of the stage's ⋯.
+                    var card = PageField<NodeCard>(page, "_nodeCard");
+                    Assert(OwnVisibleState(card) && OwnVisibleState(card.MoreButton), "referência órfã ficou inacessível para ver/remover");
                     host.Edited = null;
-                    CallHidden(page, "EditFlowVisualReference");
+                    ChooseNode3515(card, "more", "prepare");
                     Equal(1, host.Edits, "referência órfã não chegou ao editor assistivo");
                     Assert(!MainForm.SupportsVisualReference(host.Target), "fronteira órfã voltou a permitir captura");
                     Assert(Flow.Load(path).MainReference == null, "remoção explícita da referência órfã falhou");
@@ -237,11 +238,15 @@ namespace MacroTouch.Tests
             public string SlotFlowPath(int i) { return Base.SlotFlowPath(i); }
             public void UseFromLibrary(string path) { Base.UseFromLibrary(path); }
             public void LibraryMoved(string from, string to, Macro saved = null) { Base.LibraryMoved(from, to, saved); }
+            public void MakeNew(string what) { Base.MakeNew(what); }
+            public void ChangePace(string path) { Base.ChangePace(path); }
+            public bool EditLibraryMacro(string path, out string why) { return Base.EditLibraryMacro(path, out why); }
+            public void PreviewFlow(string path) { Base.PreviewFlow(path); }
             public void BringFromOtherVersion() { Base.BringFromOtherVersion(); }
             public CaptureResult CaptureOver(string macro, CaptureRequest request, out string why) { return Base.CaptureOver(macro, request, out why); }
             public IGameView GameViewOf(string macro, out string why) { return Base.GameViewOf(macro, out why); }
             public bool UseFlow(string path, out string why) { return Base.UseFlow(path, out why); }
-            public bool Rehearse(string path, out string why) { return Base.Rehearse(path, out why); }
+            public bool Rehearse(string path, out string why, bool? how = null) { return Base.Rehearse(path, out why, how); }
             public bool RecordRound(string path, out string why, string target = null, string expectedAfter = null) { return Base.RecordRound(path, out why, target, expectedAfter); }
             public void OpenRecording(string path, string reaction, string node, int image, string expectedAfter) { Base.OpenRecording(path, reaction, node, image, expectedAfter); }
             public bool RecordForFlow(FlowRecordTarget target, out string why) { return Base.RecordForFlow(target, out why); }

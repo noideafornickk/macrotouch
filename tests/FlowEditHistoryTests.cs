@@ -231,6 +231,9 @@ namespace MacroTouch.Tests
             Equal(1, budget.UndoCount, "orçamento não removeu a entrada antiga");
             Assert(budget.RetainedBytes <= one + 30, "orçamento excedido");
             var enormous = HistoryCopy(c); enormous.Reactions[0].Images[0].Png = new string('x', (int)one);
+            var check = budget.Prepare(c, enormous);
+            Assert(!budget.Fits(check) && check.MatchesBefore(c) && !check.MatchesBefore(b), "a confirmação não corresponde à edição");
+            Equal(1, budget.UndoCount, "só calcular o tamanho já removeu o histórico");
             Assert(!budget.Record(c, enormous, out why), "entrada gigante foi guardada");
             Assert(!budget.CanUndo && !budget.CanRedo && budget.RetainedBytes == 0 && why != null, "gigante deixou undo antigo perigoso");
             h.Clear(); Assert(!h.CanUndo && !h.CanRedo && h.RetainedBytes == 0, "Clear vazou pilhas");
