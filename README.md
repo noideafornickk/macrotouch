@@ -4,6 +4,8 @@ Aplicativo portátil de macros, autoclique e fluxos visuais para Windows. Versã
 
 **Fluxos em validação local.** Com foco no mapa, use **Ctrl+L** para listar etapas e **Ctrl+P** para abrir a prévia da seleção, sem comandos no jogo. O painel **Detalhes** explica o item escolhido. Em **Como rodar**, ajuste o fluxo inteiro. Há um exemplo de partida em “Montar e rodar um fluxo” no manual. Antes de compartilhar, confira os recortes das reações e as referências escolhidas. Eles continuam no pacote. Os dados de ensaio ficam locais.
 
+**Aprender comigo** está em estudo. O [analisador de partidas](tools/aprender_comigo/README.md) gera um rascunho local a partir de gravações já salvas. Ele fica separado do executável e não envia comandos ao jogo.
+
 No modo PC, o aplicativo usa o mouse e o teclado reais. No BlueStacks, envia comandos ao Android por ADB.
 
 Na 3.5.24, o lápis junto ao nome no Controle renomeia o macro da respectiva vaga, usando a mesma operação da Biblioteca para manter referências dos fluxos e preferências. Variação de posição e tempo começam em zero nas configurações novas; valores que a pessoa escolher continuam sendo preservados.
