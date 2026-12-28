@@ -9,6 +9,17 @@ namespace MacroTouch.Tests
     {
         private static void RegisterMacroFrameRecording3526Tests()
         {
+            RegisterMacroFrameClockTests();
+            RegisterMacroFrameExtraWriteTests();
+            Run("Imagens do macro: separa sinais antes, durante e depois da leitura", TestMacroFramePending);
+            Run("Imagens do macro: cada ação tem uma consequência mesmo se parar em seguida", TestMacroFrameAfter);
+            Run("Imagens do macro: renovação após espera preserva o quadro anterior", TestMacroFrameIdle);
+            Run("Imagens do macro: guarda a transição entre tecla e clique e o relógio original", TestMacroFrameTransition);
+            Run("Imagens do macro: pausa, captura em voo, custo e resolução limitam os extras", TestMacroFrameBounds);
+            Run("Imagens do macro: escritor ocupado preserva a vaga da foto normal", TestMacroFramePriority);
+            Run("Imagens do macro: pouco espaço encerra só as fotos extras", TestMacroFrameDisk);
+            Run("Imagens do macro: o tempo físico independe das pausas de reprodução", TestMacroActionTimes);
+            Run("Imagens do macro: reuso de pixels respeita a área e a distância entre linhas", TestMacroFramePixels);
             Run("3.5.26 imagens do macro: gravação reutiliza limites, copia pixels, deduplica e guarda contexto", TestMacroFrameSequence3526);
             Run("3.5.26 imagens do macro: cache exige identificação local, aplicativo, dimensões e término", TestMacroFrameContext3526);
             Run("3.5.26 imagens do macro: seleção recusa JPEG inválido, grande ou de outro tamanho e índice alterado", TestMacroFrameSelection3526);

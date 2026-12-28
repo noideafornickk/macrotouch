@@ -22,6 +22,10 @@ namespace MacroTouch
         private MacroFrameRecording(RoundRecorder writer, Size size) { _writer = writer; _size = size; }
         internal string Id { get { return _writer.Id; } }
         internal bool Accepting { get { return !_closed && _writer.Accepting; } }
+        internal bool CanSampleExtra { get { return !_closed && _writer.CanSampleExtra; } }
+        internal MacroFrameTiming Timing { get; set; }
+        internal void CheckClock(long at) { _writer.CheckClock(at); }
+        internal void BreakContinuity() { _writer.BreakContinuity(); }
         internal RoundRecorder.Status Status { get { return _writer.Now(); } }
         internal string FinishError { get { return _writer.FinishError ?? Status.Limit; } }
 
@@ -57,7 +61,15 @@ namespace MacroTouch
             // caller may reuse its capture buffer, so detach before queuing it.
             var copy = new Pixels(picture.Width, picture.Height);
             Buffer.BlockCopy(picture.Bgr, 0, copy.Bgr, 0, picture.Bgr.Length);
-            return _writer.Feed(copy, activeElapsedMs);
+            return Offer(copy, activeElapsedMs, false);
+        }
+
+        // True transfers ownership permanently, including when the writer
+        // keeps the pixels for deduplication. False leaves the buffer reusable.
+        internal bool Offer(Pixels picture, long at, bool extra)
+        {
+            if (!Accepting || picture == null || picture.Size != _size) return false;
+            return extra ? _writer.FeedMacroExtra(picture, at) : _writer.Feed(picture, at);
         }
 
         internal string Finish(string reason, DateTime now)
@@ -66,7 +78,7 @@ namespace MacroTouch
             _closed = true;
             try
             {
-                var rec = _writer.Finish(reason, now);
+                var rec = _writer.Finish(reason, now, Timing);
                 if (rec != null && rec.Finished && rec.Shots.Count > 0 && !_writer.WriteFailed) _finishedId = rec.Id;
             }
             finally
@@ -186,8 +198,11 @@ namespace MacroTouch
 
         internal static string MomentText(int milliseconds)
         {
-            int seconds = Math.Max(0, milliseconds) / 1000;
-            return (seconds / 60).ToString("00", CultureInfo.InvariantCulture) + ":" + (seconds % 60).ToString("00", CultureInfo.InvariantCulture);
+            milliseconds = Math.Max(0, milliseconds);
+            int seconds = milliseconds / 1000, fraction = milliseconds % 1000;
+            string time = (seconds / 60).ToString("00", CultureInfo.InvariantCulture) + ":" +
+                (seconds % 60).ToString("00", CultureInfo.InvariantCulture);
+            return fraction == 0 ? time : time + "," + fraction.ToString("000", CultureInfo.InvariantCulture);
         }
 
         private static bool ValidSize(Size size)

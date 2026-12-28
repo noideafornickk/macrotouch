@@ -54,15 +54,22 @@ namespace MacroTouch
             WindowGeometrySnapshot g;
             if (hwnd == IntPtr.Zero || !WindowGeometry.TryCapture(hwnd, out g)) return false;
             var r = g.ClientBounds;
+            if (!GrabClient(r, null, out picture)) return false;
+            origin = r.Location;
+            return true;
+        }
+
+        internal static bool GrabClient(Rectangle r, Pixels buffer, out Pixels picture)
+        {
+            picture = null;
             if (r.Width < ImageFind.MinSide || r.Height < ImageFind.MinSide) return false;
             using (var bmp = Snapshot.OfScreen(r))
             {
                 if (bmp == null) return false;
-                var p = Pixels.FromBitmap(bmp);
+                var p = Pixels.ReadBitmap(bmp, new Rectangle(Point.Empty, r.Size), buffer);
                 if (p == null || IsBlack(p)) return false;   // a capture Windows refused
                 picture = p;
             }
-            origin = r.Location;
             return true;
         }
 

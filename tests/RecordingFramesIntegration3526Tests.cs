@@ -12,6 +12,7 @@ namespace MacroTouch.Tests
         private static void RegisterRecordingFramesIntegration3526Tests()
         {
             Run("3.5.26 captura integrada: foco, processo e tamanho delimitam as imagens da gravação", TestRecordingFrameBoundary3526);
+            Run("Fotos auxiliares: perder o foco separa amostras sem avançar o relógio", TestRecordingFrameFocusBreak);
             Run("3.5.26 captura integrada: somente imagens compatíveis acompanham uma nova tomada", TestRecordingFrameBinding3526);
             Run("3.5.26 captura integrada: encerrar desliga timer e drena escritor fora da janela sem novas capturas", TestRecordingFrameFinish3526);
             Run("Fotos auxiliares: fechar ou descartar durante a escrita não deixa vínculo nem fotos com Nunca", TestSlowFrameClose3526);
@@ -34,6 +35,70 @@ namespace MacroTouch.Tests
             Assert(!MainForm.RecordingFrameWindowMatches(state, 43, size), "outro processo fotografado");
             Assert(!MainForm.RecordingFrameWindowMatches(state, 0, size), "identidade ausente liberada");
             Assert(!MainForm.RecordingFrameWindowMatches(state, 42, new Size(65, 40)), "novo tamanho misturado à gravação");
+            Assert(!MainForm.RecordingFrameTargetLost(state, 42), "a dimensão confundiu a identidade da janela");
+            Assert(MainForm.RecordingFrameTargetLost(state, 43), "a troca de processo não interrompeu a sequência");
+            state.Foreground = false;
+            Assert(MainForm.RecordingFrameTargetLost(state, 42), "a captura em segundo plano não interrompeu a sequência");
+            var legacy = RoundRecording.NewSerializer().Deserialize<RecordingShot>("{\"T\":0,\"F\":1,\"W\":64,\"H\":40}");
+            Assert(!legacy.BreakBefore, "o índice antigo recebeu uma pausa inexistente");
+            var recording = new RoundRecording { Photos = 1 };
+            recording.Shots.Add(legacy);
+            recording.Shots.Add(new RecordingShot { T = 100, F = 2, W = 64, H = 40, BreakBefore = true });
+            recording.Shots.Add(new RecordingShot { T = 200, F = 1, W = 64, H = 40 });
+            recording.Sanitized("legado");
+            Assert(recording.Shots.Count == 2 && recording.Shots[1].BreakBefore,
+                "a foto removida fez perder a interrupção antes da seguinte");
+        }
+
+        private static void TestRecordingFrameFocusBreak()
+        {
+            using (var stage = new RecorderStage())
+            using (var form = new MainForm())
+            using (var capture = StartMacroFrames3526())
+            {
+                var recorder = FormField<Recorder>(form, "_recorder");
+                var sampler = new MacroFrameSampler(capture, new Size(64, 40));
+                var still = Backdrop(64, 40, 20);
+                stage.Front = FakeGame;
+                Assert(recorder.StartDesktop(FakeGame, true), "não iniciou o relógio de ensaio");
+                Action focus = delegate { InvokeForm(form, "OnFrameFocusChanged", Type.EmptyTypes); };
+                try
+                {
+                    SetField(typeof(MainForm), form, "_macroFrames", capture);
+                    SetField(typeof(MainForm), form, "_macroFrameSampler", sampler);
+                    recorder.StateChanged += focus;
+                    Assert(capture.Feed(still, 0) && WaitUntil(delegate { return capture.Status.Shots == 1; }, 3000),
+                        "sem a foto inicial");
+                    sampler.Complete(Backdrop(64, 40, 80), 145, 160);
+                    sampler.Press(180);
+                    int generation = FormField<int>(form, "_macroFramesGeneration");
+                    stage.Now = 200; stage.Front = FakeOther; recorder.CheckFront();
+                    Equal(generation + 1, FormField<int>(form, "_macroFramesGeneration"), "captura em voo não foi invalidada");
+                    stage.Now = 8200; stage.Front = FakeGame; recorder.CheckFront();
+                    Equal(200L, recorder.ElapsedMs, "o retorno avançou o relógio ativo");
+                    sampler.FlushBefore();
+                    Assert(WaitUntil(delegate { return capture.Offer(still, 260, true); }, 3000), "sem foto extra do retorno");
+                    Assert(capture.Feed(still, 1000), "sem foto regular");
+                    // Closing during another absence must not relabel the
+                    // previous sample or manufacture a new one.
+                    stage.Now = 9100; stage.Front = FakeOther; recorder.CheckFront();
+                    Equal(capture.Id, capture.Finish("fim", DateTime.Now), "perdeu as fotos na pausa");
+                    var rec = RoundRecordings.Open(capture.Id);
+                    Equal("0,260,1000", Joined(rec.Shots.ConvertAll(s => s.T)), "foto antiga vazou na retomada");
+                    Assert(!rec.Shots[0].BreakBefore && rec.Shots[1].BreakBefore && !rec.Shots[2].BreakBefore,
+                        "limite de foco na amostra errada");
+                    Equal(1, rec.Photos, "a pausa duplicou o JPEG");
+                    Equal(0, rec.Skipped, "a pausa virou perda de disco");
+                }
+                finally
+                {
+                    recorder.StateChanged -= focus;
+                    SetField(typeof(MainForm), form, "_macroFrameSampler", null);
+                    SetField(typeof(MainForm), form, "_macroFrames", null);
+                    recorder.Stop();
+                    capture.Discard();
+                }
+            }
         }
 
         private static void TestRecordingFrameBinding3526()

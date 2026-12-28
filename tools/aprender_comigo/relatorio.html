@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'nonce-@@NONCE@@'; script-src 'nonce-@@NONCE@@'; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Revisão das partidas · Aprender comigo · MacroTouch</title>
+  <style nonce="@@NONCE@@">@@TEMA@@</style>
+</head>
+<body>
+  <header>
+    <div class="largura marca">
+      <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="1" y="1" width="30" height="30" rx="9" fill="#0d3439" stroke="#267271"/>
+        <path d="M7 22V10L16 21L25 10V22" stroke="#64ebd1" stroke-width="3.1" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+      </svg>
+      <strong>MacroTouch</strong><span>Aprender comigo</span>
+      <small>Simulação local · Sem comandos no jogo</small>
+    </div>
+  </header>
+  <main class="largura">
+    <div class="topo">
+      <h1>Revisão das partidas</h1>
+      <nav aria-label="Vistas do relatório" id="vistas"></nav>
+    </div>
+    <p role="status" id="anuncio" class="sr"></p>
+    <section id="rodadas" aria-label="Escolha a partida"></section>
+    <div id="conteudo"></div>
+    <noscript>Ative o JavaScript para consultar o painel ou abra o arquivo JSON do relatório.</noscript>
+    <footer>Esta análise usa fotos e ações já gravadas. Os tempos observados não garantem a mesma resposta durante uma partida ao vivo.</footer>
+  </main>
+  <dialog id="zoom" aria-labelledby="legenda">
+    <div class="linha"><strong id="legenda"></strong><button type="button" id="fechar">Fechar ×</button></div>
+    <div id="ampliada"></div>
+  </dialog>
+  <script type="application/json" nonce="@@NONCE@@" id="dados">@@DADOS@@</script>
+  <script type="application/json" nonce="@@NONCE@@" id="fotos">@@FOTOS@@</script>
+  <script nonce="@@NONCE@@">@@LOGICA@@</script>
+</body>
+</html>

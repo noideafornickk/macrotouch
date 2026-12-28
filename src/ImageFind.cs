@@ -42,21 +42,24 @@ namespace MacroTouch
         // `area` in the bitmap's pixels; clipped to it. Null when nothing is left.
         public static Pixels FromBitmap(Bitmap bmp, Rectangle area)
         {
+            return ReadBitmap(bmp, area, null);
+        }
+
+        // Only an exclusive, unpublished buffer can be reused by the caller.
+        internal static Pixels ReadBitmap(Bitmap bmp, Rectangle area, Pixels buffer)
+        {
             if (bmp == null) return null;
             area = Rectangle.Intersect(area, new Rectangle(0, 0, bmp.Width, bmp.Height));
             if (area.Width < 1 || area.Height < 1) return null;
-            var p = new Pixels(area.Width, area.Height);
+            var p = buffer != null && buffer.Size == area.Size ? buffer : new Pixels(area.Width, area.Height);
             BitmapData data = null;
             try
             {
                 data = bmp.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
                 int row = area.Width * 3;
-                var line = new byte[Math.Abs(data.Stride)];
-                for (int y = 0; y < area.Height; y++)
-                {
-                    Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), line, 0, row);
-                    Buffer.BlockCopy(line, 0, p.Bgr, y * row, row);
-                }
+                if (data.Stride == row) Marshal.Copy(data.Scan0, p.Bgr, 0, p.Bgr.Length);
+                else for (int y = 0; y < area.Height; y++)
+                    Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), p.Bgr, y * row, row);
             }
             finally
             {
