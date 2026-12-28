@@ -25,6 +25,7 @@ namespace MacroTouch
         internal bool CanSampleExtra { get { return !_closed && _writer.CanSampleExtra; } }
         internal MacroFrameTiming Timing { get; set; }
         internal void CheckClock(long at) { _writer.CheckClock(at); }
+        internal void BreakContinuity() { _writer.BreakContinuity(); }
         internal RoundRecorder.Status Status { get { return _writer.Now(); } }
         internal string FinishError { get { return _writer.FinishError ?? Status.Limit; } }
 
@@ -197,8 +198,11 @@ namespace MacroTouch
 
         internal static string MomentText(int milliseconds)
         {
-            int seconds = Math.Max(0, milliseconds) / 1000;
-            return (seconds / 60).ToString("00", CultureInfo.InvariantCulture) + ":" + (seconds % 60).ToString("00", CultureInfo.InvariantCulture);
+            milliseconds = Math.Max(0, milliseconds);
+            int seconds = milliseconds / 1000, fraction = milliseconds % 1000;
+            string time = (seconds / 60).ToString("00", CultureInfo.InvariantCulture) + ":" +
+                (seconds % 60).ToString("00", CultureInfo.InvariantCulture);
+            return fraction == 0 ? time : time + "," + fraction.ToString("000", CultureInfo.InvariantCulture);
         }
 
         private static bool ValidSize(Size size)

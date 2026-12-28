@@ -411,14 +411,31 @@ namespace MacroTouch.Tests
                 Assert(r.Feed(b, 1000) && r.Feed(a, 2000) && r.Feed(b, 3000), "a fila não aceitou três");
                 Assert(!r.Feed(a, 4000), "a fila cheia aceitou mais uma");
                 Assert(!r.Feed(a, 4300), "a fila cheia aceitou mais uma no mesmo segundo");
+                Equal(0, r.Now().Skipped, "contou um segundo ainda recuperável");
                 Assert(!r.Feed(b, 5000), "a fila cheia aceitou mais uma no segundo seguinte");
-                Equal(2, r.Now().Skipped, "a gravação em andamento não disse os segundos sem foto");
+                Equal(1, r.Now().Skipped, "só o primeiro segundo já era irrecuperável");
                 RoundRecorder.BeforeWriteForTests = null;
                 release.Set();
                 Assert(WaitUntil(delegate { return r.Now().Shots == 4; }, 5000), "a fila não foi escrita");
                 rec = r.Finish("parada", DateTime.Now);
                 Equal("0,1000,2000,3000", Joined(rec.Shots.ConvertAll(s => s.T)), "os segundos da fila");
                 Equal(2, rec.Skipped, "segundos perdidos contados uma vez cada");
+                Assert(!rec.Shots.Exists(s => s.BreakBefore), "atraso de disco virou troca de foco em Fluxos");
+
+                // A retry accepted in time still needs to reach the index.
+                entered.Reset(); release.Reset();
+                r = StartRecording("Recuperação interrompida", DateTime.Now);
+                RoundRecorder.BeforeWriteForTests = delegate { entered.Set(); release.WaitOne(10000); };
+                Assert(r.Feed(a, 0) && entered.WaitOne(5000), "não iniciou a gravação lenta");
+                Assert(r.Feed(a, 1000) && r.Feed(a, 2000) && r.Feed(a, 3000) && !r.Feed(a, 4000),
+                    "não houve recusa com a fila cheia");
+                release.Set();
+                Assert(WaitUntil(delegate { return r.Now().Shots == 4; }, 5000), "escritor não avançou");
+                RoundRecorder.BeforeWriteForTests = delegate { throw new IOException("erro na repetição"); };
+                Assert(r.Feed(a, 4800), "a repetição não entrou na fila");
+                rec = r.Finish("parada", DateTime.Now);
+                Equal(4, rec.Shots.Count, "a repetição com erro virou foto");
+                Equal(1, rec.Skipped, "a recuperação com erro foi considerada concluída");
             }
             finally
             {

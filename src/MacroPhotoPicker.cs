@@ -67,8 +67,7 @@ namespace MacroTouch
         private int TimeAt(int index) { return index >= 0 && index < Count ? _recording.Shots[index].T : 0; }
         internal static string TimeLabel(int atMs)
         {
-            atMs = Math.Max(0, atMs);
-            return (atMs / 60000).ToString("00") + ":" + (atMs / 1000 % 60).ToString("00");
+            return MacroFrameRecording.MomentText(atMs);
         }
         private VisualReference LoadReference(int index)
         { return MacroFrameRecording.CreateReference(_macro, _recording, index); }

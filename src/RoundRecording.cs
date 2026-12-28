@@ -23,6 +23,7 @@ namespace MacroTouch
         public int F { get; set; }     // its photo file (1, 2...): a screen that did not change points at the earlier one
         public int W { get; set; }     // the game's area then
         public int H { get; set; }
+        public bool BreakBefore { get; set; } // observed focus gap since the previous sample; absent in older indexes
     }
 
     // Where the screen changed abruptly (a warning, a reward, a defeat): only
@@ -202,17 +203,23 @@ namespace MacroTouch
             var placeOf = new Dictionary<int, int>();   // a second's place in the file → its place now
             var sizes = new Dictionary<int, Size>();
             int lastT = -1;
+            bool breakBefore = false;
             if (Shots != null)
                 for (int i = 0; i < Shots.Count && shots.Count < MaxShots; i++)
                 {
                     var s = Shots[i];
-                    if (s == null || s.T < lastT || s.F < 1 || s.F > Photos) continue;
+                    if (s == null) continue;
+                    // Keep an observed boundary even if its first shot is invalid.
+                    breakBefore |= s.BreakBefore;
+                    if (s.T < lastT || s.F < 1 || s.F > Photos) continue;
                     if (s.W < ImageFind.MinSide || s.H < ImageFind.MinSide || s.W > Macro.MaxCoordinate || s.H > Macro.MaxCoordinate) continue;
                     // A second pointing at a file of another size is not that file.
                     Size known;
                     if (sizes.TryGetValue(s.F, out known) && (known.Width != s.W || known.Height != s.H)) continue;
                     sizes[s.F] = new Size(s.W, s.H);
                     placeOf[i] = shots.Count;
+                    s.BreakBefore = breakBefore;
+                    breakBefore = false;
                     shots.Add(s);
                     lastT = s.T;
                 }
@@ -752,6 +759,8 @@ namespace MacroTouch
             public Pixels Picture;
             public int T;
             public bool Extra;
+            public int Segment;
+            public bool Retry;
         }
 
         public sealed class Status
@@ -783,13 +792,20 @@ namespace MacroTouch
         private int _extras;
         internal const int MaxMacroExtras = 300;
         internal const long ExtraBudget = 64L * 1024 * 1024;
-        private volatile bool _crowded, _extraBudgetSpent;
+        private volatile bool _crowded, _extrasDisabled;
         internal bool CanSampleExtra
         {
-            get { return _accepting && !_crowded && !_extraBudgetSpent && _extras < MaxMacroExtras && _rec.Purpose == MacroFrameRecording.Purpose; }
+            get { return _accepting && !_crowded && !_extrasDisabled && _extras < MaxMacroExtras && _rec.Purpose == MacroFrameRecording.Purpose; }
         }
-        private long _lastSkippedSecond = -1;
+        // The producer stamps queued pictures. The writer compares only
+        // published ones: a discarded extra cannot consume a focus boundary.
+        private int _segment;
+        internal void BreakContinuity() { _segment++; }
+        // Under _gate. A full queue may recover before the second ends.
+        private long _refusedSecond = -1;
+        private int _retriesInFlight;
         // The writer only.
+        private int _writtenSegment;
         private Pixels _lastSaved;
         private long _extraBytes;
         private int _lastFile;
@@ -922,15 +938,25 @@ namespace MacroTouch
                 // Leave a slot for the next regular picture. Optional misses
                 // are not skipped seconds and never delay the producer.
                 if (extra && _queue.Count >= QueueLimit - 1) return false;
-                if (_queue.Count >= QueueLimit)
+                bool retry = false;
+                if (!extra)
                 {
-                    // The disk is behind: this second is tried again on the
-                    // next look, and counted once if it is lost.
                     long second = atMs / EveryMs;
-                    if (second != _lastSkippedSecond) { _lastSkippedSecond = second; _rec.Skipped++; }
-                    return false;
+                    if (second < _refusedSecond) return false;
+                    if (second > _refusedSecond) ConfirmMiss();
+                    if (_queue.Count >= QueueLimit)
+                    {
+                        _refusedSecond = second;
+                        return false;
+                    }
+                    if (_refusedSecond == second)
+                    {
+                        retry = true;
+                        _retriesInFlight++;
+                        _refusedSecond = -1;
+                    }
                 }
-                _queue.Enqueue(new Item { Picture = picture, T = (int)atMs, Extra = extra });
+                _queue.Enqueue(new Item { Picture = picture, T = (int)atMs, Extra = extra, Segment = _segment, Retry = retry });
                 _crowded = _queue.Count >= QueueLimit - 1;
                 Monitor.PulseAll(_gate);
             }
@@ -939,6 +965,14 @@ namespace MacroTouch
             if (extra) _extras++;
             else _nextDue = (atMs / EveryMs + 1) * EveryMs;
             return true;
+        }
+
+        // Under _gate, once no further offer can recover this second.
+        private void ConfirmMiss()
+        {
+            if (_refusedSecond < 0) return;
+            _rec.Skipped++;
+            _refusedSecond = -1;
         }
 
         // The clock of whoever shows the recording: at 20 minutes it stops,
@@ -987,6 +1021,7 @@ namespace MacroTouch
                 if (writeFailed) WriteFailed = true;
                 _limit = reason;
                 _accepting = false;
+                ConfirmMiss();
                 if (!notify) return;
             }
             var e = Stopped;
@@ -1016,49 +1051,96 @@ namespace MacroTouch
 
         private void Write(Item item)
         {
-            if (item.Extra && _extraBudgetSpent) return;
-            var before = BeforeWriteForTests;
-            if (before != null) before();
+            if (item.Extra && _extrasDisabled) return;
             var p = item.Picture;
             bool same = _lastSaved != null && SameScreen(_lastSaved, p);
             int file = _lastFile;
             long added = 0;
+            Pixels small = null;
+            string photo = null, thumb = null;
+            try
+            {
+                var before = BeforeWriteForTests;
+                if (before != null) before();
+                if (!same)
+                {
+                    long free = FreeSpace(_rec.Folder);
+                    // Leave the remaining space for normal recording. The
+                    // extra budget counts complete JPEG + thumbnail pairs.
+                    if (item.Extra && free >= 0 && free < MinFreeToStart)
+                    {
+                        _extrasDisabled = true;
+                        return;
+                    }
+                    if (free >= 0 && free < MinFreeToGoOn)
+                    {
+                        StopBy("o disco ficou quase cheio (" + Megabytes(free) + " livres)", true);
+                        lock (_gate) _queue.Clear();
+                        return;
+                    }
+                    long used;
+                    lock (_gate) used = _rec.Bytes;
+                    if (used >= MaxBytes)
+                    {
+                        StopBy("chegou a " + Megabytes(MaxBytes));
+                        lock (_gate) _queue.Clear();
+                        return;
+                    }
+                    file++;
+                    added = SaveJpeg(p, Path.Combine(_rec.Folder, RoundRecording.PhotoName(file)), PhotoQuality, out photo);
+                    small = p.Resize(Math.Max(1, p.Width / ThumbFactor), Math.Max(1, p.Height / ThumbFactor));
+                    added += SaveJpeg(small, Path.Combine(_rec.Folder, RoundRecording.ThumbName(file)), ThumbQuality, out thumb);
+                }
+            }
+            catch (Exception ex)
+            {
+                // Only an unpublished optional pair can be rolled back. A
+                // failed CreateNew never gives us ownership of an existing file.
+                if (!item.Extra || !(ex is IOException || ex is UnauthorizedAccessException ||
+                    ex is ExternalException || ex is System.Security.SecurityException)) throw;
+                if (photo != null)
+                {
+                    if (MacroLibrary.IsRedirecting(RoundRecordings.Dir) || MacroLibrary.IsRedirecting(_rec.Folder)) throw;
+                    if (thumb != null) FileRetry.Run(delegate { File.Delete(thumb); });
+                    FileRetry.Run(delegate { File.Delete(photo); });
+                }
+                _extrasDisabled = true;
+                // The index requires consecutive pairs. A pre-existing file
+                // would also break the next regular write at this number.
+                // Stop just the gallery, preserving the last complete index
+                // even if Finish is already draining the queue.
+                if (file > _lastFile && (Occupied(RoundRecording.PhotoName(file)) ||
+                    Occupied(RoundRecording.ThumbName(file))))
+                {
+                    lock (_gate)
+                    {
+                        _accepting = false;
+                        ConfirmMiss();
+                        _queue.Clear();
+                        _limit = "o arquivo da próxima foto já existe";
+                    }
+                }
+                return;
+            }
+            // A rollback, regular write or shared index failure must still
+            // reach WriteLoop. Publish deduplication state only for whole pairs.
             if (!same)
             {
-                long free = FreeSpace(_rec.Folder);
-                // Leave the remaining space for normal recording. The
-                // extra budget counts complete JPEG + thumbnail pairs.
-                if (item.Extra && free >= 0 && free < MinFreeToStart)
-                {
-                    _extraBudgetSpent = true;
-                    return;
-                }
-                if (free >= 0 && free < MinFreeToGoOn)
-                {
-                    StopBy("o disco ficou quase cheio (" + Megabytes(free) + " livres)", true);
-                    lock (_gate) _queue.Clear();
-                    return;
-                }
-                long used;
-                lock (_gate) used = _rec.Bytes;
-                if (used >= MaxBytes)
-                {
-                    StopBy("chegou a " + Megabytes(MaxBytes));
-                    lock (_gate) _queue.Clear();
-                    return;
-                }
-                file = _lastFile + 1;
-                added += SaveJpeg(p, Path.Combine(_rec.Folder, RoundRecording.PhotoName(file)), PhotoQuality);
-                var small = p.Resize(Math.Max(1, p.Width / ThumbFactor), Math.Max(1, p.Height / ThumbFactor));
-                added += SaveJpeg(small, Path.Combine(_rec.Folder, RoundRecording.ThumbName(file)), ThumbQuality);
                 if (item.Extra)
                 {
                     _extraBytes += added;
-                    if (_extraBytes >= ExtraBudget) _extraBudgetSpent = true;
+                    if (_extraBytes >= ExtraBudget) _extrasDisabled = true;
                 }
                 _lastSaved = p;
                 _lastFile = file;
                 lock (_gate) { _latest = small; _latestVersion++; }
+            }
+            bool breakBefore = item.Segment != _writtenSegment;
+            if (breakBefore)
+            {
+                _lastGrid = null;
+                _usual.Clear();
+                _lastMomentT = int.MinValue / 2;
             }
             var grid = Grid(p);
             double share = _lastGrid == null ? 0 : GridShare(_lastGrid, grid);
@@ -1067,7 +1149,9 @@ namespace MacroTouch
             string index = null;
             lock (_gate)
             {
-                _rec.Shots.Add(new RecordingShot { T = item.T, F = file, W = p.Width, H = p.Height });
+                _rec.Shots.Add(new RecordingShot { T = item.T, F = file, W = p.Width, H = p.Height, BreakBefore = breakBefore });
+                _writtenSegment = item.Segment;
+                if (item.Retry) _retriesInFlight--;
                 if (!same) { _rec.Photos = file; _rec.Bytes += added; }
                 if (_rec.DurationMs < item.T) _rec.DurationMs = item.T;
                 if (moment) _rec.Moments.Add(new RecordingMoment { T = item.T, Shot = _rec.Shots.Count - 1 });
@@ -1122,6 +1206,7 @@ namespace MacroTouch
                 if (_finishCalled) return _finished;
                 _finishCalled = true;
                 _accepting = false;
+                ConfirmMiss();
                 _closing = true;
                 Monitor.PulseAll(_gate);
             }
@@ -1133,6 +1218,8 @@ namespace MacroTouch
             bool any;
             lock (_gate)
             {
+                // A limit or write failure can drop a queued recovery.
+                _rec.Skipped += _retriesInFlight;
                 any = _rec.Shots.Count > 0;
                 if (any)
                 {
@@ -1260,18 +1347,28 @@ namespace MacroTouch
             }
         }
 
-        // The file's size in bytes.
-        internal static long SaveJpeg(Pixels p, string path, int quality)
+        // The file's size in bytes. Remember ownership even on a later
+        // encoding, flush or close failure.
+        private static long SaveJpeg(Pixels p, string path, int quality, out string created)
         {
             using (var bmp = p.ToBitmap())
             using (var fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            using (var ep = new EncoderParameters(1))
             {
-                ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)quality);
-                bmp.Save(fs, JpegCodec, ep);
+                created = path;
+                using (var ep = new EncoderParameters(1))
+                {
+                    ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)quality);
+                    bmp.Save(fs, JpegCodec, ep);
+                }
                 fs.Flush();
                 return fs.Length;
             }
+        }
+
+        private bool Occupied(string name)
+        {
+            string path = Path.Combine(_rec.Folder, name);
+            return File.Exists(path) || Directory.Exists(path);
         }
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]

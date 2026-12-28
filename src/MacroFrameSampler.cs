@@ -11,10 +11,14 @@ namespace MacroTouch
         private const int CooldownMs = 8000;
         private readonly MacroFrameRecording _gallery;
         private Pixels _previous, _spare;
-        private long _previousAt, _firstPress = -1, _lastPress = -1;
-        private long _lastAfter = -NearMs;
+        // The UI can receive several presses between dispatch and completion
+        // of one grab. Keep their instants, never the keys or mouse positions.
+        private readonly long[] _pending = new long[32];
+        private int _count;
+        private bool _overflow;
+        private long _previousAt, _lastPress = -1;
         private long _activeUntil = ActiveMs, _slowUntil, _lastAttempt;
-        private long _retrySecond = -1, _retriedSecond = -1, _regularSecond, _idleSecond = -1;
+        private long _retrySecond = -1, _retriedSecond = -1, _regularSecond;
         private bool _after;
 
         internal MacroFrameSampler(MacroFrameRecording gallery, Size size)
@@ -35,16 +39,21 @@ namespace MacroTouch
         // Called from the input hook. No work on pixels, locks or I/O.
         internal void Press(long at)
         {
-            if (_firstPress < 0) _firstPress = at;
-            _lastPress = at;
-            _after = true;
+            if (_count < _pending.Length) _pending[_count++] = at;
+            else
+            {
+                _pending[_count - 1] = at;
+                _overflow = true;
+            }
             _activeUntil = at + ActiveMs;
         }
 
         internal void Pause()
         {
             _previous = _spare = null;
-            _firstPress = _lastPress = -1;
+            _count = 0;
+            _overflow = false;
+            _lastPress = -1;
             _retrySecond = -1;
             _after = false;
         }
@@ -64,8 +73,9 @@ namespace MacroTouch
         {
             bool fast = Fast(at);
             if (!fast) _previous = _spare = null;
-            // The regular tick has priority. During long waits keep just one
-            // intermediate sample in case the next action follows a new cue.
+            // A 160 ms timer can take seven ticks to reach the next second.
+            // In idle mode refresh before the next tick would be too late,
+            // even if this means a second intermediate read near a boundary.
             long second = at / RoundRecorder.EveryMs;
             bool regular = _lastAttempt / RoundRecorder.EveryMs < second;
             if (_retrySecond == second)
@@ -76,11 +86,7 @@ namespace MacroTouch
             else if (!regular)
             {
                 if (!fast) return false;
-                if (at > _activeUntil)
-                {
-                    if (second == _idleSecond || at - _lastAttempt < NearMs - Interval) return false;
-                    _idleSecond = second;
-                }
+                if (at > _activeUntil && at - _lastAttempt < NearMs - Interval) return false;
             }
             _lastAttempt = at;
             return true;
@@ -95,9 +101,17 @@ namespace MacroTouch
 
         internal void FlushBefore()
         {
-            if (_firstPress < 0) return;
-            long age = _firstPress - _previousAt;
-            _firstPress = -1;
+            ApplyPresses(0, _count);
+            _count = 0;
+            _overflow = false;
+        }
+
+        private void ApplyPresses(int first, int end)
+        {
+            if (first == end) return;
+            long age = _pending[first] - _previousAt;
+            _lastPress = _pending[end - 1];
+            _after = true;
             // A key followed immediately by a click may have only one frame
             // showing the selected unit. Never throttle that frame by time.
             if (_previous == null || age <= 0 || age > NearMs) return;
@@ -108,33 +122,45 @@ namespace MacroTouch
         // Both times bracket the actual screen read, on the active clock.
         // A request queued before a press may finish after it. Never use
         // such a picture as evidence for the instants next to that press.
-        internal void Complete(Pixels picture, long began, long at, long cost)
+        internal void Complete(Pixels picture, long began, long at)
         {
-            bool crossed = _firstPress >= 0 && began <= _lastPress && at >= _firstPress;
-            if (_firstPress >= 0 && at >= _firstPress) FlushBefore();
-            if (cost > 100) _slowUntil = at + CooldownMs;
+            // Use the old buffer for presses up to the end of the grab, then
+            // let the new image serve presses received after it. If we lost
+            // any timestamps, conservatively reject this one grab.
+            int split = 0;
+            while (split < _count && _pending[split] <= at) split++;
+            ApplyPresses(0, split);
+            bool crossed = _overflow || _lastPress >= began;
+            KeepPicture(picture, began, at, crossed);
+            ApplyPresses(split, _count);
+            // Throttle future attempts on a slow grab, independently of how
+            // long its callback spent waiting in the UI message queue.
+            if (at - began > 100) _slowUntil = at + CooldownMs;
+            _count = 0;
+            _overflow = false;
+        }
+
+        private void KeepPicture(Pixels picture, long began, long at, bool crossed)
+        {
             bool fast = Fast(at);
             if (!fast) _previous = _spare = null;
             if (picture == null || at < began) return;
             long second = at / RoundRecorder.EveryMs;
-            if (crossed)
-            {
-                // One replacement attempt for a missing regular shot, even
-                // at the low rate. Repeated input cannot trigger a busy loop.
-                if (second > _regularSecond && second != _retriedSecond) _retrySecond = second;
-                return;
-            }
+            // A grab crossed by input and a regular picture refused by the
+            // queue share one replacement attempt, even at the slow rate.
+            bool kept = !crossed && _gallery.Offer(picture, at, false);
+            if (kept) _regularSecond = second;
+            else if (second > _regularSecond && second != _retriedSecond && _gallery.Accepting)
+                _retrySecond = second;
+            if (crossed) return;
 
             bool after = _after && began >= _lastPress + 60 && at - _lastPress <= NearMs;
             if (_after && at - _lastPress > NearMs) _after = false;
-            bool kept = _gallery.Offer(picture, at, false);
-            if (kept) _regularSecond = second;
-            if (!kept && fast && after && at - _lastAfter >= NearMs &&
-                at % RoundRecorder.EveryMs < RoundRecorder.EveryMs - Interval)
-            {
+            // At most one consequence per input. Even near the end of the
+            // second, offer it now: Stop may precede the next regular shot.
+            // The writer reserves a queue slot for regular shots.
+            if (!kept && fast && after)
                 kept = _gallery.Offer(picture, at, true);
-                if (kept) _lastAfter = at;
-            }
             if (after && kept) _after = false;
             // A regular or post-action photo can itself serve as the next
             // pre-action image. It is already in the gallery, never reuse it.

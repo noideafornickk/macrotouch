@@ -209,6 +209,16 @@ namespace MacroTouch
         // Recording time: the clock without the time the game was away.
         public long ElapsedMs { get { return Now(); } }
 
+        // Take a snapshot on the UI thread. The worker shares the input
+        // clock, not mutable Recorder state. A pause invalidates its grab.
+        internal Func<long> FrameClock()
+        {
+            var clock = _clock;
+            var read = ClockForTests;
+            long paused = _pausedMs;
+            return delegate { return Math.Max(0, (read == null ? clock.ElapsedMilliseconds : read()) - paused); };
+        }
+
         // Desktop mode: every click anywhere on screen counts, in screen pixels.
         public bool StartDesktop()
         {
@@ -362,8 +372,7 @@ namespace MacroTouch
             if (_stoppedAtMs.HasValue) return _stoppedAtMs.Value;
             if (_preparingGame) return 0;
             if (_clock == null) return 0;
-            long raw = RawMs();
-            if (!_active && _chooseFirst) raw = _pauseStartedMs;
+            long raw = !_active && _chooseFirst ? _pauseStartedMs : RawMs();
             return Math.Max(0, raw - _pausedMs);
         }
 
@@ -463,7 +472,10 @@ namespace MacroTouch
             }
             else
             {
-                // Keys held as the game leaves: released here, at this moment.
+                // Freeze before releasing held keys. A second clock read could
+                // otherwise put the releases past Stop when stopped while away.
+                _pauseStartedMs = raw;
+                _active = false;
                 long now = Now();
                 _releasedAtPause.Clear();
                 var held = new List<KeyCapture>(_keysDown.Values);
@@ -476,8 +488,6 @@ namespace MacroTouch
                     var light = KeyLight;
                     if (light != null) try { light(k.Vk, k.Scan, false); } catch { }
                 }
-                _pauseStartedMs = raw;
-                _active = false;
                 if (CountChanged != null) CountChanged(Count);
             }
             RaiseState();
